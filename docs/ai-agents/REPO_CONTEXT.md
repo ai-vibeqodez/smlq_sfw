@@ -17,7 +17,8 @@ lib/shared/       leaf utilities, link nothing smlq_sfw::: platform (OS primitiv
                   include/platform/<name>.hpp + src/{posix,win32}/<name>.cpp), qr (QR Code encoder), sha256 (the FIPS digest the
                   caches and the history import key by)
 lib/infra/        implementations behind a core interface, never on the bus: telemetry (logging, metrics,
-                  health), llm (the llama.cpp HTTP adapter), storage (the one SQLite conversation store). A module
+                  health), llm (the llama.cpp HTTP adapter), speech, comfy (the ComfyUI job client), storage (the one SQLite
+                   conversation store). A module
                   arrives with the phase that first calls it, never ahead of it as a stub
 lib/domains/      isolated from one another, each reached only through core contracts: channel_tg (TDLib ↔ IChannel),
                   brain (business logic orchestrator), tools (the tool registry, validation and execution behind

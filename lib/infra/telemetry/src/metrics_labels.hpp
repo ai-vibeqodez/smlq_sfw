@@ -77,6 +77,12 @@ inline constexpr std::array<core::TranscriptionStatus, 3> kTranscriptionStatuses
 /* The seeing path's family, the same three outcomes for the same reason. */
 inline constexpr std::array<core::VisionStatus, 3> kVisionStatuses{core::VisionStatus::ok, core::VisionStatus::error,
                                                                    core::VisionStatus::timeout};
+/* The image generator's family: one request's outcome, and a call that shutdown cancelled moves none of them. */
+inline constexpr std::array<core::ImageGenerationStatus, 4> kImageGenerationStatuses{
+    core::ImageGenerationStatus::ok, core::ImageGenerationStatus::job_fail, core::ImageGenerationStatus::output_invalid,
+    core::ImageGenerationStatus::timeout};
+/* One kind of generated media in this build; the Voice phase adds its own value with the phase that sends it. */
+inline constexpr std::array<core::GeneratedMediaKind, 1> kGeneratedMediaKinds{core::GeneratedMediaKind::image};
 /* The processing path is the presence pause plus the generation, and a generation may run to its 45-second
    deadline: the histogram has to resolve that range, or every slow reply lands in +Inf. */
 inline constexpr std::array<double, 16> kProcessingBuckets{0.001, 0.005, 0.01, 0.025, 0.05, 0.1,  0.25, 0.5,
@@ -104,6 +110,10 @@ inline constexpr std::array<double, 11> kTranscriptionBuckets{0.01, 0.05, 0.1,  
 /* A description is bounded by the adapter's thirty-second deadline, so the top bucket is that bound. An image is one
    forward pass with a short prompt, so the whole range is seconds. */
 inline constexpr std::array<double, 12> kVisionBuckets{0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 3.0, 5.0, 8.0, 12.0, 20.0, 30.0};
+/* An image job is bounded by the generator's ten-minute deadline, its queue wait included, so the top bucket is that
+   bound: a job cut by the deadline is the last bucket and not +Inf. A 1024×1024 picture is tens of seconds. */
+inline constexpr std::array<double, 12> kImageJobBuckets{1.0,  2.0,   5.0,   10.0,  20.0,  30.0,
+                                                         60.0, 120.0, 180.0, 300.0, 420.0, 600.0};
 /* A tool call is one in-process query or one TDLib request, and its executor's deadline is ten seconds: the top
    bucket is that bound, so a call that was cut is the +Inf edge rather than another number. */
 inline constexpr std::array<double, 12> kToolCallBuckets{0.005, 0.01, 0.025, 0.05, 0.1, 0.25,
@@ -262,6 +272,14 @@ inline const char* label(core::TranscriptionStatus status) {
 
 inline const char* label(core::VisionStatus status) {
     return core::vision_status_name(status).data();
+}
+
+inline const char* label(core::ImageGenerationStatus status) {
+    return core::image_generation_status_name(status).data();
+}
+
+inline const char* label(core::GeneratedMediaKind kind) {
+    return core::generated_media_kind_name(kind).data();
 }
 
 } // namespace aw::smlq_sfw::telemetry

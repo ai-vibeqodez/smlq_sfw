@@ -12,7 +12,7 @@ enforces the split.
 
 | The change… | Read first |
 |---|---|
-| touches `lib/` or `app/` | [docs/EVENT_FLOW.md](docs/EVENT_FLOW.md) — the message lifecycle, the lane and the turn producers; [docs/LLM.md](docs/LLM.md) — the model and speech clients; [docs/DOMAIN_BOUNDARIES.md](docs/DOMAIN_BOUNDARIES.md) — the seams and the bus; [docs/COMPOSITION.md](docs/COMPOSITION.md) — constructor injection and the composition root; then [docs/CODING_CONVENTIONS.md](docs/CODING_CONVENTIONS.md) |
+| touches `lib/` or `app/` | [docs/EVENT_FLOW.md](docs/EVENT_FLOW.md) — the message lifecycle, the lane and the turn producers; [docs/LLM.md](docs/LLM.md) — the model, speech and image clients; [docs/DOMAIN_BOUNDARIES.md](docs/DOMAIN_BOUNDARIES.md) — the seams and the bus; [docs/COMPOSITION.md](docs/COMPOSITION.md) — constructor injection and the composition root; then [docs/CODING_CONVENTIONS.md](docs/CODING_CONVENTIONS.md) |
 | changes who may talk to the bot, what is filtered, rate-limited or refused | [docs/DOMAIN_RULES.md](docs/DOMAIN_RULES.md) — binding, by `RULE-*` ID; the change procedure is [DOMAIN_RULE_CHANGE](docs/skills/DOMAIN_RULE_CHANGE.md) |
 | changes what the bot does, says or exposes — a reply, a log line, a metric, a database row, an exit code | [docs/E2E_SCENARIOS.md](docs/E2E_SCENARIOS.md) — the executable catalog under `docs/e2e/`; the matching scenario file moves in the same commit as the code |
 | touches `CMakeLists.txt`, `cmake/`, `CMakePresets.json`, `conan/`, `Makefile`, `mk/`, `scripts/` | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) (toolchains, lock, warnings, coverage), [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) (licences, and what is pinned and what floats); for the Compose targets also [docs/DOCKER.md](docs/DOCKER.md) |

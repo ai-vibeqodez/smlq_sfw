@@ -5,6 +5,7 @@
 
 #include "core/config/brain.hpp"
 #include "core/config/facts.hpp"
+#include "core/config/image.hpp"
 #include "core/config/llm.hpp"
 #include "core/config/logging.hpp"
 #include "core/config/media.hpp"
@@ -41,6 +42,9 @@ struct Config {
        download. Seeing: its switch, a contact's opt-in and the image cap, read by the same filter. The transcripts
        and the descriptions themselves arrive with the tasks that read this section. */
     MediaConfig media;
+    /* Drawing: the ComfyUI server, the workflow templates and where a finished picture is written, as the image
+       generator reads them. */
+    ImageConfig image;
     bool telemetry_enabled = true;
     MetricsBind metrics_bind = MetricsBind::parse("127.0.0.1:9090").value();
 };

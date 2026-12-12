@@ -233,6 +233,24 @@ def _system_prompts(sandbox: support.Sandbox) -> list[str]:
     return prompts
 
 
+@case("E2E-CONFIG-12")
+def config_12_image_section(sandbox: support.Sandbox) -> None:
+    section = {"image": {"endpoint": "http://comfyui:8188", "workflow_dir": "data/comfyui/workflows",
+                         "output_dir": "data/user"}}
+    _idle(sandbox, {"telegram.husband_user_id": 1000, **section})
+    sandbox.wait_running()
+    assert "app: running" in sandbox.log_text()
+    assert "config_invalid" not in sandbox.log_text()
+    sandbox.stop()
+    for change, key in (({"image": {**section["image"], "endpoint": "http://u:p@comfyui:8188"}}, "image.endpoint"),
+                        ({"image": {**section["image"], "workflow_dir": ""}}, "image.workflow_dir")):
+        result = _exit(sandbox, {"telegram.husband_user_id": 1000, **change})
+        console = (result.stdout or "") + (result.stderr or "")
+        assert result.returncode == 1, key
+        assert key in console and "config_invalid" in console, console
+        assert "u:p" not in console and "u:p" not in sandbox.log_text()
+
+
 @case("E2E-CONFIG-09")
 def config_09_reload_applies(sandbox: support.Sandbox) -> None:
     _reload_start(sandbox, "P1", "m1")

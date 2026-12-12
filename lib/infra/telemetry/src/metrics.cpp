@@ -408,6 +408,8 @@ std::expected<std::unique_ptr<Telemetry>, core::Error> Telemetry::create(std::st
             {{"tool", label(tool)}}, std::vector<double>(kToolCallBuckets.begin(), kToolCallBuckets.end()));
     }
 
+    build_image_families(*impl);
+
     try {
         /* The exposer's defaults are two worker threads and no request deadline, and /health shares this server: two
            slow or half-open scrapes would occupy both threads and leave the container health check unanswered.

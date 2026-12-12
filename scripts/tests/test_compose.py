@@ -74,21 +74,24 @@ class ArgvTests(unittest.TestCase):
                 self.assertEqual(compose.compose_argv(scenario, "", "", mock, False, ["config"]),
                                  prefix + files("compose.yml", *names) + ["--profile", "integration" if mock else "", "config"])
 
-    def test_the_two_server_choices_add_one_fragment_and_one_profile_each(self) -> None:
+    def test_the_server_choices_add_their_fragments_comfyui_its_own_and_one_profile_each(self) -> None:
         """The fragments come after every scenario file: a later -f merges into an earlier one, so the bot's
-        depends_on is exactly the two servers the variables name, whatever the scenario put under it."""
+        depends_on is exactly the servers the variables name — the two model servers and ComfyUI, which the image
+        generator calls wherever they run — whatever the scenario put under it."""
         self.assertEqual(compose.compose_argv("prod", "cpu", "gpu", False, profiles_all=False, rest=["config"]),
                          ["docker", "compose", ROOT_ARG,
-                          *files("compose.yml", "compose.prod.yml", "profiles/brain-cpu.yml", "profiles/embed-gpu.yml"),
-                          "--profile", "brain-cpu", "--profile", "embed-gpu", "config"])
+                          *files("compose.yml", "compose.prod.yml", "profiles/brain-cpu.yml", "profiles/embed-gpu.yml",
+                                 "profiles/comfy.yml"),
+                          "--profile", "brain-cpu", "--profile", "embed-gpu", "--profile", "comfyui", "config"])
         argv = compose.compose_argv("local", "gpu", "cpu", False, profiles_all=False, rest=["up", "-d"])
-        self.assertEqual(argv[-6:], ["--profile", "brain-gpu", "--profile", "embed-cpu", "up", "-d"])
+        self.assertEqual(argv[-8:], ["--profile", "brain-gpu", "--profile", "embed-cpu", "--profile", "comfyui", "up", "-d"])
 
     def test_mock_is_bound_to_the_local_scenario(self) -> None:
         """--mock selects the local-wiremock files; base and prod refuse it before docker is called, so the double
         never reaches a graph it does not belong to."""
         argv = compose.compose_argv("local", "", "", True, profiles_all=False, rest=["up", "-d"])
         self.assertIn("docker/profiles/mock.yml", argv)
+        self.assertNotIn("docker/profiles/comfy.yml", argv)  # the double's run waits for no image server
         self.assertEqual(argv[-4:], ["--profile", "integration", "up", "-d"])
         for scenario in ("base", "prod"):
             with self.subTest(scenario=scenario), contextlib.redirect_stderr(io.StringIO()) as err, \
@@ -112,8 +115,9 @@ class ArgvTests(unittest.TestCase):
         twice would start nothing new while the flag for the other group is missing."""
         self.assertEqual(compose.compose_argv("prod", "", "", False, profiles_all=False, rest=["up", "-d"], obs=True)[-4:],
                          ["--profile", "observability", "up", "-d"])
-        self.assertEqual(compose.compose_argv("prod", "cpu", "gpu", False, profiles_all=False, rest=["up", "-d"], obs=True)[-8:],
-                         ["--profile", "brain-cpu", "--profile", "embed-gpu", "--profile", "observability", "up", "-d"])
+        self.assertEqual(compose.compose_argv("prod", "cpu", "gpu", False, profiles_all=False, rest=["up", "-d"], obs=True)[-10:],
+                         ["--profile", "brain-cpu", "--profile", "embed-gpu", "--profile", "comfyui", "--profile", "observability",
+                          "up", "-d"])
         # '*' already covers the observability services; a second flag would be redundant.
         self.assertEqual(compose.compose_argv("prod", "", "", False, profiles_all=True, rest=["down"], obs=True)[-3:],
                          ["--profile", "*", "down"])
@@ -158,7 +162,7 @@ class RunTests(unittest.TestCase):
                                ["logs", "-f"])
         self.assertEqual(code, 3)
         self.assertEqual(recorded[0][2], ROOT_ARG)
-        self.assertEqual(recorded[0][-6:], ["--profile", "brain-gpu", "--profile", "embed-gpu", "logs", "-f"])
+        self.assertEqual(recorded[0][-8:], ["--profile", "brain-gpu", "--profile", "embed-gpu", "--profile", "comfyui", "logs", "-f"])
 
     def test_run_passes_obs_through_as_the_profile_flag(self) -> None:
         recorded: list[list[str]] = []
@@ -173,8 +177,8 @@ class RunTests(unittest.TestCase):
                 patch.object(compose.subprocess, "run", return_value=Namespace(returncode=0)) as run_:
             self.assertEqual(compose.main(), 0)
         exit_.assert_not_called()
-        self.assertEqual(run_.call_args.args[0][-7:],
-                         ["--profile", "brain-cpu", "--profile", "embed-cpu", "up", "-d", "--remove-orphans"])
+        self.assertEqual(run_.call_args.args[0][-9:],
+                         ["--profile", "brain-cpu", "--profile", "embed-cpu", "--profile", "comfyui", "up", "-d", "--remove-orphans"])
 
     def test_main_reads_its_own_flags_before_the_subcommand(self) -> None:
         """The Makefile passes --obs before the subcommand; argparse's REMAINDER keeps it ours, never compose's."""
@@ -217,7 +221,8 @@ class CheckTests(unittest.TestCase):
         if mock:
             dependency = {compose.MOCK: "service_healthy"}
         elif brain and embed:
-            dependency = {compose.BRAIN_SERVER[brain]: "service_healthy", compose.EMBED_SERVER[embed]: "service_healthy"}
+            dependency = {compose.BRAIN_SERVER[brain]: "service_healthy", compose.EMBED_SERVER[embed]: "service_healthy",
+                          compose.COMFY: "service_healthy"}
         return 0, model(dependency, include_mock=mock)
 
     def test_a_conforming_graph_passes_and_renders_every_combination(self) -> None:
@@ -253,7 +258,7 @@ class CheckTests(unittest.TestCase):
                 return 0, model({compose.MOCK: "service_started"})
             if brain and embed:
                 return 0, model({compose.BRAIN_SERVER[brain]: "service_started",
-                                 compose.EMBED_SERVER[embed]: "service_healthy"})
+                                 compose.EMBED_SERVER[embed]: "service_healthy", compose.COMFY: "service_healthy"})
             return 0, model(None)
 
         with patch.object(compose, "render", render), contextlib.redirect_stderr(io.StringIO()) as err:
@@ -261,6 +266,7 @@ class CheckTests(unittest.TestCase):
         self.assertIn('"llama-server-cpu": "service_started"', err.getvalue())
         self.assertIn('"llama-embed-cpu": "service_healthy"', err.getvalue())
         self.assertIn('"http-mock": "service_started"', err.getvalue())
+        self.assertIn('"comfyui": "service_healthy"', err.getvalue())
 
     def test_a_scenario_that_adds_a_service_fails(self) -> None:
         def render(scenario: str, brain: str, embed: str, mock: bool) -> tuple[int, dict]:
@@ -321,6 +327,20 @@ class ScenarioFileTests(unittest.TestCase):
         for name, body in text.items():
             self.assertEqual(compose.MOCK in body, name == "compose.local-wiremock.yml", name)
 
+    def test_comfyui_is_waited_for_by_its_fragment_alone_and_its_volume_is_the_bot_s_to_read(self) -> None:
+        """`depends_on` lives in the fragments and nowhere else, ComfyUI's in its own file; and the bot mounts ComfyUI's
+        workspace read-only — the templates the image generator reads — under the path `image.workflow_dir` names: the
+        named volume in the base graph, the checkout's own directory under `local`."""
+        fragments = {path.name: path.read_text(encoding="utf-8") for path in (compose.ROOT / "docker" / "profiles").glob("*.yml")}
+        self.assertEqual(sorted(name for name, body in fragments.items() if "comfyui:" in body), ["comfy.yml"])
+        self.assertIn("condition: service_healthy", fragments["comfy.yml"])
+        text = {name: (compose.ROOT / "docker" / name).read_text(encoding="utf-8") for name in
+                ("compose.yml", "compose.local.yml", "compose.local-wiremock.yml", "compose.prod.yml")}
+        self.assertIn("comfyui-shared:/var/lib/smlq/comfyui:ro", text["compose.yml"])
+        self.assertIn("./ComfyUI-Shared:/var/lib/smlq/comfyui:ro", text["compose.local.yml"])
+        for name, body in text.items():
+            self.assertNotIn("depends_on:\n      comfyui", body, name)
+
     def test_only_the_local_files_publish_the_ports_a_host_run_bot_needs(self) -> None:
         """A bot on the host reaches the server and the double through the loopback publications of the local files;
         base and prod keep those ports on smlq-net, so a production host exposes neither."""
@@ -355,7 +375,7 @@ class MakeTargetTests(unittest.TestCase):
         argv = self.argv_of("local")
         self.assertIn("--scenario=local", argv)
         self.assertEqual(argv[3:7], ["--scenario=local", "--brain=cpu", "--embed=cpu", "--obs"])
-        self.assertEqual(argv[-6:], ["up", "-d", "llama-server-cpu", "llama-embed-cpu", "prometheus", "grafana"])
+        self.assertEqual(argv[-7:], ["up", "-d", "llama-server-cpu", "llama-embed-cpu", "comfyui", "prometheus", "grafana"])
         output = subprocess.run(["make", "--no-print-directory", "-n", "local"], stdout=subprocess.PIPE,
                                 encoding="utf-8", cwd=compose.ROOT, check=True).stdout
         self.assertIn('"make" local-run', output)
@@ -366,11 +386,23 @@ class MakeTargetTests(unittest.TestCase):
         self.assertIn("--embed=cpu", argv)
         self.assertIn("llama-server-gpu", argv)
         self.assertIn("llama-embed-cpu", argv)
+        self.assertIn("comfyui", argv)  # the image server follows the two model servers
 
     def test_local_obs_is_on_by_default_and_switches_off(self) -> None:
         self.assertIn("--obs", self.argv_of("local"))
         self.assertNotIn("--obs", self.argv_of("local", "COMPOSE_LLM_OBS=0"))
-        self.assertEqual(self.argv_of("local", "COMPOSE_LLM_OBS=0")[-2:], ["llama-server-cpu", "llama-embed-cpu"])
+        self.assertEqual(self.argv_of("local", "COMPOSE_LLM_OBS=0")[-3:],
+                         ["llama-server-cpu", "llama-embed-cpu", "comfyui"])
+
+    def test_the_double_s_run_selects_no_model_server_and_no_image_server(self) -> None:
+        """The WireMock scenario has no GPU and no ComfyUI: its fragment is the double's alone, so nothing there waits
+        for an image server the run would have to start."""
+        for target in ("local-mock", "local-docker-mock"):
+            with self.subTest(target=target):
+                for argv in self.script_lines(target):
+                    self.assertIn("--mock", argv)
+                    self.assertNotIn("--brain=cpu", argv)  # the flags that would add the servers' fragments
+                    self.assertNotIn("--embed=cpu", argv)
 
     def test_local_docker_runs_the_bot_inside_the_development_container(self) -> None:
         up, check, run = self.script_lines("local-docker")

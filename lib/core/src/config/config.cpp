@@ -25,7 +25,7 @@ namespace {
 
 constexpr auto kRootKeys = std::to_array<std::string_view>({"telegram", "llm", "http_mock", "logging", "storage",
                                                             "facts", "brain", "quiet_hours", "proactive", "presence",
-                                                            "media", "telemetry_enabled", "metrics_bind"});
+                                                            "media", "image", "telemetry_enabled", "metrics_bind"});
 
 /* The one root key that is not a setting: the loader merges the named file under the selected one and drops the key
    before validation, so it never reaches a section. */
@@ -81,6 +81,8 @@ std::expected<Config, Error> parse_document(const nlohmann::json& doc) {
     if (!presence) return std::unexpected(invalid(std::move(presence.error())));
     auto media = config_detail::parse_media(doc);
     if (!media) return std::unexpected(invalid(std::move(media.error())));
+    auto image = config_detail::parse_image(doc);
+    if (!image) return std::unexpected(invalid(std::move(image.error())));
     auto telemetry_enabled = parse_telemetry_enabled(doc);
     if (!telemetry_enabled) return std::unexpected(std::move(telemetry_enabled.error()));
     auto metrics_bind = parse_metrics_bind(doc);
@@ -97,6 +99,7 @@ std::expected<Config, Error> parse_document(const nlohmann::json& doc) {
     cfg.proactive = *proactive;
     cfg.presence = *presence;
     cfg.media = std::move(*media);
+    cfg.image = std::move(*image);
     cfg.telemetry_enabled = *telemetry_enabled;
     cfg.metrics_bind = std::move(*metrics_bind);
     if (auto msg = validate_config(cfg); !msg.empty()) {
@@ -168,7 +171,8 @@ std::string validate_config(const Config& cfg) {
     if (auto msg = config_detail::validate_quiet_hours(cfg.quiet_hours); !msg.empty()) return msg;
     if (auto msg = config_detail::validate_proactive(cfg.proactive); !msg.empty()) return msg;
     if (auto msg = config_detail::validate_presence(cfg.presence); !msg.empty()) return msg;
-    return config_detail::validate_media(cfg.media);
+    if (auto msg = config_detail::validate_media(cfg.media); !msg.empty()) return msg;
+    return config_detail::validate_image(cfg.image);
 }
 
 std::expected<Config, Error> parse_config(std::string_view json_text) {

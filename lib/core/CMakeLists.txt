@@ -4,6 +4,7 @@ aw_smlq_sfw__add_domain(core
         src/config/brain.cpp
         src/config/config.cpp
         src/config/facts.cpp
+        src/config/image.cpp
         src/config/json_support.cpp
         src/config/llm.cpp
         src/config/logging.cpp
@@ -16,6 +17,7 @@ aw_smlq_sfw__add_domain(core
         src/error.cpp
     TEST_SOURCES
         tests/config_extends_test.cpp
+        tests/config_image_test.cpp
         tests/config_llm_test.cpp
         tests/config_test.cpp
         tests/config_media_test.cpp

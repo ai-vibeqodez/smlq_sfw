@@ -22,6 +22,8 @@ target_include_directories(smlq_sfw_e2e_support
         "${PROJECT_SOURCE_DIR}/lib/domains"
         "${PROJECT_SOURCE_DIR}/lib/domains/brain/src"
         "${PROJECT_SOURCE_DIR}/lib/domains/brain/tests"
+        "${PROJECT_SOURCE_DIR}/lib/infra/comfy/src"
+        "${PROJECT_SOURCE_DIR}/lib/infra/comfy/tests"
 )
 
 target_link_libraries(smlq_sfw_e2e_support
@@ -63,6 +65,9 @@ add_executable(${PROJECT_NAME}_e2e_tests EXCLUDE_FROM_ALL
     ${PROJECT_SOURCE_DIR}/lib/domains/brain/tests/test_facts_prompt.cpp
     ${PROJECT_SOURCE_DIR}/app/tests/test_memory_writer.cpp
     ${PROJECT_SOURCE_DIR}/app/tests/test_retention.cpp
+    # The picture cases over the production ComfyUI client and its scripted transport (docs/e2e/photos.md).
+    ${PROJECT_SOURCE_DIR}/lib/infra/comfy/tests/comfy_test.cpp
+    ${PROJECT_SOURCE_DIR}/lib/infra/comfy/tests/comfy_caps_test.cpp
     ${PROJECT_SOURCE_DIR}/lib/domains/channel_tg/tests/test_outbound_policy.cpp
     ${PROJECT_SOURCE_DIR}/lib/domains/channel_tg/tests/test_connection.cpp
     ${PROJECT_SOURCE_DIR}/lib/infra/telemetry/tests/telemetry_test.cpp
@@ -78,6 +83,7 @@ aw_smlq_sfw__warn(${PROJECT_NAME}_e2e_tests)
 target_link_libraries(${PROJECT_NAME}_e2e_tests
     PRIVATE
         smlq_sfw_e2e_support
+        ${PROJECT_NAME}::comfy
         SQLite::SQLite3
         Catch2::Catch2WithMain
 )

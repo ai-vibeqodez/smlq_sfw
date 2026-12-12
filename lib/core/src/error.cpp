@@ -97,6 +97,12 @@ std::string_view Error::code_name() const noexcept {
         return "vision_fail";
     case ErrorCode::media_unsupported:
         return "media_unsupported";
+    case ErrorCode::comfy_job_fail:
+        return "comfy_job_fail";
+    case ErrorCode::comfy_output_invalid:
+        return "comfy_output_invalid";
+    case ErrorCode::external_timeout:
+        return "external_timeout";
     }
     return "unknown";
 }

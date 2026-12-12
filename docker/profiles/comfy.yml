@@ -1,0 +1,7 @@
+# Applied by scripts/compose.py beside the two model servers: the bot waits for ComfyUI's health, because its image
+# generator submits jobs there. The double's run adds none of the three fragments — nothing in it answers an image job.
+services:
+  smlq_sfw:
+    depends_on:
+      comfyui:
+        condition: service_healthy

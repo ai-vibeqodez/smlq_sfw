@@ -20,6 +20,9 @@ services:
       - ./build:/workspace/smlq_sfw/build
       - ./data:/var/lib/smlq
       - ./db_data:/var/lib/smlq/db
+      # The same checkout directory ComfyUI's own bind below names: its `workflows/` is what the image generator
+      # reads, read-only, in place of the named volume the base mounts at this path.
+      - ./ComfyUI-Shared:/var/lib/smlq/comfyui:ro
       - ccache:/root/.cache/ccache
     healthcheck:
       disable: true

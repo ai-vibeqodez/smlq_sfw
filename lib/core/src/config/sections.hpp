@@ -6,6 +6,7 @@
 
 #include "core/config/brain.hpp"
 #include "core/config/facts.hpp"
+#include "core/config/image.hpp"
 #include "core/config/llm.hpp"
 #include "core/config/logging.hpp"
 #include "core/config/media.hpp"
@@ -36,9 +37,10 @@ namespace aw::smlq_sfw::core::config_detail {
 [[nodiscard]] std::expected<ProactiveConfig, std::string> parse_proactive(const nlohmann::json& doc);
 [[nodiscard]] std::expected<PresenceConfig, std::string> parse_presence(const nlohmann::json& doc);
 [[nodiscard]] std::expected<MediaConfig, std::string> parse_media(const nlohmann::json& doc);
+[[nodiscard]] std::expected<ImageConfig, std::string> parse_image(const nlohmann::json& doc);
 
 /* The rule text of a section already decoded, or empty. validate_config() calls them in this order: telegram, llm,
-   storage, logging, facts, quiet_hours, proactive, presence, media. */
+   storage, logging, facts, quiet_hours, proactive, presence, media, image. */
 [[nodiscard]] std::string validate_telegram(const TelegramConfig& cfg);
 [[nodiscard]] std::string validate_llm(const LlmConfig& cfg);
 [[nodiscard]] std::string validate_logging(const LoggingConfig& cfg);
@@ -48,6 +50,7 @@ namespace aw::smlq_sfw::core::config_detail {
 [[nodiscard]] std::string validate_proactive(const ProactiveConfig& cfg);
 [[nodiscard]] std::string validate_presence(const PresenceConfig& cfg);
 [[nodiscard]] std::string validate_media(const MediaConfig& cfg);
+[[nodiscard]] std::string validate_image(const ImageConfig& cfg);
 
 } // namespace aw::smlq_sfw::core::config_detail
 

@@ -145,6 +145,11 @@ TEST_CASE("config: omitted keys keep the documented defaults", "[core][config]")
     REQUIRE(cfg->media.vision_enabled);
     REQUIRE_FALSE(cfg->media.analyse_contacts);
     REQUIRE(cfg->media.max_image_bytes == 20971520U);
+    /* The image generator calls the ComfyUI service by name, reads its templates from the shared workflow volume as
+       the bot container mounts it, and writes a finished picture under the state root (docs/LLM.md § Drawing). */
+    REQUIRE(cfg->image.endpoint == "http://comfyui:8188");
+    REQUIRE(cfg->image.workflow_dir == "/var/lib/smlq/comfyui/workflows");
+    REQUIRE(cfg->image.output_dir == "/var/lib/smlq/user");
     REQUIRE(cfg->logging.level == "INFO");
     REQUIRE(cfg->logging.file == "smlq_sfw.log"); /* the working directory; the example moves it to the state volume */
     REQUIRE(cfg->logging.max_size_mb == 16);
@@ -256,6 +261,9 @@ TEST_CASE("config: config.base.json carries the defaults", "[core][config]") {
     REQUIRE(cfg->media.vision_enabled == filled.media.vision_enabled);
     REQUIRE(cfg->media.analyse_contacts == filled.media.analyse_contacts);
     REQUIRE(cfg->media.max_image_bytes == filled.media.max_image_bytes);
+    REQUIRE(cfg->image.endpoint == filled.image.endpoint);
+    REQUIRE(cfg->image.workflow_dir == filled.image.workflow_dir);
+    REQUIRE(cfg->image.output_dir == filled.image.output_dir);
     REQUIRE(cfg->logging.level == filled.logging.level);
     REQUIRE(cfg->logging.max_size_mb == filled.logging.max_size_mb);
     REQUIRE(cfg->logging.max_files == filled.logging.max_files);

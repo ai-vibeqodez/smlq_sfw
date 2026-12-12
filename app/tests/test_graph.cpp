@@ -1,10 +1,12 @@
-/** @file test_graph.cpp the built graph's tool executor: the domain's product, injected as the core query Brain
-    holds, with the catalog a build without providers starts on */
+/** @file test_graph.cpp the built graph's tool executor and image generator: the two `infra` products the root
+    injects as `core` queries, one with the catalog a build without providers starts on */
 
 #include "wiring/graph.hpp"
 
+#include "comfy/comfy_client.hpp"
 #include "core/channel/ichannel.hpp"
 #include "core/config.hpp"
+#include "core/image/iimage_generator.hpp"
 #include "core/telemetry/itelemetry.hpp"
 #include "core/tools/executor.hpp"
 
@@ -66,4 +68,10 @@ TEST_CASE("app: the graph builds with the tool executor injected", "[app]") {
     REQUIRE(catalog.specs.empty());
     /* And it reached Brain: the graph's factory built the orchestrator over the pipeline that holds it. */
     REQUIRE((*graph)->orchestrator != nullptr);
+
+    /* The image generator is the ComfyUI client the `image` section configures — `infra::comfy`'s own product behind
+       `core`'s query — present in every graph, asked only when a tool requests a picture. */
+    const auto& image = (*graph)->image_generator;
+    REQUIRE(image != nullptr);
+    REQUIRE(dynamic_cast<const aw::smlq_sfw::infra::comfy::ComfyClient*>(image.get()) != nullptr);
 }

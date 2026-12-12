@@ -1,11 +1,13 @@
 /** @file graph.cpp The object graph of one run: telemetry, the bus, the channel, the root's channel-error reaction,
-    the LLM client and the orchestrator. Built, never started — the lifecycle in runtime.cpp starts and stops it. */
+    the LLM client, the image generator and the orchestrator. Built, never started — the lifecycle in runtime.cpp
+    starts and stops it. */
 
 #include "wiring/graph.hpp"
 
 #include "core/events/channel.hpp"
 #include "core/trace_id.hpp"
 #include "brain/tracing_llm_client.hpp"
+#include "comfy/comfy_client.hpp"
 #include "http/http_transport.hpp"
 #include "llm/llama_client.hpp"
 #include "llm/llama_describer.hpp"
@@ -183,6 +185,27 @@ std::expected<std::unique_ptr<Graph>, int> build_graph(const core::Config& confi
             },
             graph->telemetry, [] { return std::chrono::steady_clock::now(); });
     }
+    /* The image generator, from the `image` section: the ComfyUI server, its workflow templates and the directory
+       a finished picture is written to. It has a transport of its own for the same reason as the two above — each
+       client owns its handle and its worker threads — and the same transport breakage is the same configuration
+       fault. Nothing asks it for a picture until a tool does. */
+    auto image_transport = infra::http::make_curl_transport([] { return std::chrono::steady_clock::now(); });
+    if (!image_transport) {
+        tel::Critical("app: libcurl could not be initialised for the image generator");
+        return std::unexpected(kExitConfig);
+    }
+    infra::comfy::ComfyClientOptions image_options;
+    image_options.endpoint = config.image.endpoint.str();
+    image_options.workflow_dir = config.image.workflow_dir;
+    image_options.output_dir = config.image.output_dir;
+    graph->image_generator = std::make_shared<infra::comfy::ComfyClient>(
+        std::move(image_transport), std::move(image_options), graph->telemetry,
+        [] { return std::chrono::steady_clock::now(); },
+        [](std::chrono::milliseconds delay,
+           aw::tpl::threading::CancellationToken token) -> aw::tpl::threading::tasks::Task<void> {
+            co_return co_await aw::tpl::threading::tasks::async_sleep(delay, token);
+        },
+        infra::comfy::make_random_seed_fn());
     auto created = brain::create_orchestrator(graph->bus, graph->telemetry, std::move(traced_llm), graph->memory,
                                               graph->deferred, graph->tools, graph->prompt_source,
                                               config.telegram.husband_user_id, config.facts, config.brain,

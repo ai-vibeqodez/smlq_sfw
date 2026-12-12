@@ -1,16 +1,17 @@
-/** @file http_transport.hpp IHttpTransport: one blocking POST, and the same POST read as its body arrives;
-    make_curl_transport (libcurl) */
+/** @file http_transport.hpp IHttpTransport: one blocking POST, one blocking GET, and the same POST read as its body
+    arrives; make_curl_transport (libcurl) */
 
 #ifndef INFRA_HTTP_HTTP_TRANSPORT_HPP
 #define INFRA_HTTP_HTTP_TRANSPORT_HPP
 
-/* One blocking HTTP POST, and nothing else: no retries, no JSON, no coroutine. It runs on an HttpWorker thread,
+/* One blocking HTTP request, and nothing else: no retries, no JSON, no coroutine. It runs on an HttpWorker thread,
    never on a pool worker. An interface so a client's tests drive it with scripted replies.
 
    Generic on purpose: the LLM adapter was its first caller, the speech adapter is what made a module of it. What the
    body means — a chat completion, a multipart audio file — is the caller's, and so is the media type it is sent as.
    `post_stream` is the same call for a body that is worth reading before it is complete; what an arriving piece
-   means is the caller's too. */
+    means is the caller's too. `get` is the second verb, for a server that answers a request for a document rather
+    than a reply to a POST: a job's status, the file a job produced. */
 
 #include "core/error.hpp"
 #include "core/types.hpp"
@@ -34,7 +35,12 @@ struct HttpResponse {
    passes the real steady clock. */
 using steady_clock_fn = std::function<std::chrono::steady_clock::time_point()>;
 
-/* One POST as it arrives at the transport. Every field is spelled here rather than passed positionally: two clients
+/* One MiB of response body by default, after whatever the transport inflated: a completion, a transcript or a stream
+   of text is a few kilobytes, and a larger one is a server nobody should keep reading. A request that expects a
+   document says so with `max_body_bytes`. */
+inline constexpr std::size_t kMaxResponseBodyBytes = 1U << 20U;
+
+/* One request as it arrives at the transport. Every field is spelled here rather than passed positionally: two clients
    send two media types, and a `Content-Type` that swapped places with a timeout would be a silent bug. */
 struct HttpRequest {
     std::string url;
@@ -50,11 +56,10 @@ struct HttpRequest {
     std::chrono::milliseconds first_chunk_timeout{0};
     std::chrono::milliseconds idle_timeout{0};
     core::TraceId trace_id;
+    /* The ceiling on the response body, after decompression. The default is the transport's own; an image download
+       raises it to the bound its caller holds one file to. */
+    std::size_t max_body_bytes = kMaxResponseBodyBytes;
 };
-
-/* One MiB of response body, after whatever the transport inflated: a completion, a transcript or a stream of text is
-   a few kilobytes, and a larger one is a server nobody should keep reading. */
-inline constexpr std::size_t kMaxResponseBodyBytes = 1U << 20U;
 
 /* Receives a 2xx body as it arrives, on the transport's thread; returns false when the reader has what it came for,
    which ends the call at once. It must not throw: it runs inside libcurl's C write callback. */
@@ -73,13 +78,23 @@ public:
        buffered POST's response, its body in the result for the caller to classify, and no piece of it reaches
        `read`. A reader that returns false ends the call, and the answer is still that response: a reader's decision
        is not a failure. A deadline is `http_timeout`, as in `post`. The body is capped at `kMaxResponseBodyBytes`
-       either way.
+       either way, unless the request names its own `max_body_bytes`.
        The default is a transport that cannot read as it arrives: the whole body, in one call, after it arrived. */
     [[nodiscard]] virtual std::expected<HttpResponse, core::Error> post_stream(HttpRequest request,
                                                                                const BodyReader& read) {
         auto response = post(std::move(request));
         if (response && response->status >= 200 && response->status < 300) (void)read(std::string_view{response->body});
         return response;
+    }
+
+    /* One blocking GET: the same call as `post` with no body and no media type, its answer read whole and capped at
+       the request's `max_body_bytes`. The failure contract is `post`'s: no HTTP response is `http_unavailable`, a
+       deadline `http_timeout`, and an error status is the caller's to classify. The default is a transport that
+       cannot GET — the call fails as `http_unavailable` rather than travelling as a POST — so a fake that was never
+       given the verb refuses loudly instead of answering the wrong request. */
+    [[nodiscard]] virtual std::expected<HttpResponse, core::Error> get(HttpRequest request) {
+        return std::unexpected(
+            core::Error{core::ErrorCode::http_unavailable, "this transport cannot GET", std::move(request.trace_id)});
     }
 };
 

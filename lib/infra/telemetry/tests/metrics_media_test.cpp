@@ -1,4 +1,4 @@
-/** @file metrics_media_test.cpp The media family and the two clients behind it: every series exists at zero before
+/** @file metrics_media_test.cpp The media family and the three clients behind it: every series exists at zero before
     the first media arrives, and an event moves exactly its series. */
 
 #include "telemetry/metrics.hpp"
@@ -43,6 +43,15 @@ TEST_CASE("telemetry: media, hearing and seeing are counted by kind and outcome"
         REQUIRE(has(text, R"(vision_requests_total{status="error"} 0)"));
         REQUIRE(has(text, R"(vision_requests_total{status="timeout"} 0)"));
         REQUIRE(has(text, "vision_latency_seconds_count 0"));
+        /* The image generator's four exist before the first picture is asked for: one series per outcome, the job's
+           time, the queue's depth and the one kind of generated media this build can send. */
+        REQUIRE(has(text, R"(image_generation_total{status="ok"} 0)"));
+        REQUIRE(has(text, R"(image_generation_total{status="job_fail"} 0)"));
+        REQUIRE(has(text, R"(image_generation_total{status="output_invalid"} 0)"));
+        REQUIRE(has(text, R"(image_generation_total{status="timeout"} 0)"));
+        REQUIRE(has(text, "image_job_latency_seconds_count 0"));
+        REQUIRE(has(text, "image_job_queue_depth 0\n"));
+        REQUIRE(has(text, R"(generated_media_bytes{kind="image"} 0)"));
     }
 
     /* The media family answers "how much media arrived, and how much of it was answered": the labels are the kind a
@@ -95,5 +104,24 @@ TEST_CASE("telemetry: media, hearing and seeing are counted by kind and outcome"
         /* The histogram resolves the adapter's 30-second deadline, so a cut call is the last bucket and not +Inf. */
         REQUIRE(has(text, R"(vision_latency_seconds_bucket{le="30"} 1)"));
         REQUIRE(has(text, R"(vision_latency_seconds_bucket{le="1"} 0)"));
+    }
+
+    /* An image job is bounded by the generator's ten-minute deadline, queue wait included, so the histogram resolves
+       that bound: a job the deadline cut is the last bucket and not +Inf. The media that left is a byte count. */
+    SECTION("an image generation moves its outcome, its time, the queue depth and the media sent") {
+        telemetry.image_generation(core::ImageGenerationStatus::ok);
+        telemetry.image_generation(core::ImageGenerationStatus::timeout);
+        telemetry.observe_image_job(std::chrono::seconds(600));
+        telemetry.set_image_queue_depth(2);
+        telemetry.generated_media_bytes(core::GeneratedMediaKind::image, 4096);
+        const auto text = telemetry.render();
+        REQUIRE(has(text, R"(image_generation_total{status="ok"} 1)"));
+        REQUIRE(has(text, R"(image_generation_total{status="timeout"} 1)"));
+        REQUIRE(has(text, R"(image_generation_total{status="job_fail"} 0)"));
+        REQUIRE(has(text, "image_job_latency_seconds_count 1"));
+        REQUIRE(has(text, R"(image_job_latency_seconds_bucket{le="600"} 1)"));
+        REQUIRE(has(text, R"(image_job_latency_seconds_bucket{le="1"} 0)"));
+        REQUIRE(has(text, "image_job_queue_depth 2\n"));
+        REQUIRE(has(text, R"(generated_media_bytes{kind="image"} 4096)"));
     }
 }

@@ -322,6 +322,28 @@ ROWS += [
     # RATE-08 and RATE-09 were retired in task 014, with the per-chat backlog limit and the cross-chat concurrency
     # they described: one lane, coalesced batches and the waiting bound are RULE-BRAIN-01..04. The numbers are not
     # reused.
+    ("RATE", "10",
+     "**Image jobs.** A picture request is one job behind `core::image::IImageGenerator`: at most one job runs at a "
+     "time for the whole process (one per chat, and stricter) and at most four are started inside any hour; a request "
+     "past either waits for its turn, counted in `image_job_queue_depth`, and only its deadline or a shutdown ends the "
+     "wait. A job is bounded by ten minutes from its request to its picture, the wait included: past it the job is "
+     "cancelled and purged at ComfyUI — dropped from its queue, then interrupted — and answered `external_timeout` "
+     "(907), and a shutdown gives it up the same way. Every width and height a workflow template writes is 64..1024 "
+     "pixels, and so is the picture handed back; a job ComfyUI reports failed is `comfy_job_fail` (905), an output "
+     "not taken is `comfy_output_invalid` (906), and nothing is retried "
+     "([LLM § Drawing: the image generator](LLM.md#drawing-the-image-generator)).",
+     "`infra::comfy::JobGate::acquire`; `infra::comfy::build_workflow`; `infra::comfy::check_picture`; "
+     "`infra::comfy::ComfyClient::generate`", "implemented",
+     [("comfy: the job caps are the documented numbers", None),
+      ("comfy: one job runs at a time and a second waits for the first to be done", None),
+      ("comfy: four jobs start inside the hour and the fifth waits for the window", None),
+      ("comfy: a request that gets no turn by its deadline is a timeout and leaves the queue", None),
+      ("comfy: one job runs at a time; a request of another chat is submitted only once the first is done", None),
+      ("comfy: the fifth request inside the hour gets no turn and submits nothing", None),
+      ("comfy: a job past its deadline is cancelled and purged, and nothing is retried", None),
+      ("comfy: a shutdown gives a job in flight up at ComfyUI and throws", None),
+      ("comfy: the pixel ceiling, the batch and the seed are held in the graph", None),
+      ("comfy: a picture is a PNG with neither side over the ceiling", None)]),
 ]
 
 ROWS += [
@@ -554,7 +576,9 @@ KINDS = {
              "Every bucket is a classic token bucket on the injected steady clock (`steady_clock_fn`), so a test "
              "advances time instead of sleeping; the bucket's own arithmetic — burst, refill, cap, the reported wait — "
              "is pinned by the `token_bucket:` unit cases. A limiter drop is never silent: one `Warn` with the trace, the chat "
-             "and `error_code=103 (channel_rate_limit)`, naming the gate that refused."),
+             "and `error_code=103 (channel_rate_limit)`, naming the gate that refused. The image generator keeps the "
+            "same kind of bound on its own injected clock, without a bucket: one job at a time and four an hour "
+            "(`RULE-RATE-10`)."),
     "BRAIN": ("Brain — in which order conversations are answered",
               "One attention lane, decided by `HandlerRunner<T>`: one `handle_batch()` at a time, a coalesced batch per "
               "chat and trigger, the husband's batch before any other's, and the two bounds that cap what a runner "
@@ -594,9 +618,9 @@ README's literal.
 
 Scope: the rules `channel_tg`, `brain`, the `infra/storage` conversation store and the `core` configuration contract decide today, plus the `planned` rules a
 reader could otherwise violate by omission — a feature that is off until its phase, or a rule decided for a phase
-that has not started. The limits a future phase will impose on a module that does not exist yet (the LLM retry
-budget, the image-job caps) stay in the phase plans under `todo/` and enter this catalog with the module that first
-implements them.
+that has not started. A limit a future phase will impose on a module that does not exist yet (the LLM retry
+budget) stays in the phase plans under `todo/` and enters this catalog with the module that first implements it, as
+the image-job caps did with RULE-RATE-10.
 """
 
 

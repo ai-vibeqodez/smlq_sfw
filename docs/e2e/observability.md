@@ -1,6 +1,6 @@
 # Observability
 
-Eleven cases pin what the running bot says about itself: the `/health` gauge set and the deployment check built on it,
+Twelve cases pin what the running bot says about itself: the `/health` gauge set and the deployment check built on it,
 the `/metrics` label enums and histogram bounds, the log sinks, and the two rules that keep content out of the journal
 and out of the records. `/health`, `/metrics`, the file sink and the trace commands are only visible from a real
 process, so every case is `drive=process` except the one pass state no double can reach.
@@ -148,6 +148,17 @@ process, so every case is `drive=process` except the one pass state no double ca
   - trace: under each aggregate the per-step lines read `<step_index> <node_name> <status> in=<tokens_in> out=<tokens_out> ms=<latency_ms> tools=-`
   - action: the double's `GET http://127.0.0.1:8080/__admin/requests` gains no request from the command — `--traces` never starts the graph
   - trace: `--trace <the turn's trace_id>` prints that turn's steps and no other turn, and a well-formed id the journal does not know prints `no steps`
+
+### E2E-OBS-12 — The image generator's four families are served at zero before the first picture is asked for
+- **Tag:** [auto-e2e] · drive=process · source: [RUNTIME § Health endpoint](../RUNTIME.md#health-endpoint)
+- **Setup:** `app/config.local-wiremock.json` (`llm.use_mock=true`, the double at `http://127.0.0.1:8080`); a fresh DB;
+  `metrics_bind=127.0.0.1:9090`; no message is sent and no picture is asked for
+- **Action:** the runner scrapes `GET http://127.0.0.1:9090/metrics` once the run is up
+- **Assert:**
+  - metrics: `image_generation_total{status="ok"} 0`, and `0` as well for `status="job_fail"`, `status="output_invalid"`
+    and `status="timeout"`
+  - metrics: `image_job_latency_seconds_count 0`, its top bucket `le="600"`; `image_job_queue_depth 0`
+  - metrics: `generated_media_bytes{kind="image"} 0`
 
 ## Notes
 

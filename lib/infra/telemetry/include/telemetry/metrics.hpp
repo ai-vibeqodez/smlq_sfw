@@ -74,6 +74,10 @@ public:
     void observe_transcription_latency(std::chrono::duration<double> elapsed) override;
     void vision_request(core::VisionStatus status) override;
     void observe_vision_latency(std::chrono::duration<double> elapsed) override;
+    void image_generation(core::ImageGenerationStatus status) override;
+    void observe_image_job(std::chrono::duration<double> elapsed) override;
+    void set_image_queue_depth(std::size_t waiting) override;
+    void generated_media_bytes(core::GeneratedMediaKind kind, std::uint64_t bytes) override;
     void message_sent(core::SendStatus status) override;
     void observe_processing(std::chrono::duration<double> elapsed) override;
     void llm_request(core::LlmStatus status) override;
@@ -121,6 +125,9 @@ public:
 
 private:
     struct Impl;
+    /* The image generator's four families, registered by create(): split into metrics_image.cpp by the file-size
+       ceiling, and one responsibility — what a picture request reports. */
+    static void build_image_families(Impl& impl);
     explicit Telemetry(std::unique_ptr<Impl> impl);
     std::unique_ptr<Impl> impl_;
 };

@@ -124,6 +124,17 @@ enum class ErrorCode : std::uint16_t {
     /* An image the describer will not take as it is: no bytes, or a mime the request cannot name. Refused before any
        request is made, so it is a failure of the input, not of the model. */
     media_unsupported = 904,
+    /* The image generator yielded no picture: the workflow template could not be read or is not admitted, the
+       submission was refused or got no answer, ComfyUI reported the job failed, or the finished file could not be
+       written. The prompt, the workflow and the bytes are never in the message. */
+    comfy_job_fail = 905,
+    /* A finished job whose output this client will not take: an output entry that names no image of type `output`, a
+       file name or subfolder that is not a plain path, a download that failed, or bytes that are not a PNG of at most
+       1024×1024 pixels. Refused before anything is written. */
+    comfy_output_invalid = 906,
+    /* A job at an external service outlived its deadline — the image generator's ten minutes, its queue wait included.
+       The job is cancelled and purged at the service where it supports that, and nothing is retried. */
+    external_timeout = 907,
 };
 
 /* The one failure value of every std::expected-returning contract and of every terminal ChannelErrorEvent: a

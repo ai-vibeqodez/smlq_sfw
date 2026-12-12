@@ -22,11 +22,11 @@ README's literal.
 
 Scope: the rules `channel_tg`, `brain`, the `infra/storage` conversation store and the `core` configuration contract decide today, plus the `planned` rules a
 reader could otherwise violate by omission — a feature that is off until its phase, or a rule decided for a phase
-that has not started. The limits a future phase will impose on a module that does not exist yet (the LLM retry
-budget, the image-job caps) stay in the phase plans under `todo/` and enter this catalog with the module that first
-implements them.
+that has not started. A limit a future phase will impose on a module that does not exist yet (the LLM retry
+budget) stays in the phase plans under `todo/` and enters this catalog with the module that first implements it, as
+the image-job caps did with RULE-RATE-10.
 
-51 rules: 48 implemented, 3 planned.
+52 rules: 49 implemented, 3 planned.
 
 ## Access — who may interact
 
@@ -65,7 +65,7 @@ Decided by `decide` (inbound_policy) from the `InboundFacts` `TgChannel::accept_
 
 ## Rate — how much
 
-Every bucket is a classic token bucket on the injected steady clock (`steady_clock_fn`), so a test advances time instead of sleeping; the bucket's own arithmetic — burst, refill, cap, the reported wait — is pinned by the `token_bucket:` unit cases. A limiter drop is never silent: one `Warn` with the trace, the chat and `error_code=103 (channel_rate_limit)`, naming the gate that refused.
+Every bucket is a classic token bucket on the injected steady clock (`steady_clock_fn`), so a test advances time instead of sleeping; the bucket's own arithmetic — burst, refill, cap, the reported wait — is pinned by the `token_bucket:` unit cases. A limiter drop is never silent: one `Warn` with the trace, the chat and `error_code=103 (channel_rate_limit)`, naming the gate that refused. The image generator keeps the same kind of bound on its own injected clock, without a bucket: one job at a time and four an hour (`RULE-RATE-10`).
 
 | ID | Rule | Owner | Status | Pinned by |
 |---|---|---|---|---|
@@ -77,6 +77,7 @@ Every bucket is a classic token bucket on the injected steady clock (`steady_clo
 | **RULE-RATE-05** | **Gate order.** The account-wide flood pause refuses first and costs no token; `sendMessage` then draws on its chat's quota before the global ceiling, so a chat over its own quota costs the shared bucket nothing. | `OutboundLimiter::allow` | implemented | `channel_tg: global outbound ceiling and 429 cooldown` § *429 retry-after pauses outbound until it elapses*<br>`outbound_limiter: the flood pause refuses first, costs no token; a chat over quota spares the ceiling` |
 | **RULE-RATE-06** | **TDLib 429.** A `Too Many Requests` answer pauses every outbound request for the stated `retry after N` seconds — 30 s when the number is missing, and never more than an hour (`OutboundLimiter::kMaxFloodWait`: the `Warn` says so when Telegram asked for more, so one absurd number cannot silence the bot for years) — and a pause already in force is only ever extended. No request is retried; a drop during the pause is one `Warn` under `channel_rate_limit` naming the gate `flood-wait cooldown`. | `OutboundLimiter::pause_for` | implemented | `channel_tg: global outbound ceiling and 429 cooldown` § *429 retry-after pauses outbound until it elapses*<br>`channel_tg: global outbound ceiling and 429 cooldown` § *a shorter 429 answering an earlier request never lifts a longer wait*<br>`channel_tg: global outbound ceiling and 429 cooldown` § *429 without a number falls back to a default cooldown*<br>`channel_tg: global outbound ceiling and 429 cooldown` § *a retry-after beyond an hour is capped, so one 429 cannot silence the bot for years*<br>`channel_tg: a rejected sendMessage is logged with its trace, chat and code`<br>`outbound_limiter: a 429 pause is only ever extended; a missing number means 30 s` |
 | **RULE-RATE-07** | The bucket maps are bounded to 1,024 rows (chats, pending requests); past the bound the first row — the oldest request, the smallest chat id — is forgotten, and a forgotten chat starts over with a full bucket. A message the limiter drops is never recorded in the dedup cache, so it can be answered when the sender retries. | `OutboundLimiter::allow`; `RequestTracker::register_request` | implemented | `request_tracker: the table holds 1,024 requests; the 1,025th forgets the oldest and reports its id`<br>`outbound_limiter: the chat map holds 1,024 rows; the 1,025th forgets the first, which starts over full` |
+| **RULE-RATE-10** | **Image jobs.** A picture request is one job behind `core::image::IImageGenerator`: at most one job runs at a time for the whole process (one per chat, and stricter) and at most four are started inside any hour; a request past either waits for its turn, counted in `image_job_queue_depth`, and only its deadline or a shutdown ends the wait. A job is bounded by ten minutes from its request to its picture, the wait included: past it the job is cancelled and purged at ComfyUI — dropped from its queue, then interrupted — and answered `external_timeout` (907), and a shutdown gives it up the same way. Every width and height a workflow template writes is 64..1024 pixels, and so is the picture handed back; a job ComfyUI reports failed is `comfy_job_fail` (905), an output not taken is `comfy_output_invalid` (906), and nothing is retried ([LLM § Drawing: the image generator](LLM.md#drawing-the-image-generator)). | `infra::comfy::JobGate::acquire`; `infra::comfy::build_workflow`; `infra::comfy::check_picture`; `infra::comfy::ComfyClient::generate` | implemented | `comfy: the job caps are the documented numbers`<br>`comfy: one job runs at a time and a second waits for the first to be done`<br>`comfy: four jobs start inside the hour and the fifth waits for the window`<br>`comfy: a request that gets no turn by its deadline is a timeout and leaves the queue`<br>`comfy: one job runs at a time; a request of another chat is submitted only once the first is done`<br>`comfy: the fifth request inside the hour gets no turn and submits nothing`<br>`comfy: a job past its deadline is cancelled and purged, and nothing is retried`<br>`comfy: a shutdown gives a job in flight up at ComfyUI and throws`<br>`comfy: the pixel ceiling, the batch and the seed are held in the graph`<br>`comfy: a picture is a PNG with neither side over the ceiling` |
 
 ## Brain — in which order conversations are answered
 

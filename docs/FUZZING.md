@@ -18,6 +18,8 @@ under `lib/`.
 | `core_telegram_text_fuzz` | `Endpoint::parse`, `MetricsBind::parse`, `parse_proxy_link`, `parse_tdlib_db_key`, `parse_log_level` | the text decoders a hand-edited config feeds |
 | `llm_completion_fuzz` | `validate_completion`, `validate_schema_completion` | the server's envelope and schema answer |
 | `llm_completion_stream_fuzz` | `CompletionStream::feed`, `::finish` | the event framing and each chunk's JSON of a streamed reply, delivered whole and in two halves |
+| `comfy_workflow_fuzz` | `check_template_name`, `count_code_points`, `build_workflow` | a workflow template from a volume another process writes, and the prompt filled into it |
+| `comfy_job_fuzz` | `parse_submission`, `parse_history`, `check_picture`, `percent_encode` | the three answers of an image job: the submission, the history entry and the file |
 | `storage_export_fuzz` | `parse_export` | a Telegram export file, read whole |
 | `brain_token_budget_fuzz` | `estimate_tokens`, `truncate_head`, `truncate_tail` | a prompt and the token budget that cuts it |
 | `channel_tg_outbound_text_fuzz` | `split_message_text` | a reply longer than Telegram's 4096-unit limit |

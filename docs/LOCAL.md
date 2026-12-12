@@ -25,8 +25,10 @@ The inner loop, the commit gate and the toolchains: [Development](DEVELOPMENT.md
 
 The servers and the dashboards are one graph; the two variables pick the servers and the third the dashboards:
 `COMPOSE_LLM_BRAIN=<cpu|gpu>` and `COMPOSE_LLM_EMBED=<cpu|gpu>` choose each server's device (both `cpu` by default),
-`COMPOSE_LLM_OBS=<1|0>` adds Prometheus + Grafana (on by default). The GGUFs go into the models volume once per
-host:
+`COMPOSE_LLM_OBS=<1|0>` adds Prometheus + Grafana (on by default). ComfyUI comes up beside the two servers in every
+run but the double's, because the image generator calls it; its workflow templates are read from
+`./ComfyUI-Shared/workflows/` as the host-run template's `image.workflow_dir` names them
+([Docker Compose](DOCKER.md#profiles)). The GGUFs go into the models volume once per host:
 
 ```bash
 make local-models                                             # once per host: the GGUFs from ./data/llm into the models volume
@@ -67,8 +69,8 @@ longer has them, drops the stamp and rebuilds the dependencies itself instead of
 `make local-shell` opens a bash in that container, `make local-logs` follows a service's logs
 (`COMPOSE_SERVICE=<name>` picks another), `make local-config` renders the merged model without starting anything, and
 `make local-models` loads the GGUFs through the Docker API (`tar | docker run -i`), not a bind — the daemon resolves
-a bind against its own filesystem and cannot see a checkout on a network share. No target enables ComfyUI or Piper: no
-bot code calls them yet.
+a bind against its own filesystem and cannot see a checkout on a network share. No target enables Piper: no bot code
+calls it yet. ComfyUI is started with the model servers, and the container waits for its health as for theirs.
 
 ## Test double for HTTP services
 
@@ -117,5 +119,6 @@ server: a reply turn is plain assistant `content` (the mock's is one greeting), 
 `content` stays empty when `max_tokens` runs out mid-thought, and the server answers `200` either way — so
 `finish_reason` is what tells a complete turn from a cut one. The mock has no tool scenario: the tool catalog is empty
 until task 093 registers the five v1 tools, so a mock run's request carries no `tools` payload. `__files/t2i`
-and `__files/tts` hold response bodies for the image and voice features and get their mappings with the phase that
-calls them ([Photos](../todo/mvp_photos.md) and [Voice](../todo/mvp_voice.md)).
+and `__files/tts` hold response bodies for the image and voice features and get their mappings with the task that
+gives the double their protocols: the double answers no ComfyUI route, so a mock run starts no image server and
+nothing asks it for a picture ([Photos](../todo/mvp_photos.md) and [Voice](../todo/mvp_voice.md)).

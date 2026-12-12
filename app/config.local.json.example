@@ -7,6 +7,11 @@
     "http_mock": {
         "endpoint": "http://127.0.0.1:8080"
     },
+    "image": {
+        "endpoint": "http://127.0.0.1:8188",
+        "workflow_dir": "ComfyUI-Shared/workflows",
+        "output_dir": "data/user"
+    },
     "storage": {
         "path": "data/state.sqlite3"
     },

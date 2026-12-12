@@ -6,13 +6,14 @@ root although the files live under docker/ — Compose would otherwise resolve t
 directory. A scenario is a base file plus its overlays, each a later -f: compose.yml alone is `base`; `local`
 adds the development container and `prod` the production override; --mock replaces `local` with the
 local-wiremock pair, which carries the double. Beside the scenario, --brain and --embed add the fragments that
-give the bot its depends_on — one file per server, in that order, and Compose merges their depends_on maps —
-and --obs the observability profile (Prometheus + Grafana, which no bot code calls, so it is a profile for the
-same reason). Nothing is passed through a shell.
+give the bot its depends_on — one file per server, in that order: the two model servers, then ComfyUI, which the
+image generator calls — and Compose merges their depends_on maps. --obs adds the observability profile (Prometheus +
+Grafana, which no bot code calls, so it is a profile for the same reason). Nothing is passed through a shell.
 
 `check` renders every combination with `config --format json` and asserts on the rendered model the rules
 `docs/ai-agents/GUARDRAILS.md` states in prose: no scenario adds or removes a service except the one the double is, every image is
-pinned by digest or by a tag other than `latest`, and the bot depends on exactly the servers its -f files name.
+pinned by digest or by a tag other than `latest`, and the bot depends on exactly the servers its -f files name —
+the double, or the two model servers and ComfyUI.
 A rule the checker cannot see break is a rule that is only remembered.
 """
 
@@ -36,11 +37,13 @@ SCENARIO_FILES = {
 LLM_CHOICES = ("cpu", "gpu")
 BRAIN_SERVER = {"cpu": "llama-server-cpu", "gpu": "llama-server-gpu"}
 EMBED_SERVER = {"cpu": "llama-embed-cpu", "gpu": "llama-embed-gpu"}
+# The image server, with no device choice of its own: started and waited for wherever the two model servers are.
+COMFY = "comfyui"
 MOCK = "http-mock"
 OBS_PROFILE = "observability"
 BOT = "smlq_sfw"
 # Every combination a target can reach. The bare rows prove the base graph has no depends_on; the cross product is
-# the two independent device choices; the last row is the double, which has no model server at all.
+# the two independent device choices (ComfyUI follows them); the last row is the double, which has no server at all.
 CHECK_COMBINATIONS = (
     ("base", "", "", False),
     ("local", "", "", False),
@@ -82,14 +85,15 @@ def compose_argv(scenario: str, brain: str, embed: str, mock: bool, profiles_all
     if mock:
         argv += ["-f", f"{COMPOSE_DIR}/profiles/mock.yml"]
     elif brain and embed:
-        argv += ["-f", f"{COMPOSE_DIR}/profiles/brain-{brain}.yml", "-f", f"{COMPOSE_DIR}/profiles/embed-{embed}.yml"]
-    # --profile '*' selects every service; otherwise the bot's two server choices and observability each get their
-    # own flag (the flag takes one value), and the bare graph still passes an empty one so the vector's shape never
-    # depends on the variables (the tests assert on it).
+        argv += ["-f", f"{COMPOSE_DIR}/profiles/brain-{brain}.yml", "-f", f"{COMPOSE_DIR}/profiles/embed-{embed}.yml",
+                 "-f", f"{COMPOSE_DIR}/profiles/comfy.yml"]
+    # --profile '*' selects every service; otherwise the bot's two server choices, its image server and observability
+    # each get their own flag (the flag takes one value), and the bare graph still passes an empty one so the vector's
+    # shape never depends on the variables (the tests assert on it).
     if profiles_all:
         profiles = ["*"]
     else:
-        profiles = ["integration"] if mock else ([f"brain-{brain}", f"embed-{embed}"] if brain and embed else [])
+        profiles = ["integration"] if mock else ([f"brain-{brain}", f"embed-{embed}", COMFY] if brain and embed else [])
         if obs:
             profiles += [OBS_PROFILE]
         if not profiles:
@@ -154,7 +158,8 @@ def check() -> int:
         if mock:
             expected = {MOCK: "service_healthy"}
         elif brain and embed:
-            expected = {BRAIN_SERVER[brain]: "service_healthy", EMBED_SERVER[embed]: "service_healthy"}
+            expected = {BRAIN_SERVER[brain]: "service_healthy", EMBED_SERVER[embed]: "service_healthy",
+                        COMFY: "service_healthy"}
         if depends != expected:
             failures.append(f"{label}: {BOT} depends_on {json.dumps(depends, sort_keys=True)}, expected {json.dumps(expected, sort_keys=True)}")
     if failures:

@@ -47,6 +47,22 @@ void Telemetry::observe_vision_latency(std::chrono::duration<double> elapsed) {
     impl_->vision_latency->Observe(elapsed.count());
 }
 
+void Telemetry::image_generation(core::ImageGenerationStatus status) {
+    impl_->image_generations.at(static_cast<std::size_t>(status))->Increment();
+}
+
+void Telemetry::observe_image_job(std::chrono::duration<double> elapsed) {
+    impl_->image_job_latency->Observe(elapsed.count());
+}
+
+void Telemetry::set_image_queue_depth(std::size_t waiting) {
+    impl_->image_queue_depth->Set(static_cast<double>(waiting));
+}
+
+void Telemetry::generated_media_bytes(core::GeneratedMediaKind kind, std::uint64_t bytes) {
+    impl_->generated_media.at(static_cast<std::size_t>(kind))->Increment(static_cast<double>(bytes));
+}
+
 void Telemetry::message_sent(core::SendStatus status) {
     impl_->sent.at(static_cast<std::size_t>(status))->Increment();
     if (status == core::SendStatus::ok) impl_->health.stamp_sent();

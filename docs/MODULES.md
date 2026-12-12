@@ -25,16 +25,17 @@ and `PRIVATE_DEPS` into private ones (the include path stops at the domain's own
 | `infra` | `telemetry` | `core`, `spdlog`, `fmt`, `prometheus-cpp::pull` | `platform` |
 | `infra` | `http` | `core`, `aw::aw_tpl`, `fmt` | `telemetry`, `CURL::libcurl` |
 | `infra` | `llm` | `core`, `http`, `sha256`, `aw::aw_tpl`, `nlohmann_json`, `fmt` | `telemetry`, `CURL::libcurl` |
+| `infra` | `comfy` | `core`, `http`, `aw::aw_tpl` | `telemetry`, `platform`, `nlohmann_json`, `fmt` |
 | `infra` | `speech` | `core`, `http`, `sha256`, `aw::aw_tpl` | `telemetry`, `nlohmann_json`, `fmt` |
 | `infra` | `storage` | `core`, `sha256` | `telemetry`, `platform`, `SQLite::SQLite3`, `fmt` |
 | `domains` | `channel_tg` | `core`, `aw::aw_tpl`, `aw::aw_tobus`, `fmt`, `ctre` | `qr`, `telemetry`, `platform`, `Td::TdStatic` |
 | `domains` | `brain` | `core`, `aw::aw_tobus`, `aw::aw_tpl`, `fmt` | `telemetry` |
 | `domains` | `tools` | `core`, `aw::aw_tpl`, `fmt` | `telemetry`, `nlohmann_json` |
-| — | `app` | `core`, `telemetry`, `channel_tg`, `brain`, `llm`, `fmt`, `aw::aw_tpl`, `aw::aw_tobus` | `platform`, `storage`, `tools` |
+| — | `app` | `core`, `telemetry`, `channel_tg`, `brain`, `http`, `llm`, `fmt`, `aw::aw_tpl`, `aw::aw_tobus` | `platform`, `speech`, `comfy`, `storage`, `tools`, `build_info` |
 
 Every row satisfies the layer rule by inspection: a `shared/` module links no `smlq_sfw::` target, an `infra/` one only
 `core`/`shared`/`infra`, a `domains/` one only `core`/`shared`/`infra`. The third-party columns are outside the rule, as
-before. The `infra/` modules are `telemetry`, `http`, `llm`, `speech` and `storage`; the `shared/` ones are `platform`, `qr` and `sha256`; the `domains/` ones are
+before. The `infra/` modules are `telemetry`, `http`, `llm`, `speech`, `comfy` and `storage`; the `shared/` ones are `platform`, `qr` and `sha256`; the `domains/` ones are
 `channel_tg`, `brain` and `tools`.
 
 A `shared/` module knows no domain's vocabulary — the QR encoder's banner, instructions and output stream belong to the
@@ -53,12 +54,13 @@ domains  → core, shared, infra      never domains: siblings talk through IEven
 The edges as they exist today:
 
 ```
-app ─────────> channel_tg, brain, tools, telemetry, core, platform   composition root: may link every domain
+app ─────────> channel_tg, brain, tools, telemetry, core, platform   composition root: may link every domain and every adapter
 channel_tg ──> core, telemetry, platform, qr                 telemetry for telemetry/logger.hpp only; qr for the login QR
 brain ───────> core, telemetry                               telemetry for telemetry/logger.hpp only
 llm ─────────> core, telemetry, http, sha256               the reply client and the image describer
 speech ─────> core, telemetry, http, sha256                the transcriber
-http ───────> core, telemetry, libcurl                     the one blocking POST both adapters run on, read whole or as it arrives
+comfy ──────> core, telemetry, http, platform              the image generator: one ComfyUI job from a template to a picture
+http ───────> core, telemetry, libcurl                     the blocking POST and GET every adapter runs on, read whole or as it arrives
 tools ───────> core, telemetry                               implements core::IToolExecutor
 storage ─────> core, telemetry, platform, sha256             implements core::IMemoryStore over SQLite
 telemetry ───> core, platform                                implements core::ITelemetry

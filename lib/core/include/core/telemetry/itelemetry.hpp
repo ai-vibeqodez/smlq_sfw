@@ -129,6 +129,15 @@ enum class TranscriptionStatus : std::uint8_t { ok, error, timeout };
    ended the call. A cache hit moves no series at all, and neither does an image refused before any request. */
 enum class VisionStatus : std::uint8_t { ok, error, timeout };
 
+/* The outcome of one `IImageGenerator::generate` call, for `image_generation_total`: `ok` is a picture, and the
+   other three are the codes the adapter answers with — the job failed (`comfy_job_fail`), ComfyUI finished it but its
+   output was not taken (`comfy_output_invalid`), or it outlived its deadline (`external_timeout`). A call that
+   shutdown cancelled throws instead and moves none of them. Never the prompt, the workflow or the bytes. */
+enum class ImageGenerationStatus : std::uint8_t { ok, job_fail, output_invalid, timeout };
+/* What kind of generated media left the process for Telegram, for `generated_media_bytes`: one value per phase that
+   sends generated media — `image` is a photo — and it grows in the same commit as the phase that names it. */
+enum class GeneratedMediaKind : std::uint8_t { image };
+
 /* The spelling of a transcription's outcome in the metric set and in the log, the one table both use. */
 [[nodiscard]] constexpr std::string_view transcription_status_name(TranscriptionStatus status) noexcept {
     switch (status) {
@@ -154,6 +163,30 @@ enum class VisionStatus : std::uint8_t { ok, error, timeout };
         return "timeout";
     }
     return "error";
+}
+
+/* The spelling of an image generation's outcome in the metric set and in the log, the one table both use. */
+[[nodiscard]] constexpr std::string_view image_generation_status_name(ImageGenerationStatus status) noexcept {
+    switch (status) {
+    case ImageGenerationStatus::ok:
+        return "ok";
+    case ImageGenerationStatus::job_fail:
+        return "job_fail";
+    case ImageGenerationStatus::output_invalid:
+        return "output_invalid";
+    case ImageGenerationStatus::timeout:
+        return "timeout";
+    }
+    return "job_fail";
+}
+
+/* The spelling of a generated medium's kind in the metric set, the one table it is read by. */
+[[nodiscard]] constexpr std::string_view generated_media_kind_name(GeneratedMediaKind kind) noexcept {
+    switch (kind) {
+    case GeneratedMediaKind::image:
+        return "image";
+    }
+    return "image";
 }
 
 /* The spelling of a tool in the metric set and in the log, the one table both use. */
@@ -224,6 +257,20 @@ enum class VisionStatus : std::uint8_t { ok, error, timeout };
 [[nodiscard]] constexpr EmbeddingStatus embedding_status(ErrorCode code) noexcept {
     return code == ErrorCode::embedding_dimension_mismatch ? EmbeddingStatus::dimension_mismatch
                                                            : EmbeddingStatus::error;
+}
+
+/* The one mapping the image generator reports with: the code it answered with to the metric's bounded label. */
+[[nodiscard]] constexpr ImageGenerationStatus image_generation_status(ErrorCode code) noexcept {
+    switch (code) {
+    case ErrorCode::success:
+        return ImageGenerationStatus::ok;
+    case ErrorCode::comfy_output_invalid:
+        return ImageGenerationStatus::output_invalid;
+    case ErrorCode::external_timeout:
+        return ImageGenerationStatus::timeout;
+    default:
+        return ImageGenerationStatus::job_fail;
+    }
 }
 
 /* The spelling of a suppression in the metric set and in the log, the one table both use. */
@@ -345,6 +392,16 @@ public:
     virtual void tool_call(ToolName /*tool*/, ToolStatus /*status*/) {}
     /* The same call's time, from the gate to the answer: the registry's label and nothing else. */
     virtual void observe_tool_execution(ToolName /*tool*/, std::chrono::duration<double> /*elapsed*/) {}
+    /* One image-generation request, by what became of it: a picture, a failed job, an output not taken or a job past
+       its deadline. The counter is how an unavailable image service or a refused template is noticed at all. */
+    virtual void image_generation(ImageGenerationStatus /*status*/) {}
+    /* The request's whole time, from the call to the picture or to its refusal — its wait for a turn included. */
+    virtual void observe_image_job(std::chrono::duration<double> /*elapsed*/) {}
+    /* Requests waiting for the generator's one job and its hourly budget: the queue's depth, not the jobs in it. */
+    virtual void set_image_queue_depth(std::size_t /*waiting*/) {}
+    /* Generated media that left the process for Telegram, by its kind: the bytes, counted once by the component that
+       sends them — a picture that is generated and never sent is not in this series. */
+    virtual void generated_media_bytes(GeneratedMediaKind /*kind*/, std::uint64_t /*bytes*/) {}
     /* Chats waiting for Brain's one lane: the waiting batches, not the messages in them. */
     virtual void set_waiting_chats(std::size_t /*chats*/) {}
     /* One message the runner dropped; the reason names the bound that refused it. */

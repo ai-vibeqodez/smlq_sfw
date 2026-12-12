@@ -154,6 +154,18 @@ def _trace_rows(sandbox: support.Sandbox) -> list:
         return db.execute("SELECT * FROM turn_traces").fetchall()
 
 
+@case("E2E-OBS-12")
+def obs_12_image_families_exist_at_zero(sandbox: support.Sandbox) -> None:
+    _start_idle(sandbox)
+    text = sandbox.wait_metrics()
+    for status in ("ok", "job_fail", "output_invalid", "timeout"):
+        assert f'image_generation_total{{status="{status}"}} 0' in text, status
+    assert "image_job_latency_seconds_count 0" in text
+    assert 'image_job_latency_seconds_bucket{le="600"}' in text
+    assert "image_job_queue_depth 0\n" in text
+    assert 'generated_media_bytes{kind="image"} 0' in text
+
+
 @case("E2E-OBS-09")
 def obs_09_no_secret_reaches_a_record(sandbox: support.Sandbox) -> None:
     secret = "0123456789abcdef0123456789abcdef"

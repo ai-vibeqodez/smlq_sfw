@@ -99,6 +99,9 @@ std::vector<std::string> changed_keys(const core::Config& was, const core::Confi
     note("media.max_image_bytes", was.media.max_image_bytes, now.media.max_image_bytes);
     note("media.description_max_chars", was.media.description_max_chars, now.media.description_max_chars);
     note("media.vision_model", was.media.vision_model, now.media.vision_model);
+    note("image.endpoint", was.image.endpoint, now.image.endpoint);
+    note("image.workflow_dir", was.image.workflow_dir, now.image.workflow_dir);
+    note("image.output_dir", was.image.output_dir, now.image.output_dir);
     note("telemetry_enabled", was.telemetry_enabled, now.telemetry_enabled);
     note("metrics_bind", was.metrics_bind, now.metrics_bind);
     return keys;

@@ -14,6 +14,11 @@
     "http_mock": {
         "endpoint": "http://http-mock:8080"
     },
+    "image": {
+        "endpoint": "http://comfyui:8188",
+        "workflow_dir": "/var/lib/smlq/comfyui/workflows",
+        "output_dir": "/var/lib/smlq/user"
+    },
     "storage": {
         "path": "/var/lib/smlq/db/state.sqlite3",
         "retention_days": 365,

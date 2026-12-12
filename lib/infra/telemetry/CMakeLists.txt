@@ -2,6 +2,7 @@ aw_smlq_sfw__add_domain(telemetry
     SOURCES
         src/logger.cpp
         src/metrics.cpp
+        src/metrics_image.cpp
         src/metrics_report.cpp
     TEST_SOURCES
         tests/telemetry_test.cpp

@@ -44,6 +44,10 @@ int configure_logging(const core::Config& config) {
                config.llm.endpoint.str(), config.llm.model, config.llm.system_prompt.size(), config.llm.use_mock,
                config.http_mock.endpoint.str(), config.llm.embedding_endpoint.str(), config.llm.embedding_model,
                config.llm.embedding_dimension);
+    /* The image generator's three: the server, the templates and where a finished picture is written. The endpoint
+       is a checked type, so printing it cannot print a password. */
+    tel::Debug("config: image.endpoint='{}' workflow_dir='{}' output_dir='{}'", config.image.endpoint.str(),
+               config.image.workflow_dir, config.image.output_dir);
     if (config.llm.use_mock) {
         tel::Warn(
             "app: llm.use_mock=true — replies and embeddings come from the WireMock double at '{}', not from a model",

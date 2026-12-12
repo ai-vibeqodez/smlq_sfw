@@ -51,6 +51,11 @@ struct Telemetry::Impl {
     /* The seeing path, the same pair: one outcome per request, and the latency of the call a cache hit skips. */
     std::array<prometheus::Counter*, kVisionStatuses.size()> vision{};
     prometheus::Histogram* vision_latency = nullptr;
+    /* The image generator's four: one request's outcome, a job's time, the waiting requests and the media sent. */
+    std::array<prometheus::Counter*, kImageGenerationStatuses.size()> image_generations{};
+    prometheus::Histogram* image_job_latency = nullptr;
+    prometheus::Gauge* image_queue_depth = nullptr;
+    std::array<prometheus::Counter*, kGeneratedMediaKinds.size()> generated_media{};
     std::array<prometheus::Counter*, kSendStatuses.size()> sent{};
     prometheus::Histogram* processing = nullptr;
     std::array<prometheus::Counter*, kLlmStatuses.size()> llm{};

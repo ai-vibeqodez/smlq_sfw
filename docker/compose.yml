@@ -47,9 +47,13 @@ services:
       - data:/var/lib/smlq
       - db_data:/var/lib/smlq/db
       - models:/var/lib/smlq/models:ro
-    # No depends_on here on purpose: Compose would start a model server to satisfy it even under no profile, and
-    # the bot must still run alone. Each LLM profile's dependency lives in its own file,
-    # docker/profiles/<brain|embed>-<cpu|gpu>.yml, which scripts/compose.py adds with a later -f (DOCKER, Profiles).
+      # The workflow templates the image generator reads (image.workflow_dir): ComfyUI's own workspace volume, mounted
+      # read-only, so the bot can never write into it (DOCKER, Profiles).
+      - comfyui-shared:/var/lib/smlq/comfyui:ro
+    # No depends_on here on purpose: Compose would start a server to satisfy it even under no profile, and
+    # the bot must still run alone. Each server's dependency lives in its own file,
+    # docker/profiles/<brain|embed>-<cpu|gpu>.yml or comfy.yml, which scripts/compose.py adds with a later -f
+    # (DOCKER, Profiles).
     networks:
       - smlq-net
     healthcheck:
@@ -139,8 +143,9 @@ services:
       - smlq-net
     healthcheck: *llama-healthcheck
 
-  # Behind a profile until a feature calls it. The image publishes no version tags, so it is pinned by digest;
-  # the tag is kept for readability.
+  # Behind a profile that every run target starting the model servers selects: the image generator calls it
+  # (docs/LLM.md § Drawing). The image publishes no version tags, so it is pinned by digest; the tag is kept for
+  # readability.
   comfyui:
     image: ghcr.io/ai-dock/comfyui:latest-cuda@sha256:9f99d5383690f85f3f8eb8ccdde41ca3edfbfaecf41dcf53291741c1e8db297e
     profiles: ["comfyui"]

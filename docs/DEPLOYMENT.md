@@ -10,8 +10,8 @@ default. `make help` lists every target; the variables are `COMPOSE_LLM_BRAIN=<c
 | The bot runs… | With the real servers | With the WireMock double |
 |---|---|---|
 | **On the host** — `make local` | `make local-models` once per host, then `make local`: the reply server on `127.0.0.1:6969` and the embedding server on `127.0.0.1:6970`, then the host binary. `llm.endpoint: http://127.0.0.1:6969`, `llm.embedding_endpoint: http://127.0.0.1:6970` | `make local-mock`: the double on `127.0.0.1:8080`. `llm.use_mock: true`, `http_mock.endpoint: http://127.0.0.1:8080` |
-| **In the development container** — `make local-docker` | `make local-models` once per host, then `make local-docker COMPOSE_LLM_BRAIN=cpu` or `gpu` with `COMPOSE_LLM_EMBED` the same; the container waits for both servers' health checks. `llm.endpoint: http://llama-server-cpu:6969` or `http://llama-server-gpu:6969`, with `llm.embedding_endpoint` following the same suffix | `make local-docker-mock`; the container waits for the double. `llm.use_mock: true`, with `http_mock.endpoint` at its default `http://http-mock:8080` |
-| **In the release image** — `make prod-login` once, then `make prod` | `make prod-models` once per host, then `make prod` (or with the two device variables) — the bot runs beside the servers it names and waits for both health checks. The same `llm.endpoint` / `llm.embedding_endpoint` as the container | not available: `--mock` exits 2 under a production scenario — the double never reaches a production graph |
+| **In the development container** — `make local-docker` | `make local-models` once per host, then `make local-docker COMPOSE_LLM_BRAIN=cpu` or `gpu` with `COMPOSE_LLM_EMBED` the same; the container waits for its servers' health checks, ComfyUI's included. `llm.endpoint: http://llama-server-cpu:6969` or `http://llama-server-gpu:6969`, with `llm.embedding_endpoint` following the same suffix | `make local-docker-mock`; the container waits for the double. `llm.use_mock: true`, with `http_mock.endpoint` at its default `http://http-mock:8080` |
+| **In the release image** — `make prod-login` once, then `make prod` | `make prod-models` once per host, then `make prod` (or with the two device variables) — the bot runs beside the servers it names and waits for their health checks, ComfyUI's included. The same `llm.endpoint` / `llm.embedding_endpoint` as the container | not available: `--mock` exits 2 under a production scenario — the double never reaches a production graph |
 
 Every mode has its own override over `config.base.json`, and each target passes its own as `--config`: a container
 one names the Compose services, a host-run one the loopback ports. A command-line `SMLQ_CONFIG_PATH` picks another
@@ -35,8 +35,8 @@ make prod COMPOSE_LLM_OBS=0                       # the bot and its servers alon
 The production overlay mounts `app/config.prod.json` at `/app/config.json` and `app/config.base.json` beside it, both
 read-only; `make prod-login` runs the same service with the same mounts.
 
-The bot waits for both servers' health checks (the fragments under `docker/profiles/`), so its first replies do not
-fall back. `llm.endpoint` and `llm.embedding_endpoint` in `config.prod.json` must name the servers
+The bot waits for its servers' health checks (the fragments under `docker/profiles/` — the two model servers and
+ComfyUI), so its first replies do not fall back and its first picture request finds the image server up. `llm.endpoint` and `llm.embedding_endpoint` in `config.prod.json` must name the servers
 `COMPOSE_LLM_BRAIN` / `COMPOSE_LLM_EMBED` start — the CPU and GPU servers have two names each, so one file cannot
 address both; the template names the CPU pair. `make prod-down` stops every service of every profile (a plain `docker compose down` leaves the
 profiled servers running); `make prod-logs [COMPOSE_SERVICE=<name>]` follows a container's logs; `make prod-shell`

@@ -1,8 +1,9 @@
 # The model client
 
-`infra::llm::LlamaClient` answers `core::llm::ILLMClient` and `infra::speech::SpeechTranscriber` answers
-`core::media::ITranscriber`. Both leave the process through `infra/http`; this page is the protocol each speaks and the
-failures each answers with — and, for the reply, the second protocol it can be asked in: read as it is written.
+`infra::llm::LlamaClient` answers `core::llm::ILLMClient`, `infra::speech::SpeechTranscriber` answers
+`core::media::ITranscriber` and `infra::comfy::ComfyClient` answers `core::image::IImageGenerator`. All three leave
+the process through `infra/http`; this page is the protocol each speaks and the failures each answers with — and, for
+the reply, the second protocol it can be asked in: read as it is written.
 
 ## The reply contract
 
@@ -109,7 +110,8 @@ and ends the call with `OperationCanceledException`, as every generation does.
 
 ## The transport
 
-The transport (`lib/infra/http`, shared with the transcriber) is hardened against the endpoint as well:
+The transport (`lib/infra/http`, shared with the transcriber and the image generator) is hardened against the endpoint
+as well:
 
 - the response body is capped at 1 MiB after transparent decompression — a larger one is a short write, so
   `CURLE_WRITE_ERROR` and `http_unavailable`, instead of an allocation a small compressed body can inflate without
@@ -121,7 +123,10 @@ The transport (`lib/infra/http`, shared with the transcriber) is hardened agains
 - `post_stream` is the same call with the body handed to a reader as it arrives: a 2xx body piece by piece, any other
   status buffered whole for the caller as `post` returns it, under the same 1 MiB ceiling. The first-chunk and idle
   deadlines have no libcurl option, so the transport keeps them itself on an injected clock from libcurl's progress
-  callback, which a blocking perform calls about once a second — the resolution of the two.
+  callback, which a blocking perform calls about once a second — the resolution of the two;
+- `get` is the second verb, for a server that answers a request for a document rather than a reply to a POST — a job's
+  status, the file a job produced: no body and no media type, the answer read whole under the same ceiling unless the
+  request names its own, which the image download does at 20 MiB.
 
 `infra::http::SseReader` turns those bytes into server-sent events: a line is ended by LF (a CR before it is CRLF), a
 line that starts with a colon is a comment, a blank line dispatches the event's `data:` lines joined with newlines, and
@@ -221,6 +226,65 @@ Each request is one `vision_requests_total{status}` increment and one `vision_la
 model, the prompt and the bytes, 1,000 entries or 64 MiB of the images they stand for, oldest evicted first, in a store
 of its own and not Hearing's.
 
+## Drawing: the image generator
+
+`infra::comfy::ComfyClient` answers `core::image::IImageGenerator` against the deployed ComfyUI
+([DOCKER § Profiles](DOCKER.md#profiles)). A request names a versioned workflow template and carries a prompt, an
+optional negative prompt and an optional seed; it gets one PNG of at most 1024×1024 pixels or an `Error`, and never
+sees a socket, a job id or JSON (`RULE-RATE-10`).
+
+**The template.** A template is a file of ComfyUI's API format under `image.workflow_dir` — the shared workflow
+volume's `workflows/` directory, mounted read-only into the bot — named `<workflow>.json` for the request's
+`workflow`, a plain name of at most 64 characters. It is read on every request, so a new version is used by the next
+picture without a restart, and nothing else builds a graph: the caller supplies three values and no nodes. Three
+placeholders are filled and no other is allowed — `{{prompt}}` in the text input the positive prompt belongs to, which
+a template must hold; `{{negative_prompt}}` where a template encodes a negative one, as a Flux graph does not; and
+`{{seed}}`, written as text and sent as a number, in every sampler's seed. A request that carries no seed gets one of
+the client's own drawing.
+
+**The allowlist.** The filled graph is checked before anything is submitted, node by node and input by input: a class
+this client admits and only the inputs named for that class. The classes are the core text-to-image stack — a
+checkpoint or separate UNet, CLIP and VAE loaders, an optional LoRA, the text encodes, Flux's guidance and its zeroed
+negative, a sampler shift, an empty latent, `KSampler`, the decoder and `SaveImage`; nothing that reads a file of its
+own (`LoadImage`), changes a picture's size (any scaler), saves elsewhere (`PreviewImage`) or comes from a custom
+package is admitted. A link must name a node of the template; every width and height is a number in 64..1024 pixels; a
+batch is 1; a seed is a whole number of 0 or more; a prompt is at most 2,000 code points; the saver's prefix and every
+model file name are plain names. The graph must hold exactly one `SaveImage`: its node is the one the job's picture is
+read from.
+
+**The job.** `POST /prompt` with `{"prompt": <graph>, "client_id": "smlq_sfw"}` answers a prompt id, taken only when it
+is shaped like one because it goes into a path, and the job is followed by `GET /history/<prompt_id>` about once a
+second. An empty history is a job still queued or running; a `status_str` of `error` is `comfy_job_fail` (905); one of
+`success` must name, for the saver node, exactly one image of type `output` whose file name is a plain PNG name and
+whose subfolder is a plain path, or the answer is `comfy_output_invalid` (906). The file is fetched with
+`GET /view?filename=…&subfolder=…&type=output` — both values percent-encoded, the type fixed, under a 20 MiB cap — and
+taken only as a PNG whose own header declares neither side over 1024 pixels. A poll ComfyUI does not answer is asked
+again: a server that is rendering is slow to answer its own API, and one failed ask is not a failed job.
+
+**The caps.** At most one job runs at a time for the whole process — one per chat, and stricter — and at most four are
+started inside any hour. A request past either waits for its turn, counted in `image_job_queue_depth`; only the job's
+deadline or a shutdown ends a wait. The deadline is ten minutes from the request to the picture, the wait included:
+past it the job is cancelled and purged at ComfyUI — `POST /queue` with `{"delete":["<id>"]}`, then `POST /interrupt`
+with `{"prompt_id":"<id>"}` — and answered `external_timeout` (907); a shutdown gives a submitted job up the same way
+and throws. A server built before the interrupt took an id interrupts whatever runs, which behind the one-job gate is
+only ever this job. Nothing is retried: a second job would be a second picture.
+
+**The picture.** The client writes it to `image.output_dir` as `photo_<trace_id>.png`, in a directory made owner-only
+on first use, and answers its path — for the channel to upload, never for Brain to read — and its bytes, for a check
+made against it. The tool that asks for a picture arrives with the rest of the [Photos](../todo/mvp_photos.md) phase;
+until then the generator is built with the graph and asked by nothing.
+
+Each request is one `image_generation_total{status}` increment — `ok`, `job_fail`, `output_invalid` or `timeout` — and
+one `image_job_latency_seconds` observation, its wait included; a request that shutdown cancelled throws and moves
+neither. `generated_media_bytes{kind}` is served with its `image` series and is moved by the component that sends a
+picture into a chat, not by the generator.
+
+**What the client logs.** `comfy: job submitted` and `comfy: picture taken` at Debug, with the trace, the prompt id,
+the byte count and the picture's size; `comfy: job waiting for its turn` at Debug; `comfy: job failed` at Error with
+the trace and the code; `comfy: job timed out` — in the queue or after its submission — and `comfy: could not give the
+job up` at Warn. A refusal names the rule a template broke, by node and input, and never a value: no line at any level
+carries a prompt, the bytes, the graph or a model file name.
+
 ## What pins this contract
 
 `lib/infra/speech/tests/speech_test.cpp` pins the multipart request field by field, both deadlines, the retry and its
@@ -237,3 +301,11 @@ itself and the transport's decision between the two deadlines, and `llm_completi
 each chunk's JSON with arbitrary bytes ([FUZZING](FUZZING.md#targets)). The WireMock double
 ([LOCAL](LOCAL.md#test-double-for-http-services)) speaks the same protocol over a real socket, for a run against a
 server.
+
+`lib/infra/comfy/tests/workflow_test.cpp` pins the template contract — the three placeholders, the allowlist, and the
+link, side, batch, seed and prompt bounds; `job_api_test.cpp` the submission, the history's outcomes and the output it
+may name, the view query and the picture's header; `job_gate_test.cpp` the two caps and the wait; and `comfy_test.cpp`
+with `comfy_caps_test.cpp` the client end to end through a scripted transport — the conversation of one job, every
+failure and its code, the cancel, the counters, and that no log line carries the prompt, the picture or the graph.
+`comfy_workflow_fuzz` and `comfy_job_fuzz` drive the template and the server's answers with arbitrary bytes
+([FUZZING](FUZZING.md#targets)). The double speaks none of it: it answers no ComfyUI route.

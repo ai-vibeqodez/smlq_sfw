@@ -170,6 +170,19 @@ every other key at these values, so the named key is the only difference.
   - metrics: `config_watch_changes_total += 1` — the watch saw the change and the running configuration stayed
   - health: `GET http://127.0.0.1:9090/health` still answers 200, the run unaffected
 
+### E2E-CONFIG-12 — The `image` section is read; an endpoint with userinfo or an empty directory is refused by name
+- **Tag:** [auto-e2e] · drive=process · source: [CONFIGURATION § Keys](../CONFIGURATION.md#keys),
+  [§ Validation](../CONFIGURATION.md#validation), [RUNTIME § Exit codes](../RUNTIME.md#exit-codes)
+- **Setup:** `cfg/ok.json` with `image.endpoint=http://comfyui:8188`, `image.workflow_dir=data/comfyui/workflows` and
+  `image.output_dir=data/user` — the section a run reads; two files over it: `cfg/image-userinfo.json` with
+  `image.endpoint=http://u:p@comfyui:8188`, and `cfg/image-empty.json` with `image.workflow_dir=""`
+- **Action:** start the binary once per file with `--config` naming it; the first is left running
+- **Assert:**
+  - log: the first run reaches `app: running` and holds no record carrying `config_invalid`
+  - exit: `== 1` for `cfg/image-userinfo.json` and for `cfg/image-empty.json`
+  - log: each refusal's one `Critical` record names the setting — `image.endpoint`, then `image.workflow_dir` — and
+    never its value; `u:p` is in no record
+
 ## Note
 
 A run whose host named no file starts no watcher: `config_watch_ready == 0`, the start logs the one `Info`, and every

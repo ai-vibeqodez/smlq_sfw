@@ -6,6 +6,7 @@ aw_smlq_sfw__add_domain(http
         tests/response_body_cap_test.cpp
         tests/sse_reader_test.cpp
         tests/stream_deadline_test.cpp
+        tests/transport_contract_test.cpp
     DEPS
         smlq_sfw::core
         fmt::fmt

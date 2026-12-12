@@ -12,6 +12,7 @@
 #include "wiring/retention.hpp"
 #include "wiring/turn_intake.hpp"
 
+#include "core/image/iimage_generator.hpp"
 #include "core/storage/deferred_turn_store.hpp"
 #include "core/storage/memory_store.hpp"
 #include "core/tools/executor.hpp"
@@ -59,6 +60,11 @@ struct Graph {
        provider and Brain links the domain not at all. It needs no shutdown step of its own — a call is one coroutine
        on the lane that is already joined. */
     std::shared_ptr<core::IToolExecutor> tools;
+    /* The ComfyUI client the `image` section configures: the generator a picture request asks for, behind `core`'s
+       query so the root links no workflow and Brain links no file. Built with the graph because the section is read
+       by a feature; it has no shutdown step of its own — its one worker thread finishes the call it was given, and
+       a job still in flight is given up at ComfyUI on the way out. */
+    std::shared_ptr<core::image::IImageGenerator> image_generator;
     std::unique_ptr<core::channel::IChannel> channel;
     std::unique_ptr<brain::Orchestrator> orchestrator;
     /* The engine that writes first: it publishes one intent and subscribes to nothing, so it is not one of the
@@ -79,8 +85,8 @@ struct Graph {
 };
 
 /* Builds the whole graph — telemetry, the bus, the conversation store, the deferred queue, the writer and retention
-   job, the channel, the root's channel-error reaction, the LLM client and the orchestrator — without starting
-   anything. Returns the
+   job, the channel, the root's channel-error reaction, the LLM client, the image generator and the orchestrator —
+   without starting anything. Returns the
    exit code on failure: kExitConfig when the metrics endpoint cannot be bound or libcurl cannot start, kExitFatal
    when the channel factory returns nothing or the database cannot be opened or migrated. */
 [[nodiscard]] std::expected<std::unique_ptr<Graph>, int>

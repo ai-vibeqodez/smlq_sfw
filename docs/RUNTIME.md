@@ -250,6 +250,16 @@ which is not retried). `vision_latency_seconds` is the call's own time, the adap
 hit makes no call and moves neither series: the same sticker anywhere is described once. Neither carries the image, its
 path, the prompt or the description.
 
+`image_generation_total{status}` counts every picture request the image generator answered, by what became of it:
+`ok` is a picture, `job_fail` a job that yielded none — a template refused or unreadable, a submission refused or
+unanswered, a job ComfyUI reported failed, a file that could not be written — `output_invalid` a finished job whose
+output was not taken, and `timeout` a job past its ten-minute deadline, in the queue or after its submission
+([LLM § Drawing: the image generator](LLM.md#drawing-the-image-generator)). `image_job_latency_seconds` is each
+request's whole time, the wait for its turn included, and `image_job_queue_depth` the requests waiting for that turn.
+`generated_media_bytes{kind}` is the generated media sent into a chat, in bytes — `image` for a photo — moved by the
+component that sends it, never by the generator; it is served at zero in this build. None of them carries a prompt, a
+workflow, a chat id or the bytes.
+
 `media_received_total{kind,status}` counts every message that carried a medium of a kind the channel names: `kind` is
 that medium (`voice`, `photo`, `sticker`, `video_note`, `video`, `document`) and `status` is what the filter did with
 it — `accepted`, the husband's voice note inside the caps with a transcriber configured (`RULE-CHAT-13`) or an image
