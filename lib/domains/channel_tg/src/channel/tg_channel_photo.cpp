@@ -80,7 +80,8 @@ void TgChannel::send_photo(ChatId chat_id, std::string path, std::optional<std::
     auto message = td_api::make_object<td_api::sendMessage>();
     message->chat_id_ = chat_id;
     message->input_message_content_ = std::move(content);
-    send_request(RequestKind::send_photo, trace_id, chat_id, std::move(message), *file);
+    send_request(RequestKind::send_photo, trace_id, chat_id, std::move(message),
+                 MediaSend{core::MessageKind::image, *file, {}, {}});
 }
 
 void TgChannel::reject_photo(ChatId chat_id, const TraceId& trace_id, PhotoRejection reason) {

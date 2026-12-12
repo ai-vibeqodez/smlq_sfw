@@ -1,5 +1,5 @@
 /** @file messaging.hpp commands a channel executes: SendMessageCommand, SendTypingCommand, SetReactionCommand,
-    SendPhotoCommand */
+    SendPhotoCommand, SendVoiceCommand */
 
 #ifndef CORE_EVENTS_MESSAGING_HPP
 #define CORE_EVENTS_MESSAGING_HPP
@@ -53,6 +53,20 @@ struct SendPhotoCommand {
     std::optional<std::string> caption;
 };
 static_assert(events::HasTraceFirst<SendPhotoCommand>);
+
+/* Send one voice note into the chat. `audio` is one OGG/Opus container the speech client synthesized — the model's
+words as the configured voice speaks them — and never a path, because a note is made in memory: the channel writes it
+to a private file of the session for TDLib to upload and removes the file once the send is over. `text` is what the
+note says, bounded by `voice.max_chars`; it is not sent to Telegram and never a caption — it is what the delivery is
+recorded with, since Telegram's message carries no words of its own and a stored turn without them would render as
+an empty line. Like a photo, a voice note is never a SendMessageCommand with an attachment. */
+struct SendVoiceCommand {
+    TraceId trace_id;
+    ChatId chat_id{};
+    std::string text;
+    std::string audio;
+};
+static_assert(events::HasTraceFirst<SendVoiceCommand>);
 
 } // namespace aw::smlq_sfw::core::channel
 

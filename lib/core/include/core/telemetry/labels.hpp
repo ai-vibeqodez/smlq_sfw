@@ -97,7 +97,8 @@ enum class DeferredStatus : std::uint8_t { scheduled, resumed, superseded, expir
 /* The bounded vocabulary of the tools, for `tool_calls_total` and `tool_latency_seconds`: one value per tool a build
    ships, plus `find_tools` — Brain's own metatool, which it intercepts itself rather than routing to the executor —
    plus `unknown` for a name the registry does not serve. A tool's name, its arguments and its result are the model's
-   words and never a label — this list is the registry's own, and it grows in the same commit as the tool it names. */
+   words and never a label — this list is the registry's own, and it grows in the same commit as the tool it names,
+   by appending: a tool's number is what a counter array is indexed by. */
 enum class ToolName : std::uint8_t {
     unknown,
     list_chats,
@@ -108,7 +109,8 @@ enum class ToolName : std::uint8_t {
     remember_note,
     search_notes,
     take_photo,
-    find_tools
+    find_tools,
+    record_audio
 };
 /* `ok` = the call answered; `refused` = the tool declined with a result the model reads and corrects from;
    `error` = the executor answered a code (an unknown name, arguments it could not parse, a deadline, a failure). */
@@ -149,8 +151,9 @@ enum class TtsStatus : std::uint8_t { ok, error, timeout };
    shutdown cancelled throws instead and moves none of them. Never the prompt, the workflow or the bytes. */
 enum class ImageGenerationStatus : std::uint8_t { ok, job_fail, output_invalid, timeout };
 /* What kind of generated media left the process for Telegram, for `generated_media_bytes`: one value per phase that
-   sends generated media — `image` is a photo — and it grows in the same commit as the phase that names it. */
-enum class GeneratedMediaKind : std::uint8_t { image };
+   sends generated media — `image` is a photo, `audio` a synthesized voice note — and it grows in the same commit as
+   the phase that names it. */
+enum class GeneratedMediaKind : std::uint8_t { image, audio };
 
 /* The spelling of a transcription's outcome in the metric set and in the log, the one table both use. */
 [[nodiscard]] constexpr std::string_view transcription_status_name(TranscriptionStatus status) noexcept {
@@ -213,6 +216,8 @@ enum class GeneratedMediaKind : std::uint8_t { image };
     switch (kind) {
     case GeneratedMediaKind::image:
         return "image";
+    case GeneratedMediaKind::audio:
+        return "audio";
     }
     return "image";
 }
@@ -238,6 +243,8 @@ enum class GeneratedMediaKind : std::uint8_t { image };
         return "search_notes";
     case ToolName::take_photo:
         return "take_photo";
+    case ToolName::record_audio:
+        return "record_audio";
     case ToolName::find_tools:
         return "find_tools";
     }

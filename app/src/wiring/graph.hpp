@@ -58,8 +58,9 @@ struct Graph {
     /* The one model client of the run: Brain's handler, the writer and the import's embedding hook share it. */
     std::shared_ptr<core::llm::ILLMClient> llm;
     /* The tool executor Brain's turn calls go through: `domains/tools` behind the `core` query, so the root links no
-       provider and Brain links the domain not at all. A call is one coroutine on the lane that is already joined; a
-       photo job a `take_photo` call left behind is not, and the root calls its `stop()` once the lane has stopped. */
+       provider and Brain links the domain not at all. A call is one coroutine on the lane that is already joined — a
+       synthesis included, which waits for its note inside the call's deadline; a photo job a `take_photo` call left
+       behind is not, and the root calls its `stop()` once the lane has stopped. */
     std::shared_ptr<core::IToolExecutor> tools;
     /* The ComfyUI client the `image` section configures: the generator a picture request asks for, behind `core`'s
        query so the root links no workflow and Brain links no file. Built with the graph because the section is read
@@ -67,9 +68,9 @@ struct Graph {
        a job still in flight is given up at ComfyUI on the way out. */
     std::shared_ptr<core::image::IImageGenerator> image_generator;
     /* Speech's client, built only while `voice.enabled` is on: the Wyoming Piper service the `voice` section names,
-       behind `core`'s synthesizer query so the root links the adapter and the voice phase's tool will link neither. It
+       behind `core`'s synthesizer query so the root links the adapter and `record_audio` links neither. It
        has no shutdown step of its own — its one worker thread finishes the request it was given, and a read that has
-       not been answered is cut within one slice of a cancellation. Nothing asks it until that tool ships. */
+       not been answered is cut within one slice of a cancellation. Empty, and the catalog has no `record_audio`. */
     std::shared_ptr<core::media::ITTSClient> tts;
     std::unique_ptr<core::channel::IChannel> channel;
     std::unique_ptr<brain::Orchestrator> orchestrator;

@@ -96,7 +96,8 @@ std::string expected_frame(std::string_view text, std::string_view voice) {
 
 /* The happy path, read against the service's own frame form (docs/LLM.md § Speech: the synthesizer): one synthesize
    event in, audio-start and audio-chunk frames and audio-stop out, and the PCM back as a voice note. */
-TEST_CASE("speech: a request is one synthesize frame and the audio comes back as an OGG/Opus note", "[speech]") {
+TEST_CASE("speech: a request is one synthesize frame and the audio comes back as an OGG/Opus note",
+          "[speech][E2E-VOICE-12]") {
     Fixture f;
     f.script->incoming = testing::audio_answer(22050, testing::pcm_of_sine(440, 22050, 22050, 8000));
     auto result = f.client.synthesize(request("Привет, как дела?", "ru_RU-dmitri-medium"), {}).result();
@@ -137,7 +138,7 @@ TEST_CASE("speech: an omitted voice names none, and a silence of nothing is no n
 
 /* The bounds are the adapter's own, checked before a connection is opened: no request is made, so no counter moves
    (docs/LLM.md § Speech: the synthesizer — `voice.max_chars`, a voice name, a speed of 0.5-2.0). */
-TEST_CASE("speech: the bounds are checked before any connection is opened", "[speech]") {
+TEST_CASE("speech: the bounds are checked before any connection is opened", "[speech][E2E-VOICE-13]") {
     WyomingTtsOptions options;
     options.max_chars = 10;
     const double nan = std::nan("");
@@ -298,7 +299,8 @@ TEST_CASE("speech: a log line carries neither the text nor the audio nor the ser
    key is taken over it; a miss is synthesized and kept under that key; a hit is read back with the service asked for
    nothing more, moves its own counter alone, and a client built later on the same directory — the next run — hits
    too. A service that names another version is another engine: its notes are not the ones kept before. */
-TEST_CASE("speech: a note is synthesized once and read from the cache afterwards, across clients", "[speech][cache]") {
+TEST_CASE("speech: a note is synthesized once and read from the cache afterwards, across clients",
+          "[speech][cache][E2E-VOICE-14]") {
     testing::ScratchDir dir{"hit"};
     WyomingTtsOptions options;
     options.cache_dir = dir.path();
@@ -358,7 +360,8 @@ TEST_CASE("speech: a note is synthesized once and read from the cache afterwards
 
 /* A cache that cannot take its part never fails a note and never retries: each failure is one `Warn`, and the
    request goes on to the service exactly as it would without a cache (docs/LLM.md § Speech: the synthesizer). */
-TEST_CASE("speech: a cache that cannot take its part is one Warn, and the note is sent uncached", "[speech][cache]") {
+TEST_CASE("speech: a cache that cannot take its part is one Warn, and the note is sent uncached",
+          "[speech][cache][E2E-VOICE-15]") {
     const std::string pcm = testing::pcm_of_sine(440, 22050, 2205, 8000);
     const auto synthesized = [](const Fixture& f) {
         CHECK(f.script->written == testing::describe_frame() + expected_frame("держи", ""));

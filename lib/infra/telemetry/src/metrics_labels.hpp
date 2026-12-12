@@ -58,11 +58,11 @@ inline constexpr std::array<core::ProactiveSuppression, 7> kProactiveSuppression
     core::ProactiveSuppression::resource};
 /* Every tool a build ships, Brain's `find_tools` metatool included, plus the label an unregistered name is counted
    under: the series exist before the first call, so a dashboard does not come alive one tool at a time. */
-inline constexpr std::array<core::ToolName, 10> kToolNames{
+inline constexpr std::array<core::ToolName, 11> kToolNames{
     core::ToolName::unknown,         core::ToolName::list_chats,   core::ToolName::view_messages_around,
     core::ToolName::search_messages, core::ToolName::search_chats, core::ToolName::react_with_emoji,
     core::ToolName::remember_note,   core::ToolName::search_notes, core::ToolName::take_photo,
-    core::ToolName::find_tools};
+    core::ToolName::find_tools,      core::ToolName::record_audio};
 inline constexpr std::array<core::ToolStatus, 3> kToolStatuses{core::ToolStatus::ok, core::ToolStatus::refused,
                                                                core::ToolStatus::error};
 /* What a `find_tools` lookup ranked: the metatool's own family, with the two fallbacks it can end in. */
@@ -91,7 +91,8 @@ inline constexpr std::array<core::ImageGenerationStatus, 4> kImageGenerationStat
     core::ImageGenerationStatus::ok, core::ImageGenerationStatus::job_fail, core::ImageGenerationStatus::output_invalid,
     core::ImageGenerationStatus::timeout};
 /* One kind of generated media in this build; the Voice phase adds its own value with the phase that sends it. */
-inline constexpr std::array<core::GeneratedMediaKind, 1> kGeneratedMediaKinds{core::GeneratedMediaKind::image};
+inline constexpr std::array<core::GeneratedMediaKind, 2> kGeneratedMediaKinds{core::GeneratedMediaKind::image,
+                                                                              core::GeneratedMediaKind::audio};
 /* The processing path is the presence pause plus the generation, and a generation may run to its 45-second
    deadline: the histogram has to resolve that range, or every slow reply lands in +Inf. */
 inline constexpr std::array<double, 16> kProcessingBuckets{0.001, 0.005, 0.01, 0.025, 0.05, 0.1,  0.25, 0.5,

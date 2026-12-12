@@ -16,6 +16,7 @@
 #include "inbound/seen_messages.hpp"
 #include "limits/sender_limiter.hpp"
 #include "outbound/outbound_photo.hpp"
+#include "outbound/outbound_voice.hpp"
 #include "channel/tg_channel_factory.hpp"
 
 #include "core/channel/ichannel.hpp"
@@ -33,6 +34,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -52,6 +54,7 @@ namespace td_api = ::td::td_api;
    and bucket marks), tg_channel_auth.cpp (what TDLib volunteers and asks for until the session is ready: the update
    dispatcher and the login), tg_channel_traffic.cpp (the send path and the inbound messages), tg_channel_media.cpp
    (what a message carries beyond text), tg_channel_photo.cpp (a photo command: its file checked, then sent),
+   tg_channel_voice.cpp (a voice note: written to the session's outbox, sent, its file removed at the outcome),
    tg_channel_responses.cpp (what an answer becomes: a query's is handed over, every other applied),
    tg_channel_queries.cpp (the read side's requests) and
    tg_channel_factory.cpp (the production factories and the console sources).
@@ -103,6 +106,12 @@ public:
        request that uploads the file and sends it, so it draws on the chat's quota and the shared ceiling like a text
        message. Nothing is retried: a second request would be a second photo. */
     void send_photo(core::ChatId chat_id, std::string path, std::optional<std::string> caption, core::TraceId trace_id);
+
+    /* One voice note, made in memory, into the chat (tg_channel_voice.cpp): the note is checked against
+    `media.max_file_bytes`, written to the session's private outbox for TDLib's `inputFileLocal`, and sent by the one
+    request a photo uses. `text` is what the note says — never a caption, only what the delivery is recorded with.
+    The file is removed however the send ends: a refusal, TDLib's answer, the outcome, or the channel going down. */
+    void send_voice(core::ChatId chat_id, std::string text, std::string audio, core::TraceId trace_id);
 
     /* One reaction on one message of the chat the command names. A refusal is Telegram's own answer (a message it does
        not let anyone react to, a reaction the chat stopped offering), so it is logged under the command's trace like
@@ -246,6 +255,10 @@ private:
        with the reason in the validation's own words and never the file's path. */
     void reject_photo(core::ChatId chat_id, const core::TraceId& trace_id, PhotoRejection reason);
 
+    /* The same line and the same count for a voice command whose note was refused or could not be written: the
+        reason in the check's own words and never a path. */
+    void reject_voice(core::ChatId chat_id, const core::TraceId& trace_id, VoiceRejection reason);
+
     /* A command that reached a channel not yet authorised cannot be executed and is not retried: the publisher is
        told through the log, with the code that distinguishes "not logged in yet" from a refused send. Typing is
        the same failure for the same reason, which is why both paths share this line; the caller counts what the
@@ -254,10 +267,11 @@ private:
 
     /* Outbound path for user-driven traffic (send, typing, read receipts). sendMessage draws on its chat's quota
        as well as the global ceiling, and so does a photo's: it is a message in the chat. Drops are fire-and-forget by
-       design, never silent: the trace and the stable code are logged. `photo_bytes` is the size a send_photo command
-       validated, which the request table carries to the delivery that counts it. */
-    void send_request(RequestKind kind, const core::TraceId& trace_id, core::ChatId chat_id,
-                      td_api::object_ptr<td_api::Function> request, std::uint64_t photo_bytes = 0);
+       design, never silent: the trace and the stable code are logged. `media` is what a media send validated, which
+       the request table carries to the delivery that publishes and counts it. False when the limiter dropped it —
+       the caller's cue to drop what it wrote for the send. */
+    bool send_request(RequestKind kind, const core::TraceId& trace_id, core::ChatId chat_id,
+                      td_api::object_ptr<td_api::Function> request, MediaSend media = {});
 
     /* Every request goes through here and is registered before it is sent: the receive thread must never see a
        response to a request it cannot look up yet. The client is taken as one snapshot for the whole call — a
@@ -267,7 +281,7 @@ private:
        found in the log. */
     void send_tracked_request(RequestKind kind, const core::TraceId& trace_id, core::ChatId chat_id,
                               td_api::object_ptr<td_api::Function> request, std::uint64_t slot = 0,
-                              std::uint64_t photo_bytes = 0);
+                              const MediaSend& media = {});
 
     /* Registers the request under its slot — zero for a fire-and-forget one — and sends it; false when there is no
        client left to send it on. The one place a request leaves the channel, shared by every caller; what a send with
@@ -275,7 +289,7 @@ private:
        the coroutine that asked. */
     [[nodiscard]] bool register_and_send(RequestKind kind, const core::TraceId& trace_id, core::ChatId chat_id,
                                          std::uint64_t slot, td_api::object_ptr<td_api::Function> request,
-                                         std::uint64_t photo_bytes = 0);
+                                         const MediaSend& media = {});
 
     /* A query's request: the shared registration and send, under the awaiting slot, and false — with no log of its own —
        when the channel is closing or has no session, because the query's one failure line is the coroutine's. */
@@ -358,8 +372,9 @@ private:
     [[nodiscard]] const Result* expect(const td_api::Object& result, const PendingRequest& request) const;
 
     /* The real outcome of a sendMessage, by the provisional id it answered with (TDLib reports 0 when the id never
-       changed). Counted whatever TDLib says; the trace id is in the log when the entry still exists. A photo's entry
-       is the one that knows the send was one: its delivery is published with the photo's kind and its bytes counted. */
+       changed). Counted whatever TDLib says; the trace id is in the log when the entry still exists. A media send's
+       entry is the one that knows the send was one: its delivery is published with its kind and its bytes counted,
+       and a voice note's file is removed here, however the send ended. */
     void handle_send_outcome(const td_api::object_ptr<td_api::message>& message, core::MessageId old_message_id,
                              const td_api::error* error);
 
@@ -377,9 +392,13 @@ private:
     /* Created by start(); cancelled first thing in stop(). */
     std::optional<aw::tobus::Subscription> send_sub_;
     std::optional<aw::tobus::Subscription> photo_sub_;
+    std::optional<aw::tobus::Subscription> voice_sub_;
     std::optional<aw::tobus::Subscription> typing_sub_;
     std::optional<aw::tobus::Subscription> reaction_sub_;
     core::TelegramConfig config_;
+    /* Where a voice note is written for TDLib to upload: `outbox` under the session directory, made owner-only on the
+       first use. A directory of the session, so it is on the session's volume and nobody else's. */
+    std::filesystem::path outbox_;
     /* The media section: the caps the filter applies before a download, the endpoint that turns hearing on (empty =
        off) and seeing's switch and the contact opt-in. Declared before the rules derived from it, in the order a member
        is initialised. */
@@ -428,7 +447,7 @@ private:
     int contacts_attempts_ = 0;
     std::chrono::steady_clock::time_point contacts_retry_at_;
     /* Sent messages waiting for their outcome update, keyed by the provisional message sendMessage answered with —
-       a text's or a photo's. Receive thread only. */
+       a text's, a photo's or a voice note's. Receive thread only. */
     InflightSends inflight_sends_;
     /* Deadline for reaching connectionStateReady, armed in open() and re-armed on every non-ready state; empty
        once ready, after it fired, or when disarmed. Receive thread only. */

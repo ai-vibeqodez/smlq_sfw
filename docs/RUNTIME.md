@@ -169,7 +169,7 @@ Every label value is a fixed enum:
 - `media_received_total{kind="voice|photo|sticker|video_note|video|document|unknown",status="accepted|dropped"}` and
   `transcription_requests_total{status="ok|error|timeout"}`, `vision_requests_total{status="ok|error|timeout"}` and
   `tts_requests_total{status="ok|error|timeout"}`;
-- `tool_calls_total{tool="list_chats|view_messages_around|search_messages|search_chats|react_with_emoji|remember_note|search_notes|take_photo|find_tools|unknown",status="ok|refused|error"}`
+- `tool_calls_total{tool="list_chats|view_messages_around|search_messages|search_chats|react_with_emoji|remember_note|search_notes|take_photo|record_audio|find_tools|unknown",status="ok|refused|error"}`
   — the tool label is the registry's own enum, plus Brain's `find_tools` metatool, never a name, an argument or a result
   the model wrote;
 - `tool_lookup_total{status="ok|empty|fallback"}` — one retrieval lookup by what its ranking produced; the intent, the
@@ -274,11 +274,12 @@ unanswered, a job ComfyUI reported failed, a file that could not be written — 
 output was not taken, and `timeout` a job past its ten-minute deadline, in the queue or after its submission
 ([LLM § Drawing: the image generator](LLM.md#drawing-the-image-generator)). `image_job_latency_seconds` is each
 request's whole time, the wait for its turn included, and `image_job_queue_depth` the requests waiting for that turn.
-`generated_media_bytes{kind}` is the generated media sent into a chat, in bytes — `image` for a photo — moved by the
-channel when a photo's send outcome confirms the picture is in the chat, never by the generator, and by the file's size
-as the photo command validated it; a photo that was refused or that failed to send moves nothing. It is served at zero
-until the first one is delivered ([EVENT_FLOW § 5](EVENT_FLOW.md#5-the-channel-publishes-what-was-sent)). None of the
-image families carries a prompt, a workflow, a chat id or the bytes.
+`generated_media_bytes{kind}` is the generated media sent into a chat, in bytes — `image` for a photo, `audio` for a
+voice note — moved by the channel when a send's outcome confirms the medium is in the chat, never by the generator or
+the synthesizer, and by the size the command was validated at; a photo or a note that was refused or that failed to send
+moves nothing. It is served at zero until the first one is delivered
+([EVENT_FLOW § 5](EVENT_FLOW.md#5-the-channel-publishes-what-was-sent)). None of the image families carries a prompt, a
+workflow, a chat id or the bytes.
 
 `media_received_total{kind,status}` counts every message that carried a medium of a kind the channel names: `kind` is
 that medium (`voice`, `photo`, `sticker`, `video_note`, `video`, `document`) and `status` is what the filter did with
@@ -395,8 +396,8 @@ Shutdown is the order [runtime.cpp](../app/src/runtime.cpp) encodes and
 the turn its last pass published is served by a lane that still runs → the proactive tick's cancellation, joined →
 the **turn intake's `stop()`**, so no request is published after the turn handler's subscription is gone → Brain's
 `stop()` (which joins its lane and delivers what it published on the way out) → the tool executor's `stop()`, which
-cancels and joins every photo job a turn left running, the last publisher of a photo command → the trace writer → the
-reload thread → the bus's `drain()` → `channel->stop()` → the writer's subscriptions → the retention coroutine → the
+cancels and joins every photo job a turn left running, the last publisher of a photo or voice command → the trace
+writer → the reload thread → the bus's `drain()` → `channel->stop()` → the writer's subscriptions → the retention coroutine → the
 start guard → one last `drain()` and the channel-error subscription. A stop that ran in another order would leave a
 publisher working after its consumer was gone.
 

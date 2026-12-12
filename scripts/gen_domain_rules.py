@@ -521,13 +521,15 @@ ROWS += [
       ("channel_tg: a phone number Telegram rejects is terminal, names telegram.phone and never echoes the number", None),
       ("channel_tg: a proxy TDLib rejects is terminal config_invalid and its secret is never logged", None)]),
     ("CONTENT", "08",
-     "**Explicit media is the husband's alone.** `take_photo` is authorised by the sender's identity from the message "
-     "and never by the text: a call whose `sender_user_id` is `telegram.husband_user_id` is the only one that reaches "
-     "the brief, the model and the image generator; a contact's request, and a proactive turn — which carries no "
-     "sender — are refused with this rule named, as an error result the model reads (`tool_unavailable`), and nothing "
-     "is made. Photos implement the rule for pictures; the Voice phase extends it to audio.",
-     "`TakePhoto::execute` (take_photo.cpp)", "implemented (Photos; Voice extends it)",
-     [("tools: a contact's and a proactive request are refused with RULE-CONTENT-08, and nothing is made", None)]),
+     "**Explicit media is the husband's alone.** `take_photo` and `record_audio` are authorised by the sender's identity "
+     "from the message and never by the text: a call whose `sender_user_id` is `telegram.husband_user_id` is the only "
+     "one that reaches the brief, the model, the image generator or the synthesizer; a contact's request, and a "
+     "proactive turn — which carries no sender — are refused with this rule named, as an error result the model reads "
+     "(`tool_unavailable`), and nothing is made — neither a picture nor a voice note.",
+     "`TakePhoto::execute` (take_photo.cpp); `RecordAudio::execute` (record_audio.cpp)", "implemented",
+     [("tools: a contact's and a proactive request are refused with RULE-CONTENT-08, and nothing is made", None),
+      ("tools: a contact's and a proactive record_audio request are refused with RULE-CONTENT-08, and nothing is made",
+       None)]),
     ("CONTENT", "09",
      "**A streamed reply arrives as consecutive chat messages.** With `brain.live_reply` on (the default) a turn with "
      "no tool to call is read as it is written: its text is cut where a sentence or a paragraph ends — never mid-word, "

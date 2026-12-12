@@ -11,6 +11,7 @@
 #include "fixtures/scratch_dir.hpp"
 #include "fixtures/tdlib.hpp"
 #include "fixtures/telemetry.hpp"
+#include "fixtures/voice.hpp"
 
 #include "testing.hpp"
 

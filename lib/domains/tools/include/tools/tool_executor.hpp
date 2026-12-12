@@ -16,6 +16,8 @@
 #include "core/telemetry/itelemetry.hpp"
 #include "core/tools/executor.hpp"
 
+#include <cstdint>
+
 #include <aw/tobus/event_bus.hpp>
 
 #include <memory>
@@ -32,12 +34,21 @@ struct PhotoDeps {
     core::UserId husband_user_id{};
 };
 
+/* What `record_audio` needs beside the bus: the synthesizer the root built while `voice.enabled` is on, the section's
+   text bound and the husband's user id — the same identity, never a text (RULE-CONTENT-08). A family with its client
+   missing registers no tool. */
+struct VoiceDeps {
+    std::shared_ptr<core::media::ITTSClient> tts;
+    std::uint32_t max_chars = 1000;
+    core::UserId husband_user_id{};
+};
+
 /* The production set: the registry of every provider this build ships, the argument gate every call passes before a
    provider sees it, and the one execution path with its per-call deadline and its result cap.
    `queries` is the channel's read side and `bus` the one path a state-changing tool publishes its command on;
    `memory` and `llm` are the note store and the client that embeds a note, so a tool that keeps something reads and
-   writes through the same seams the reply does. `photo` is the picture family's — absent, the catalog has no
-   `take_photo`. All are injected, and none is named above this factory: the domain includes
+   writes through the same seams the reply does. `photo` is the picture family's and `voice` the speech family's —
+   absent, the catalog has no `take_photo` and no `record_audio`. All are injected, and none is named above this factory: the domain includes
    `core::channel::IChannelQueries`, `core::IMemoryStore` and `core::llm::ILLMClient` and knows no TDLib, SQLite or HTTP
    type. `telemetry` is where every call is one `tool_calls_total{tool,status}` and one `tool_latency_seconds{tool}`;
    the tool label is the registry's own bounded enum, never a name the model wrote.
@@ -46,7 +57,7 @@ struct PhotoDeps {
 create_tool_executor(std::shared_ptr<core::ITelemetry> telemetry,
                      std::shared_ptr<core::channel::IChannelQueries> queries, std::shared_ptr<aw::tobus::IEventBus> bus,
                      std::shared_ptr<core::IMemoryStore> memory, std::shared_ptr<core::llm::ILLMClient> llm,
-                     PhotoDeps photo = {});
+                     PhotoDeps photo = {}, VoiceDeps voice = {});
 
 } // namespace aw::smlq_sfw::tools
 

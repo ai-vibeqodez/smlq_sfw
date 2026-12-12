@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <filesystem>
 #include <memory>
 #include <thread>
 #include <utility>
@@ -34,6 +35,7 @@ TgChannel::TgChannel(std::shared_ptr<aw::tobus::IEventBus> bus, core::TelegramCo
     : bus_(std::move(bus)),
       telemetry_(std::move(telemetry)),
       config_(std::move(config)),
+      outbox_(std::filesystem::path{config_.tdlib_db_path} / "outbox"),
       media_(std::move(media)),
       media_rules_{.transcriber = !media_.transcription.endpoint.empty(),
                    .max_file_bytes = media_.max_file_bytes,
@@ -73,6 +75,7 @@ TgChannel::~TgChannel() {
        lifecycle bookkeeping. */
     send_sub_.reset();
     photo_sub_.reset();
+    voice_sub_.reset();
     typing_sub_.reset();
     reaction_sub_.reset();
     accepting_ = false;
@@ -117,6 +120,7 @@ aw::tpl::threading::tasks::Task<void> TgChannel::start() {
            throw goes on to the caller. */
         send_sub_.reset();
         photo_sub_.reset();
+        voice_sub_.reset();
         typing_sub_.reset();
         prompt_thread_.stop();
         closing_ = true;
@@ -167,6 +171,7 @@ aw::tpl::threading::tasks::Task<void> TgChannel::stop() {
     /* First, so no new delivery enters send() while the client is being torn down. */
     send_sub_.reset();
     photo_sub_.reset();
+    voice_sub_.reset();
     typing_sub_.reset();
     reaction_sub_.reset();
 
@@ -208,6 +213,15 @@ void TgChannel::subscribe_to_commands() {
                file's size, and nothing more of the file. */
             tel::Debug("channel_tg: SendPhotoCommand trace={} chat={}", cmd.trace_id, cmd.chat_id);
             send_photo(cmd.chat_id, std::move(cmd.path), std::move(cmd.caption), std::move(cmd.trace_id));
+            co_return;
+        });
+    voice_sub_ = bus_->subscribe<core::channel::SendVoiceCommand>(
+        // NOLINTNEXTLINE(cppcoreguidelines-avoid-capturing-lambda-coroutines) — never suspends
+        [this](core::channel::SendVoiceCommand cmd) -> aw::tpl::threading::tasks::Task<void> {
+            /* The words and the bytes stay out of the line: the send itself logs the trace, the chat and the note's
+               size, and nothing more of the note. */
+            tel::Debug("channel_tg: SendVoiceCommand trace={} chat={}", cmd.trace_id, cmd.chat_id);
+            send_voice(cmd.chat_id, std::move(cmd.text), std::move(cmd.audio), std::move(cmd.trace_id));
             co_return;
         });
     typing_sub_ = bus_->subscribe<core::channel::SendTypingCommand>(

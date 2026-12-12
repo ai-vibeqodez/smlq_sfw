@@ -24,6 +24,10 @@ target_include_directories(smlq_sfw_e2e_support
         "${PROJECT_SOURCE_DIR}/lib/domains/brain/tests"
         "${PROJECT_SOURCE_DIR}/lib/infra/comfy/src"
         "${PROJECT_SOURCE_DIR}/lib/infra/comfy/tests"
+        "${PROJECT_SOURCE_DIR}/lib/infra/speech/include"
+        "${PROJECT_SOURCE_DIR}/lib/infra/speech/src"
+        "${PROJECT_SOURCE_DIR}/lib/infra/speech/tests"
+        "${PROJECT_SOURCE_DIR}/lib/domains/tools/tests"
 )
 
 target_link_libraries(smlq_sfw_e2e_support
@@ -35,6 +39,8 @@ target_link_libraries(smlq_sfw_e2e_support
         ${PROJECT_NAME}::platform
         ${PROJECT_NAME}::qr
         ${PROJECT_NAME}::build_info
+        ${PROJECT_NAME}::speech
+        ${PROJECT_NAME}::tools
         Td::TdStatic
         fmt::fmt
         nlohmann_json::nlohmann_json
@@ -71,6 +77,12 @@ add_executable(${PROJECT_NAME}_e2e_tests EXCLUDE_FROM_ALL
     ${PROJECT_SOURCE_DIR}/lib/domains/channel_tg/tests/test_outbound_policy.cpp
     # The photo delivery cases over the production channel and the fake TDLib client (docs/e2e/photos.md).
     ${PROJECT_SOURCE_DIR}/lib/domains/channel_tg/tests/test_outbound_photo.cpp
+    # The voice cases (docs/e2e/voice.md): the tool over the production executor and a scripted synthesizer,
+    # the delivery over the production channel and the fake TDLib client, and the Wyoming client over a scripted
+    # connection.
+    ${PROJECT_SOURCE_DIR}/lib/domains/tools/tests/test_record_audio.cpp
+    ${PROJECT_SOURCE_DIR}/lib/domains/channel_tg/tests/test_outbound_voice.cpp
+    ${PROJECT_SOURCE_DIR}/lib/infra/speech/tests/tts_test.cpp
     ${PROJECT_SOURCE_DIR}/lib/domains/channel_tg/tests/test_connection.cpp
     ${PROJECT_SOURCE_DIR}/lib/infra/telemetry/tests/telemetry_test.cpp
     ${PROJECT_SOURCE_DIR}/lib/domains/channel_tg/tests/test_receive_boundary.cpp

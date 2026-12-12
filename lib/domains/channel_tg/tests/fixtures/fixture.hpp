@@ -51,7 +51,10 @@ struct Fixture {
     std::shared_ptr<aw::tobus::IEventBus> bus;
     std::shared_ptr<testing::FakeTdClient> td = std::make_shared<testing::FakeTdClient>();
     std::shared_ptr<testing::FakeClock> clock = std::make_shared<testing::FakeClock>();
-    std::filesystem::path db_path = std::filesystem::temp_directory_path() / "smlq_channel_tg_test_db";
+    /* Its own session directory, never one shared with another test binary running beside it: the fixture removes
+       the directory when it goes, and a voice send writes a real file into it. */
+    std::filesystem::path db_path =
+        std::filesystem::temp_directory_path() / ("smlq_channel_tg_test_db-" + core::make_random_trace_id_fn()());
     std::unique_ptr<aw::smlq_sfw::core::channel::IChannel> channel;
     /* The read side of the same session: kept here, so a query test drives the channel's own queries. */
     std::shared_ptr<aw::smlq_sfw::core::channel::IChannelQueries> queries;

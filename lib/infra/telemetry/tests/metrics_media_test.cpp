@@ -60,6 +60,7 @@ TEST_CASE("telemetry: media, hearing, seeing and speech are counted by kind and 
         REQUIRE(has(text, "image_job_latency_seconds_count 0"));
         REQUIRE(has(text, "image_job_queue_depth 0\n"));
         REQUIRE(has(text, R"(generated_media_bytes{kind="image"} 0)"));
+        REQUIRE(has(text, R"(generated_media_bytes{kind="audio"} 0)"));
     }
 
     /* The media family answers "how much media arrived, and how much of it was answered": the labels are the kind a

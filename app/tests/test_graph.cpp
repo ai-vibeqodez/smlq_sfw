@@ -15,6 +15,7 @@
 #include <aw/tpl/threading/tasks/task.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <algorithm>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -73,11 +74,12 @@ TEST_CASE("app: the graph builds with the tool executor, the image generator and
        describer, and injected all three with the husband's id. */
     REQUIRE((*graph)->tools != nullptr);
     const auto catalog = (*graph)->tools->list_tools("0123456789abcdef");
-    REQUIRE(catalog.version == 3);
-    REQUIRE(catalog.specs.size() == 3);
+    REQUIRE(catalog.version == 4);
+    REQUIRE(catalog.specs.size() == 4);
     REQUIRE(catalog.specs.at(0).name == "remember_note");
     REQUIRE(catalog.specs.at(1).name == "search_notes");
     REQUIRE(catalog.specs.at(2).name == "take_photo");
+    REQUIRE(catalog.specs.at(3).name == "record_audio");
     /* And it reached Brain: the graph's factory built the orchestrator over the pipeline that holds it. */
     REQUIRE((*graph)->orchestrator != nullptr);
 
@@ -105,4 +107,8 @@ TEST_CASE("app: the graph builds with the tool executor, the image generator and
     INFO("build_graph exit code " << (muted ? 0 : muted.error()));
     REQUIRE(muted.has_value());
     REQUIRE((*muted)->tts == nullptr);
+    /* And the catalog follows: with no synthesizer there is no `record_audio` for the model to ask for. */
+    const auto muted_catalog = (*muted)->tools->list_tools("0123456789abcdef");
+    REQUIRE(muted_catalog.specs.size() == 3);
+    REQUIRE(std::ranges::none_of(muted_catalog.specs, [](const auto& spec) { return spec.name == "record_audio"; }));
 }

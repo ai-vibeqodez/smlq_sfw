@@ -210,7 +210,7 @@ std::expected<std::unique_ptr<Graph>, int> build_graph(const core::Config& confi
        connection is made per request, to the `voice.endpoint` address, and the request is cut off by the section's
        text bound before one is opened. A note is kept in `voice.cache_dir` under what it is — the engine and the
        version the service names, the voice, the speed and the text — within the section's two bounds, when a
-       directory is named at all. The voice phase's tool is its caller; the graph holds it for that tool. */
+       directory is named at all. `record_audio` is its caller; the graph holds it for that tool. */
     if (config.voice.enabled) {
         infra::speech::WyomingTtsOptions voice;
         voice.engine = config.voice.engine;
@@ -227,11 +227,14 @@ std::expected<std::unique_ptr<Graph>, int> build_graph(const core::Config& confi
      * channel's read side, the bus, the store and the client, and the catalog is the tools that build ships. The raw
      * client goes in, not the traced wrapper: a note's embedding is not a generation of a turn, and neither is the
      * prompt a photo is engineered by. The picture family is the three clients above plus the character spec — the
-     * specification the build embedded — and the husband's id, the identity `take_photo` authorises by. The describer
-     * is empty when vision is off, and the tool is then simply not registered. */
+     * specification the build embedded — and the husband's id, the identity `take_photo` authorises by; the speech
+     * family is the synthesizer above, the section's text bound and the same id, the identity `record_audio`
+     * authorises by. The describer is empty when vision is off and the synthesizer when voice is, and the tool is
+     * then simply not registered. */
     graph->tools = tools::create_tool_executor(graph->telemetry, parts.queries, graph->bus, graph->memory, llm_client,
                                                {infra::character_spec::create_character_spec(), graph->image_generator,
-                                                describer, config.telegram.husband_user_id});
+                                                describer, config.telegram.husband_user_id},
+                                               {graph->tts, config.voice.max_chars, config.telegram.husband_user_id});
     auto created = brain::create_orchestrator(graph->bus, graph->telemetry, std::move(traced_llm), graph->memory,
                                               graph->deferred, graph->tools, graph->prompt_source,
                                               config.telegram.husband_user_id, config.facts, config.brain,

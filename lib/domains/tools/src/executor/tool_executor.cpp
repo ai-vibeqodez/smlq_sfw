@@ -5,6 +5,7 @@
 
 #include "providers/channel_tools.hpp"
 #include "providers/notes_tools.hpp"
+#include "providers/record_audio.hpp"
 #include "providers/take_photo.hpp"
 #include "validate/arguments.hpp"
 
@@ -199,12 +200,14 @@ std::shared_ptr<core::IToolExecutor> create_tool_executor(std::shared_ptr<core::
                                                           std::shared_ptr<core::channel::IChannelQueries> queries,
                                                           std::shared_ptr<aw::tobus::IEventBus> bus,
                                                           std::shared_ptr<core::IMemoryStore> memory,
-                                                          std::shared_ptr<core::llm::ILLMClient> llm, PhotoDeps photo) {
+                                                          std::shared_ptr<core::llm::ILLMClient> llm, PhotoDeps photo,
+                                                          VoiceDeps voice) {
     /* The one place a concrete provider may be named: a build's provider set is added here with the phase that ships
        it, and nothing above this factory names one. A family whose seam is absent registers no tool — a state
        `ChannelParts` allows and a real channel never is — so the catalog is the set that can actually answer. */
     auto executor = std::make_shared<ToolExecutor>(std::move(telemetry), std::chrono::steady_clock::now);
-    /* The picture family keeps its own handles to the three the families below move from. */
+    /* The picture family keeps its own handles to the three the families below move from, and the speech family to
+     * the bus: a moved-from bus would read as no bus. */
     const auto photo_bus = bus;
     const auto photo_memory = memory;
     const auto photo_llm = llm;
@@ -237,6 +240,15 @@ std::shared_ptr<core::IToolExecutor> create_tool_executor(std::shared_ptr<core::
     } else {
         executor->add_provider(make_take_photo_tool(
             {photo_bus, photo_memory, photo_llm, photo.spec, photo.generator, photo.describer, photo.husband_user_id}));
+    }
+    /* The speech family: the synthesizer is built only while voice is on, so a build with the section off registers
+     * no tool rather than one that answers a refusal — the model cannot ask for what is not there. */
+    if (!voice.tts) {
+        tel::Debug("tools: no synthesizer — record_audio is not registered");
+    } else if (!photo_bus) {
+        tel::Warn("tools: no event bus — record_audio is not registered");
+    } else {
+        executor->add_provider(make_record_audio_tool({photo_bus, voice.tts, voice.husband_user_id, voice.max_chars}));
     }
     return executor;
 }

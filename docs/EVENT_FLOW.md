@@ -140,7 +140,7 @@ per call through the executor, one `role: "tool"` message per call id and one mo
 `llm.tools.max_rounds` (4) rounds, 4 calls a round, 1,000 tokens of results in total, 10 s a tool and 90 s a message,
 with cancellation checked between rounds and between executions. The catalog is the tools the build registers —
 `list_chats`, `view_messages_around`, `search_messages`, `search_chats`, `react_with_emoji`, `remember_note`,
-`search_notes` and `take_photo` — and the mode is the catalog's size against the prompt's exposure bound of eight tools
+`search_notes`, `take_photo` and `record_audio` — and the mode is the catalog's size against the prompt's exposure bound of eight tools
 and 1,200 characters: a catalog that fits is offered whole, so the model calls a tool directly.
 Above it the registry is **retrieved, never truncated**: round 1 offers the one metatool, `find_tools` (`intent`
 required, `mood` optional), and `brain::ToolIndex` embeds the catalog's own retrieval text — the name, the description
@@ -167,6 +167,14 @@ log and no message. At shutdown the lane is joined first, and the executor's `st
 job still running, before the bus is drained
 ([RUNTIME § Startup and shutdown](RUNTIME.md#startup-and-shutdown)).
 
+**A voice note is answered when it exists.** `record_audio` is the tool whose call waits for its work, because a
+synthesis is seconds and not minutes: the call is authorised by the sender alone (`RULE-CONTENT-08`), its text is
+bounded by `voice.max_chars` before any connection, the note is synthesized — or read from the cache — and the call
+answers `{"ok":true}` only once the one `SendVoiceCommand` is on the bus, with the words beside the bytes. A
+synthesizer that cannot answer is a code, the executor's one line and an error result the model reads; the turn goes on
+to its text reply either way. The tool is in the catalog only while `voice.enabled` is on
+([LLM § Speech: the record_audio tool](LLM.md#speech-the-record_audio-tool)).
+
 **The reply.** Publish `SendMessageCommand{trace_id, chat_id, text = reply}` under the last message's `trace_id`, after
 the reply has gone through `brain::ReplyStyle` — the character's typos
 ([MEMORY.md § Human typos](MEMORY.md#human-typos)); a generation that fails after its retries publishes the fixed
@@ -180,10 +188,11 @@ extraction is one `Warn` and one `facts_rejected_total` increment ([MEMORY.md §
 
 ### 4. The channel executes the reply
 
-**TgChannel** subscribes to `SendMessageCommand`, `SendTypingCommand`, `SetReactionCommand` and `SendPhotoCommand` in
-`start()` and turns them into TDLib `sendMessage` / `sendChatAction` / `setMessageReactions` / a photo's `sendMessage` —
-the reaction is one emoji on one message and the photo one file of the process's own disk, the two Telegram states a
-tool changes, each through its own command and never through a channel handle a tool could drive.
+**TgChannel** subscribes to `SendMessageCommand`, `SendTypingCommand`, `SetReactionCommand`, `SendPhotoCommand` and
+`SendVoiceCommand` in `start()` and turns them into TDLib `sendMessage` / `sendChatAction` / `setMessageReactions` / a
+photo's `sendMessage` / a voice note's `sendMessage` — the reaction is one emoji on one message, the photo one file of the
+process's own disk and the voice note one file the channel writes for it, the three Telegram states a tool changes, each
+through its own command and never through a channel handle a tool could drive.
 
 A command with empty text or with attachments is rejected whole with an `Error` line (`channel_send_fail`), and a text
 over Telegram's 4096-character limit is sent as consecutive messages cut on a character boundary, the first of them the
@@ -201,6 +210,19 @@ whose file is the local path — which uploads it and sends it; a photo draws on
 a caption Telegram will not hold is its refusal, reported like any other. Nothing is retried: a second request would be
 a second photo. The path, the bytes and the caption never reach a log at any level; the trace, the chat and the file's
 size do.
+
+**A voice note is its own command.** `SendVoiceCommand{trace_id, chat_id, text, audio}` sends one synthesized note —
+one OGG/Opus container the speech client made in memory ([LLM § Speech: the synthesizer](LLM.md#speech-the-synthesizer))
+— into the chat as a voice note, never as a document. Because TDLib uploads a file, the channel writes the note to a
+file of its own under `outbox` in the session directory, made owner-only like the directory itself, and hands TDLib
+that path; the file is removed however the send ends — a refusal, TDLib's answer, the outcome, or the channel going down
+with a note unsettled. The note is checked before anything is written or asked of TDLib: it carries bytes, and it is at
+most `media.max_file_bytes`, the cap a voice note is admitted under on the way in. A refusal is one `Error` line
+(`sendVoice rejected trace_id={t} chat_id={c} error_code=104 (channel_send_fail) — …`), counted like every other dropped
+message. What passes is TDLib's one request — `sendMessage` with an `inputMessageVoiceNote` whose file is the local path —
+which uploads it and sends it; the stated duration is zero and Telegram reads the real one off the file. A voice note
+draws on its chat's quota like a text message, and nothing is retried. The words and the bytes never reach a log at any
+level; the trace, the chat and the note's size do.
 
 Every request is tracked by query id with its kind, chat and `trace_id`, so a response is dispatched by what was asked
 (never by the result's type) and `updateMessageSendSucceeded` / `updateMessageSendFailed` are logged under the trace the
@@ -220,9 +242,11 @@ the reply under that id.
 
 The text is what Telegram echoed, so it is the rendered one: the history keeps what was said, typos included. A failed
 send publishes nothing: an undelivered reply is not history. A photo's text is its caption — empty when it was sent
-without one — and its `kind` is `image`, so the stored turn keeps its provenance and the prompt renders it behind
-`[photo] ` as it renders a photo of his. Its delivery also moves `generated_media_bytes{kind="image"}` once, by the
-file's size as the command was validated; a photo that was refused or that failed to send moves nothing.
+without one — and its `kind` is `image`; a voice note's text is the words the command gave it — its Telegram message
+carries none — and its `kind` is `voice`, so the stored turn keeps its provenance and the prompt renders it behind
+`[photo] ` or `[voice note] ` as it renders one of his. A delivery also moves `generated_media_bytes{kind="image"}` or
+`{kind="audio"}` once, by the file's or the note's size as the command was validated; one that was refused or that
+failed to send moves nothing.
 
 ### 6. A terminal failure stops the process
 
@@ -245,8 +269,8 @@ The code is the reason:
 - `channel_auth_fail` for a command to a channel not yet authorised (not retried — the publisher is gone by the time the
   session is ready);
 - `channel_send_fail` for a command rejected as unsendable (empty text, attachments, a photo whose file is missing, is
-  not a regular file or is over the cap, TDLib's refusal) and for a request issued before the client exists (a
-  programming error);
+  not a regular file or is over the cap, a voice note that is empty, over the cap or could not be written, TDLib's
+  refusal) and for a request issued before the client exists (a programming error);
 - `channel_rate_limit` for a limiter drop (a `Warn`: recoverable by design, the token comes back) and for TDLib's 429;
 - `channel_query_fail` for a read `IChannelQueries` could not answer — TDLib refused it, the session was gone, or the
   query's own deadline passed.

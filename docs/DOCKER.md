@@ -27,7 +27,8 @@ The production image (`docker/Dockerfile.prod`, pushed as `ghcr.io/ai-warevo/sml
 
 The state root is `/var/lib/smlq`, owned by uid 10001 with mode `0700`. Compose mounts `data` there and `db_data` at `/var/lib/smlq/db`, which is where the conversation database `state.sqlite3` lives (`storage.path`); back up the two volumes together.
 The speech cache (`voice.cache_dir`, `/var/lib/smlq/tts-cache` by default) is on `data` as well and needs no backup:
-a missing note is synthesized again. A database that cannot be opened or migrated fails the start with exit 3. The service always logs to stdout; `logging.file` adds an appended rotating file sink. In production the example puts logs on the state volume. The default relative `smlq_sfw.log` is not writable under the read-only production working directory, so the process warns and stdout remains the log.
+a missing note is synthesized again. A voice note waiting for Telegram is written under `outbox` in the session
+directory (`telegram.tdlib_db_path`, on `data` by default) and removed once the upload is over. A database that cannot be opened or migrated fails the start with exit 3. The service always logs to stdout; `logging.file` adds an appended rotating file sink. In production the example puts logs on the state volume. The default relative `smlq_sfw.log` is not writable under the read-only production working directory, so the process warns and stdout remains the log.
 
 ## Profiles
 

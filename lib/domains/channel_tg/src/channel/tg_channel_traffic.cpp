@@ -1,7 +1,8 @@
 /** @file tg_channel_traffic.cpp TgChannel's traffic: the send path and its refusals (validated, limited, registered,
-    sent), the outcome of a sent message — a text's or a photo's — and the inbound message from the filter to the bus.
-    What a message carries beyond text is tg_channel_media.cpp's, the photo send is tg_channel_photo.cpp's, the answers
-    to requests are tg_channel_responses.cpp's and the read side's requests are tg_channel_queries.cpp's. */
+    sent), the outcome of a sent message — a text's, a photo's or a voice note's — and the inbound message from the
+    filter to the bus. What a message carries beyond text is tg_channel_media.cpp's, the photo and voice sends are
+    tg_channel_photo.cpp's and tg_channel_voice.cpp's, the answers to requests are tg_channel_responses.cpp's and the
+    read side's requests are tg_channel_queries.cpp's. */
 
 #include "channel/tg_channel_impl.hpp"
 
@@ -129,26 +130,27 @@ void TgChannel::reject_unauthorized(std::string_view what, const TraceId& trace_
                static_cast<int>(err.code), err.code_name(), err.message);
 }
 
-void TgChannel::send_request(RequestKind kind, const TraceId& trace_id, ChatId chat_id,
-                             td_api::object_ptr<td_api::Function> request, std::uint64_t photo_bytes) {
-    /* A photo is a message in its chat as much as a text is: it draws on the chat's quota before the shared ceiling
-       (RULE-RATE-03), and a drop of either is counted as a dropped message. */
+bool TgChannel::send_request(RequestKind kind, const TraceId& trace_id, ChatId chat_id,
+                             td_api::object_ptr<td_api::Function> request, MediaSend media) {
+    /* A photo or a voice note is a message in its chat as much as a text is: it draws on the chat's quota before the
+       shared ceiling (RULE-RATE-03), and a drop of any is counted as a dropped message. */
     const auto refusal = outbound_limiter_.allow(is_message_request(kind) ? std::optional{chat_id} : std::nullopt);
     if (refusal) {
         log_rate_limited(request_name(kind), trace_id, chat_id, *refusal);
         if (is_message_request(kind)) telemetry_->message_sent(core::SendStatus::dropped);
-        return;
+        return false;
     }
-    send_tracked_request(kind, trace_id, chat_id, std::move(request), 0, photo_bytes);
+    send_tracked_request(kind, trace_id, chat_id, std::move(request), 0, media);
+    return true;
 }
 
 bool TgChannel::register_and_send(RequestKind kind, const TraceId& trace_id, ChatId chat_id, std::uint64_t slot,
-                                  td_api::object_ptr<td_api::Function> request, std::uint64_t photo_bytes) {
+                                  td_api::object_ptr<td_api::Function> request, const MediaSend& media) {
     /* One snapshot for the whole call: stop() resets the member after the joins, and a delivery that is already
        running would otherwise read it concurrently. The local keeps the client alive until the send returns. */
     const auto client = client_snapshot();
     if (!client) return false;
-    const auto registration = request_tracker_.register_request(kind, trace_id, chat_id, slot, photo_bytes);
+    const auto registration = request_tracker_.register_request(kind, trace_id, chat_id, slot, media);
     if (registration.forgotten_id != 0) {
         tel::Warn("channel_tg: {} requests in flight — req={} is forgotten and its answer will be untracked",
                   RequestTracker::kMaxPendingRequests, registration.forgotten_id);
@@ -159,8 +161,10 @@ bool TgChannel::register_and_send(RequestKind kind, const TraceId& trace_id, Cha
 
 void TgChannel::send_tracked_request(RequestKind kind, const TraceId& trace_id, ChatId chat_id,
                                      td_api::object_ptr<td_api::Function> request, std::uint64_t slot,
-                                     std::uint64_t photo_bytes) {
-    if (register_and_send(kind, trace_id, chat_id, slot, std::move(request), photo_bytes)) return;
+                                     const MediaSend& media) {
+    if (register_and_send(kind, trace_id, chat_id, slot, std::move(request), media)) return;
+    /* No client left to send on: a note written for the send has nobody left to upload it. */
+    remove_voice_note(media.note_path);
     const core::Error err(core::ErrorCode::channel_send_fail, "no TDLib client — the channel is not running", trace_id);
     tel::Error("channel_tg: {} dropped trace_id={} chat_id={} error_code={} ({}) — {}", request_name(kind),
                err.trace_id, chat_id, static_cast<int>(err.code), err.code_name(), err.message);
@@ -196,13 +200,16 @@ void TgChannel::handle_send_outcome(const td_api::object_ptr<td_api::message>& m
     const auto send =
         message ? inflight_sends_.take(chat_id, provisional_id) : inflight_sends_.take_by_id(provisional_id);
     const auto trace_id = send ? send->trace_id : TraceId{};
+    /* However the send ended, TDLib is done with a voice note's file; a text's and a photo's carry none. */
+    if (send) remove_voice_note(send->media.note_path);
     if (error == nullptr) {
         tel::Debug("channel_tg: message send succeeded chat_id={} msg={} trace_id={}", chat_id, message_id, trace_id);
         telemetry_->message_sent(core::SendStatus::ok);
         /* The send outcome is the only place the bot's own message id and date exist: Memory stores the reply under
         this id, never a synthetic one. What was asked decides what the fact says, never what came back: a photo's
-        text is its caption and its kind `image`, so the stored turn keeps its provenance and a prompt renders it
-        behind `[photo] ` as it renders one of his; a text's is what Telegram echoed, typos included. */
+        text is its caption and its kind `image`, a voice note's text is the words the command gave it — its message
+        carries none — and its kind `voice`, so the stored turn keeps its provenance and a prompt renders it behind
+        `[photo] ` or `[voice note] ` as it renders one of his; a text's is what Telegram echoed, typos included. */
         if (message && message->content_) {
             core::channel::MessageSentEvent sent;
             sent.trace_id = trace_id;
@@ -212,7 +219,13 @@ void TgChannel::handle_send_outcome(const td_api::object_ptr<td_api::message>& m
                 sent.sender_user_id = sender->user_id_;
             }
             sent.sent_at = core::Timestamp{std::chrono::seconds{static_cast<std::int64_t>(message->date_)}};
-            if (send && send->photo_bytes > 0) {
+            if (send && send->media.kind == core::MessageKind::voice) {
+                /* The note is in the chat now, so its bytes are in the series; its words are the command's. */
+                sent.text = send->media.text;
+                sent.kind = core::MessageKind::voice;
+                telemetry_->generated_media_bytes(core::GeneratedMediaKind::audio, send->media.bytes);
+                bus_->publish(std::move(sent));
+            } else if (send && send->media.kind == core::MessageKind::image) {
                 /* TDLib has no RTTI: the id is checked before the cast, and a photo that came back as something
                    else is still the delivery that was asked for, published with no caption under it. The bytes are
                    the file's, as it was validated: the picture is in the chat now, so it is in the series. */
@@ -222,7 +235,7 @@ void TgChannel::handle_send_outcome(const td_api::object_ptr<td_api::message>& m
                     if (content.caption_) sent.text = content.caption_->text_;
                 }
                 sent.kind = core::MessageKind::image;
-                telemetry_->generated_media_bytes(core::GeneratedMediaKind::image, send->photo_bytes);
+                telemetry_->generated_media_bytes(core::GeneratedMediaKind::image, send->media.bytes);
                 bus_->publish(std::move(sent));
             } else if (message->content_->get_id() == td_api::messageText::ID) {
                 // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast) — TDLib has no RTTI

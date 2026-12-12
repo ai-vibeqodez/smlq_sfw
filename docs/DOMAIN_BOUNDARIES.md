@@ -90,7 +90,8 @@ answer; a call's failure is one stable `ErrorCode` (`tool_unknown`, `tool_argume
 `tool_unavailable`) and one log line carrying the trace, the tool and the code, never the arguments or the result. A
 provider whose call answers before its work does — `take_photo`, whose picture is minutes of rendering — tracks that work
 and ends it in its `stop()`, which the executor's own forwards once the lane that issued the calls has stopped; a
-provider whose every call ends with `execute` needs nothing there.
+provider whose every call ends with `execute` needs nothing there, `record_audio` included, since a synthesis is
+seconds and waits inside the call.
 
 ## Adding an interaction
 

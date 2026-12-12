@@ -131,6 +131,7 @@ TEST_CASE("telemetry: metrics expose bounded status labels and health gauges", "
            lookup. */
         REQUIRE(has(text, R"(tool_calls_total{status="ok",tool="find_tools"} 0)"));
         REQUIRE(has(text, R"(tool_calls_total{status="refused",tool="take_photo"} 0)"));
+        REQUIRE(has(text, R"(tool_calls_total{status="error",tool="record_audio"} 0)"));
         REQUIRE(has(text, R"(tool_lookup_total{status="ok"} 0)"));
         REQUIRE(has(text, R"(tool_lookup_total{status="empty"} 0)"));
         REQUIRE(has(text, R"(tool_lookup_total{status="fallback"} 0)"));
@@ -358,6 +359,7 @@ TEST_CASE("telemetry: metrics expose bounded status labels and health gauges", "
            lookup. */
         REQUIRE(has(text, R"(tool_calls_total{status="ok",tool="find_tools"} 0)"));
         REQUIRE(has(text, R"(tool_calls_total{status="refused",tool="take_photo"} 0)"));
+        REQUIRE(has(text, R"(tool_calls_total{status="error",tool="record_audio"} 0)"));
         REQUIRE(has(text, R"(tool_lookup_total{status="ok"} 0)"));
         REQUIRE(has(text, R"(tool_lookup_total{status="empty"} 0)"));
         REQUIRE(has(text, R"(tool_lookup_total{status="fallback"} 0)"));

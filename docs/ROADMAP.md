@@ -83,14 +83,28 @@ upload ([LLM § Drawing: the character brief](LLM.md#drawing-the-character-brief
 [§ Drawing: the image generator](LLM.md#drawing-the-image-generator), [§ Drawing: the photo](LLM.md#drawing-the-photo),
 [Event flow § 4. The channel executes the reply](EVENT_FLOW.md#4-the-channel-executes-the-reply)).
 
+**Voice** — she speaks: on the husband's request alone (`RULE-CONTENT-08`, the photo's rule — authorised by the sender's
+identity and never by the text, so a contact's and a proactive request are refused with the rule named)
+`record_audio` bounds the model's words by `voice.max_chars`, asks `core::media::ITTSClient` for them and answers once
+the note exists; `infra::speech::WyomingTtsClient` speaks the Piper container's Wyoming protocol over TCP, encodes the
+PCM to OGG/Opus in process with libopus and libogg, and keeps each note in a content-keyed cache under `voice.cache_dir`
+— the SHA-256 of the engine, the version the service names, the voice, the speed and the text — within two bounds and
+across restarts, every cache failure one `Warn` and an uncached note; the note leaves as a `SendVoiceCommand`, and the
+channel writes it under the session's `outbox` for TDLib to upload as a voice note, never a document, removing the file
+however the send ends and recording what she said under the voice kind
+([LLM § Speech: the synthesizer](LLM.md#speech-the-synthesizer), [§ Speech: the record_audio tool](LLM.md#speech-the-record_audio-tool),
+[Event flow § 4. The channel executes the reply](EVENT_FLOW.md#4-the-channel-executes-the-reply),
+[CONFIGURATION § Keys](CONFIGURATION.md#keys)).
+
 The flow is [Event flow](EVENT_FLOW.md), the reply's request and acceptance are the [LLM reply contract](LLM.md#the-reply-contract), and the rules are cataloged by `RULE-*` ID in [DOMAIN_RULES.md](DOMAIN_RULES.md). A delivered phase's plan is removed once its lasting decisions have a home in `docs/`: the bounded prompt and the conversation store now live in [MEMORY.md](MEMORY.md), Recall's embeddings and semantic section in [MEMORY.md § Recall](MEMORY.md#recall), the facts' store, extraction and prompt section in [MEMORY.md § Facts](MEMORY.md#facts), History import's command and cursor in [MEMORY.md § History import](MEMORY.md#history-import), Personality's profile, engine and typos in [MEMORY.md § Personality](MEMORY.md#personality), Live reload's watcher, reloadable set and thread in [RUNTIME § Live reload](RUNTIME.md#live-reload) and [CONFIGURATION § What a reload applies](CONFIGURATION.md#what-a-reload-applies), Mood's state, engine, proposal and prompt section in [MEMORY.md § Mood](MEMORY.md#mood), Initiative's policy, intent and turn in [Event flow § The proactive turn](EVENT_FLOW.md#the-proactive-turn) and [CONFIGURATION § Keys](CONFIGURATION.md#keys), and Presence's activity state, sleep gate and deferred queue in [Event flow § The deferred turn](EVENT_FLOW.md#the-deferred-turn), [MEMORY § Schema](MEMORY.md#schema) and [CONFIGURATION § Keys](CONFIGURATION.md#keys), Hearing's transcription client, transcript field and fallback in [LLM § Hearing: the speech client](LLM.md#hearing-the-speech-client) and [MEMORY § Prompt](MEMORY.md#prompt), and Seeing's describer, description field and fallback in [LLM § Seeing: the describer](LLM.md#seeing-the-describer), [MEMORY § Prompt](MEMORY.md#prompt) and [RULE-CHAT-14](DOMAIN_RULES.md#chat--which-inbound-messages-are-answered), Live replies' stream, cuts and
 delivery in [LLM § Streaming](LLM.md#streaming) and [Event flow § A reply sent while it is
 written](EVENT_FLOW.md#a-reply-sent-while-it-is-written), and Tools' loop, exposure, retrieval and notes in [Event flow §
 The intake turns a request into a turn](EVENT_FLOW.md#3-the-intake-turns-a-request-into-a-turn), [MEMORY § Prompt
 budget](MEMORY.md#prompt-budget), [MEMORY § Notes](MEMORY.md#notes) and [DOMAIN_BOUNDARIES § The tool contract crosses as a
-query](DOMAIN_BOUNDARIES.md#the-tool-contract-crosses-as-a-query), and Photos' brief, generator and photo tool in
+query](DOMAIN_BOUNDARIES.md#the-tool-contract-crosses-as-a-query), Photos' brief, generator and photo tool in
 [LLM § Drawing: the character brief](LLM.md#drawing-the-character-brief), [§ Drawing: the image generator](LLM.md#drawing-the-image-generator)
-and [§ Drawing: the photo](LLM.md#drawing-the-photo).
+and [§ Drawing: the photo](LLM.md#drawing-the-photo), and Voice's synthesizer, cache and tool in
+[LLM § Speech: the synthesizer](LLM.md#speech-the-synthesizer) and [§ Speech: the record_audio tool](LLM.md#speech-the-record_audio-tool).
 
 ## Planned phases
 
@@ -99,11 +113,10 @@ Each phase is one release: one major feature, its tests, its docs, and the remov
 | # | Phase | Release delivers |
 |---|---|---|
 | 1 | [MCP](../todo/mvp_mcp.md) | configured MCP servers contribute tools without MCP details reaching Brain |
-| 2 | [Voice](../todo/mvp_voice.md) | voice messages through Piper |
-| 3 | [Web](../todo/mvp_web.md) | configured public content she can discuss |
-| 4 | [Contacts](../todo/mvp_contacts.md) | contacts, the block list and her profile, owner-confirmed |
-| 5 | [Messages](../todo/mvp_messages.md) | message operations and file transfer, owner-confirmed |
-| 6 | [Groups](../todo/mvp_groups.md) | groups and channels she joins and moderates |
+| 2 | [Web](../todo/mvp_web.md) | configured public content she can discuss |
+| 3 | [Contacts](../todo/mvp_contacts.md) | contacts, the block list and her profile, owner-confirmed |
+| 4 | [Messages](../todo/mvp_messages.md) | message operations and file transfer, owner-confirmed |
+| 5 | [Groups](../todo/mvp_groups.md) | groups and channels she joins and moderates |
 | — | [Release](../todo/mvp_release.md) | the production deployment of all of it |
 
 Presence landed before Tools, so the tool loop and the live-reply chunks are stages of the one pipeline the deferred

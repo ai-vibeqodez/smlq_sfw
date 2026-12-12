@@ -12,14 +12,14 @@ namespace aw::smlq_sfw::channel_tg {
 
 RequestTracker::Registration RequestTracker::register_request(RequestKind kind, core::TraceId trace_id,
                                                               core::ChatId chat_id, std::uint64_t slot,
-                                                              std::uint64_t photo_bytes) {
+                                                              MediaSend media) {
     std::scoped_lock lock(mutex_);
     Registration registration{next_id_++, 0};
     if (requests_.size() >= kMaxPendingRequests) {
         registration.forgotten_id = requests_.begin()->first;
         requests_.erase(requests_.begin());
     }
-    requests_.emplace(registration.id, PendingRequest{kind, std::move(trace_id), chat_id, slot, photo_bytes});
+    requests_.emplace(registration.id, PendingRequest{kind, std::move(trace_id), chat_id, slot, std::move(media)});
     return registration;
 }
 

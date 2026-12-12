@@ -58,6 +58,8 @@ void TgChannel::handle_request_error(std::uint64_t req_id, const std::optional<P
                    err.message_);
         return;
     }
+    /* A request TDLib refused will get no outcome, so a voice note's file is TDLib's no longer. */
+    remove_voice_note(request->media.note_path);
     if (is_login_request(request->kind)) {
         handle_auth_error(request->kind, err);
         return;
@@ -108,10 +110,14 @@ void TgChannel::handle_request_success(const PendingRequest& request, td_api::Ob
         break;
     case RequestKind::send_message:
     case RequestKind::send_photo:
+    case RequestKind::send_voice:
         /* The answer is the provisional message; the real outcome arrives later as an update keyed by its id. What
-           was asked travels with it — the trace, and a photo's bytes, which its delivery counts. */
+           was asked travels with it — the trace and the medium: a photo's bytes, a voice note's words, bytes and
+           file. An answer that is not a message ends the send here, so a note's file goes now. */
         if (const auto* provisional = expect<td_api::message>(result, request)) {
-            inflight_sends_.remember(provisional->chat_id_, provisional->id_, request.trace_id, request.photo_bytes);
+            inflight_sends_.remember(provisional->chat_id_, provisional->id_, request.trace_id, request.media);
+        } else {
+            remove_voice_note(request.media.note_path);
         }
         break;
     case RequestKind::authorization_state:

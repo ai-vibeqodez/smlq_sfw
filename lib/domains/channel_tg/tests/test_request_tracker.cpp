@@ -3,6 +3,7 @@
     test_lifecycle.cpp drive the same code through the real send() and stop() and assert its log lines; these pin
     the units at boundaries the integration path reaches only with a fixture. */
 
+#include "fixtures/scratch_dir.hpp"
 #include "requests/inflight_sends.hpp"
 #include "requests/request_tracker.hpp"
 
@@ -14,6 +15,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <string_view>
 
@@ -38,6 +40,7 @@ constexpr std::array kAllKinds{
     RequestKind::contacts,
     RequestKind::send_message,
     RequestKind::send_photo,
+    RequestKind::send_voice,
     RequestKind::typing,
     RequestKind::view_messages,
     RequestKind::proxy_add,
@@ -121,8 +124,10 @@ TEST_CASE("request_kind: every kind is named, by the TDLib call it sends or by t
         Named{RequestKind::me, "getMe"},
         Named{RequestKind::contacts, "getContacts"},
         Named{RequestKind::send_message, "sendMessage"},
-        /* The photo is the one request named for the command it carries, not the call: TDLib has no sendPhoto. */
+        /* The photo and the voice note are named for the command they carry, not the call: TDLib has neither
+           sendPhoto nor sendVoice, both are a sendMessage. */
         Named{RequestKind::send_photo, "sendPhoto"},
+        Named{RequestKind::send_voice, "sendVoice"},
         Named{RequestKind::typing, "sendChatAction"},
         Named{RequestKind::view_messages, "viewMessages"},
         Named{RequestKind::proxy_add, "addProxy"},
@@ -156,6 +161,7 @@ TEST_CASE("request_kind: a rejected request is reported under a stable core code
         Coded{RequestKind::contacts, ErrorCode::channel_connection_fail},
         Coded{RequestKind::send_message, ErrorCode::channel_send_fail},
         Coded{RequestKind::send_photo, ErrorCode::channel_send_fail},
+        Coded{RequestKind::send_voice, ErrorCode::channel_send_fail},
         Coded{RequestKind::typing, ErrorCode::channel_send_fail},
         Coded{RequestKind::view_messages, ErrorCode::channel_send_fail},
         Coded{RequestKind::proxy_add, ErrorCode::config_invalid},
@@ -183,12 +189,13 @@ TEST_CASE("request_kind: the five login requests are the ones a new prompt can f
     }
 }
 
-/* A text send and a photo send are the two requests that put a message into a chat: the chat's quota, the dropped
-   count and the shutdown's first wait are theirs, and no other request's. */
-TEST_CASE("request_kind: a text send and a photo send are the two requests that put a message in a chat",
+/* A text, a photo and a voice note are the three requests that put a message into a chat: the chat's quota, the
+   dropped count and the shutdown's first wait are theirs, and no other request's. */
+TEST_CASE("request_kind: a text, a photo and a voice note are the three requests that put a message in a chat",
           "[channel_tg][unit][RULE-RATE-03]") {
     for (const auto kind : kAllKinds) {
-        const bool message = kind == RequestKind::send_message || kind == RequestKind::send_photo;
+        const bool message =
+            kind == RequestKind::send_message || kind == RequestKind::send_photo || kind == RequestKind::send_voice;
         REQUIRE(ctg::is_message_request(kind) == message);
     }
 }
@@ -208,10 +215,10 @@ TEST_CASE("inflight_sends: a provisional message keeps its trace until the outco
     REQUIRE(sends.take(502, 10) == std::nullopt);
     REQUIRE(sends.take(kChat, 12) == std::nullopt);
     REQUIRE(sends.size() == 3);
-    REQUIRE(sends.take(kChat, 11) == ctg::InflightSend{SequentialTraceIdSource::for_index(2), 0});
+    REQUIRE(sends.take(kChat, 11) == ctg::InflightSend{SequentialTraceIdSource::for_index(2), {}});
     REQUIRE(sends.take(kChat, 11) == std::nullopt);
-    REQUIRE(sends.take(501, 10) == ctg::InflightSend{SequentialTraceIdSource::for_index(3), 0});
-    REQUIRE(sends.take(kChat, 10) == ctg::InflightSend{SequentialTraceIdSource::for_index(1), 0});
+    REQUIRE(sends.take(501, 10) == ctg::InflightSend{SequentialTraceIdSource::for_index(3), {}});
+    REQUIRE(sends.take(kChat, 10) == ctg::InflightSend{SequentialTraceIdSource::for_index(1), {}});
     REQUIRE(sends.size() == 0);
 }
 
@@ -224,21 +231,50 @@ TEST_CASE("inflight_sends: an outcome without its message is freed by the provis
     sends.remember(501, 11, SequentialTraceIdSource::for_index(2));
     REQUIRE(sends.take_by_id(99) == std::nullopt);
     REQUIRE(sends.size() == 2);
-    REQUIRE(sends.take_by_id(11) == ctg::InflightSend{SequentialTraceIdSource::for_index(2), 0});
+    REQUIRE(sends.take_by_id(11) == ctg::InflightSend{SequentialTraceIdSource::for_index(2), {}});
     REQUIRE(sends.take_by_id(11) == std::nullopt);
     /* The chat-keyed lookup still finds its own entry. */
-    REQUIRE(sends.take(500, 10) == ctg::InflightSend{SequentialTraceIdSource::for_index(1), 0});
+    REQUIRE(sends.take(500, 10) == ctg::InflightSend{SequentialTraceIdSource::for_index(1), {}});
     REQUIRE(sends.size() == 0);
 }
 
-/* A photo's send is told from a text's by what was asked: its entry alone carries the bytes the delivery counts. */
-TEST_CASE("inflight_sends: a photo's entry carries the bytes its delivery counts, and a text's carries none",
+/* A media send is told from a text's by what was asked: its entry alone carries the medium the delivery publishes
+   and counts — a photo's bytes, a voice note's bytes, words and file. */
+TEST_CASE("inflight_sends: a media entry carries what its delivery publishes and counts, and a text's carries none",
           "[channel_tg][unit]") {
+    using aw::smlq_sfw::core::MessageKind;
     ctg::InflightSends sends;
     sends.remember(500, 10, SequentialTraceIdSource::for_index(1));
-    sends.remember(500, 11, SequentialTraceIdSource::for_index(2), 4096);
-    REQUIRE(sends.take(500, 10) == ctg::InflightSend{SequentialTraceIdSource::for_index(1), 0});
-    REQUIRE(sends.take_by_id(11) == ctg::InflightSend{SequentialTraceIdSource::for_index(2), 4096});
+    sends.remember(500, 11, SequentialTraceIdSource::for_index(2), ctg::MediaSend{MessageKind::image, 4096, {}, {}});
+    sends.remember(500, 12, SequentialTraceIdSource::for_index(3),
+                   ctg::MediaSend{MessageKind::voice, 4096, "", "привет"});
+    REQUIRE(sends.take(500, 10) == ctg::InflightSend{SequentialTraceIdSource::for_index(1), {}});
+    REQUIRE(sends.take_by_id(11) ==
+            ctg::InflightSend{SequentialTraceIdSource::for_index(2), ctg::MediaSend{MessageKind::image, 4096, {}, {}}});
+    REQUIRE(sends.take_by_id(12) == ctg::InflightSend{SequentialTraceIdSource::for_index(3),
+                                                      ctg::MediaSend{MessageKind::voice, 4096, "", "привет"}});
+}
+
+/* A voice note's file is the channel's own: an entry that is forgotten — the list is bounded — or left behind when
+   the channel goes down takes its file with it, since nobody else will remove it. */
+TEST_CASE("inflight_sends: a forgotten or abandoned voice note takes its file with it", "[channel_tg][unit]") {
+    const channel_tg_test::ScratchDir dir{"smlq_channel_tg_inflight_notes"};
+    const auto note = dir.write("voice-note.opus", 8);
+    REQUIRE(std::filesystem::exists(note));
+    {
+        ctg::InflightSends sends;
+        sends.remember(500, 1, SequentialTraceIdSource::for_index(1),
+                       ctg::MediaSend{aw::smlq_sfw::core::MessageKind::voice, 8, note.string(), {}});
+        /* The bound is reached: the oldest entry is forgotten, and its file goes rather than staying for nothing. */
+        for (std::size_t i = 2; i <= ctg::InflightSends::kMaxInflightSends + 1; ++i) {
+            sends.remember(500, static_cast<MessageId>(i), SequentialTraceIdSource::for_index(i));
+        }
+        REQUIRE(std::filesystem::exists(note) == false);
+        sends.remember(500, 9999, SequentialTraceIdSource::for_index(9999),
+                       ctg::MediaSend{aw::smlq_sfw::core::MessageKind::voice, 8, note.string(), {}});
+    }
+    /* The list is gone with its entries unsettled: the note written after the first was taken goes too. */
+    REQUIRE(std::filesystem::exists(note) == false);
 }
 
 TEST_CASE("inflight_sends: the list holds 256 sends; the 257th forgets the oldest and its trace",
@@ -254,7 +290,7 @@ TEST_CASE("inflight_sends: the list holds 256 sends; the 257th forgets the oldes
     REQUIRE(sends.size() == kBound);
     /* The oldest lost its trace: its outcome is logged without one, the rest keep theirs. */
     REQUIRE(sends.take(500, 1) == std::nullopt);
-    REQUIRE(sends.take(500, 2) == ctg::InflightSend{SequentialTraceIdSource::for_index(2), 0});
+    REQUIRE(sends.take(500, 2) == ctg::InflightSend{SequentialTraceIdSource::for_index(2), {}});
     REQUIRE(sends.take(500, static_cast<MessageId>(kBound + 1)) ==
-            ctg::InflightSend{SequentialTraceIdSource::for_index(kBound + 1), 0});
+            ctg::InflightSend{SequentialTraceIdSource::for_index(kBound + 1), {}});
 }

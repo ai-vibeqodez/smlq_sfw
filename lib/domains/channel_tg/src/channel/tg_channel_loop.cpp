@@ -181,10 +181,10 @@ void TgChannel::iteration_failed(std::uint64_t req_id, std::int32_t object_id, s
 }
 
 std::size_t TgChannel::pending_sends() {
-    /* The two requests that put a message into a chat — a text's and a photo's (is_message_request) — plus the
-       provisional messages of either still waiting for their outcome update. */
+    /* The three requests that put a message into a chat — a text's, a photo's and a voice note's (is_message_request) — plus the
+       provisional messages of any of them still waiting for their outcome update. */
     return request_tracker_.count(RequestKind::send_message) + request_tracker_.count(RequestKind::send_photo) +
-           inflight_sends_.size();
+           request_tracker_.count(RequestKind::send_voice) + inflight_sends_.size();
 }
 
 void TgChannel::shutdown_step() noexcept {

@@ -270,6 +270,35 @@ neither, and a note answered from the cache moves `tts_cache_hits_total` alone �
 evicts or drops. A log line names the trace, the character count, the rate, the byte count and a key's digest: never
 the text, never a byte of the audio, never the service's own words.
 
+## Speech: the record_audio tool
+
+`record_audio` — `tools::RecordAudio`, one provider of `domains/tools` — is the synthesizer's one caller, and the one
+tool whose call waits for its work: a synthesis is seconds, inside the call's 10 s deadline, so the turn is told the
+note exists (`{"ok":true}`) and the model is told not to write the same words as text. The tool is registered only while
+`voice.enabled` is on — the root builds no synthesizer otherwise — so the catalog is the set that can answer, and the
+model cannot ask for a voice that is not there.
+
+**The gate.** `RULE-CONTENT-08`, the photo's: the call is authorised by the sender's identity from the message and never
+by its text, so only a call whose `sender_user_id` is `telegram.husband_user_id` reaches the synthesizer. A contact's
+request, and a proactive turn (which carries no sender), are refused with the rule named, as an error result the model
+reads (`tool_unavailable`), and nothing is made.
+
+**The text.** `{"text": "…"}`, non-empty and at most `voice.max_chars` code points — the synthesizer's own bound,
+checked by the tool first, so the refusal is the model's to read (`tool_arguments_invalid`) and no connection is opened
+for it. The words go to the service as the model wrote them: no mark-up, nothing trimmed inside, a line break a pause.
+
+**The note.** One `synthesize` to `ITTSClient` with the configured voice (none named: the service's own) at the recorded
+pace; a note the cache kept comes back from it, and a miss is synthesized and kept
+([§ Speech: the synthesizer](#speech-the-synthesizer)). What comes back leaves as one
+`SendVoiceCommand{trace_id, chat_id, text, audio}` — the words for the record, the bytes for the chat
+([EVENT_FLOW § 4. The channel executes the reply](EVENT_FLOW.md#4-the-channel-executes-the-reply)). A synthesizer that
+cannot answer is its own code (`tts_synthesis_fail`, `media_unsupported`, a call outliving its deadline `tool_timeout`):
+one `Error` line by the executor and an error result the model reads — never a failed turn, and the text reply goes
+on. The cache's failures never reach the tool: each is one `Warn` inside the client and an uncached note.
+
+**What the tool logs.** `tools: voice note ready` at Debug, with the trace and the note's bytes; a refusal or a failure
+through the executor's one line, with the trace, the tool and the code. Never the words, never a byte of the note.
+
 ## Seeing: the describer
 
 `infra::llm::LlamaDescriber` answers `core::media::IImageDescriber` against the reply server — the one llama.cpp
@@ -467,6 +496,16 @@ encoding, both bounds by age, a temporary file that is no entry, a note that is 
 on the same directory; `opus_encoder_test.cpp` decodes what the encoder made with libopus's own decoder — the speech that went in, at
 48 kHz and at the pace asked for — and each damage the container check refuses. `lib/shared/platform/tests` asserts the
 socket itself against a loopback listener.
+
+`lib/domains/tools/tests/test_record_audio.cpp` pins the voice tool through the production executor over a real bus:
+the husband's request synthesized once and published as one command with the words and the note; the contact's and the
+proactive request refused with the rule; an over-long text, a blank one and a key the schema does not name refused
+before any synthesis; a synthesis failure as one code and no message; the family that registers the tool; and that
+neither the words nor the note reaches a log line. `lib/domains/channel_tg/tests/test_outbound_voice.cpp` pins the
+delivery over the production channel and the fake TDLib client: the one request with the note's file under the
+session's `outbox`, the delivery published with the words and the voice kind and its bytes counted, the file gone
+however the send ends, the empty and the oversized note refused, the unauthorized channel, the chat's quota and the
+shutdown's wait.
 
 `lib/infra/llm/tests/photo_schema_test.cpp` pins the two photo request bodies field by field. `lib/domains/tools/tests/
 test_take_photo.cpp` pins the gate and the job through the production executor over a real bus: the husband's request
