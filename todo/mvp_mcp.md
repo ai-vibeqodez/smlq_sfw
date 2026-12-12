@@ -82,7 +82,7 @@ which closes the phase).
 ## Target Modules & Interfaces
 
 - **Core**: `IMcpClient`, `McpServerConfig`, `McpServerStatus`, `McpToolSpec`, `McpToolResult`, `McpTransport`; the
-  tool contract of [MVP Tools](mvp_tools.md) (`IToolExecutor`, `ToolCatalog`, `ToolInvocation`).
+  tool contract of [Tools](../docs/DOMAIN_BOUNDARIES.md#the-tool-contract-crosses-as-a-query) (`IToolExecutor`, `ToolCatalog`, `ToolInvocation`).
 - **Infra**: `mcp` — the JSON-RPC codec, the HTTP/SSE transport over `infra/http`, the stdio transport over
   `platform::ChildProcess`.
 - **Tools**: `McpToolProvider`, the catalog merge, the route table and the fail-open policy.

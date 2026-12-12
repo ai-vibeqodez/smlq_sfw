@@ -127,6 +127,12 @@ TEST_CASE("telemetry: metrics expose bounded status labels and health gauges", "
         REQUIRE(has(text, R"(tool_calls_total{status="error",tool="unknown"} 0)"));
         REQUIRE(has(text, R"(tool_latency_seconds_count{status="",tool="search_messages"} 0)") == false);
         REQUIRE(has(text, R"(tool_latency_seconds_count{tool="search_messages"} 0)"));
+        /* The retrieval metatool has its label too, and every ranking outcome has its series before the first
+           lookup. */
+        REQUIRE(has(text, R"(tool_calls_total{status="ok",tool="find_tools"} 0)"));
+        REQUIRE(has(text, R"(tool_lookup_total{status="ok"} 0)"));
+        REQUIRE(has(text, R"(tool_lookup_total{status="empty"} 0)"));
+        REQUIRE(has(text, R"(tool_lookup_total{status="fallback"} 0)"));
     }
 
     SECTION("events move counters, histogram and health") {
@@ -347,6 +353,12 @@ TEST_CASE("telemetry: metrics expose bounded status labels and health gauges", "
         REQUIRE(has(text, R"(tool_calls_total{status="error",tool="unknown"} 0)"));
         REQUIRE(has(text, R"(tool_latency_seconds_count{status="",tool="search_messages"} 0)") == false);
         REQUIRE(has(text, R"(tool_latency_seconds_count{tool="search_messages"} 0)"));
+        /* The retrieval metatool has its label too, and every ranking outcome has its series before the first
+           lookup. */
+        REQUIRE(has(text, R"(tool_calls_total{status="ok",tool="find_tools"} 0)"));
+        REQUIRE(has(text, R"(tool_lookup_total{status="ok"} 0)"));
+        REQUIRE(has(text, R"(tool_lookup_total{status="empty"} 0)"));
+        REQUIRE(has(text, R"(tool_lookup_total{status="fallback"} 0)"));
         REQUIRE(has(text, R"(proactive_suppressed_total{reason="duplicate"} 0)"));
         REQUIRE(has(text, R"(proactive_suppressed_total{reason="resource"} 0)"));
     }
@@ -393,6 +405,16 @@ TEST_CASE("telemetry: metrics expose bounded status labels and health gauges", "
         REQUIRE(has(text, R"(tool_calls_total{status="error",tool="list_chats"} 0)"));
         REQUIRE(has(text, R"(tool_latency_seconds_count{tool="search_messages"} 1)"));
         REQUIRE(has(text, R"(tool_latency_seconds_count{tool="list_chats"} 0)"));
+    }
+
+    /* The metatool's own family: one counter per ranking outcome, and an intent never becomes a label. */
+    SECTION("a tool lookup moves its counter by the ranking's outcome") {
+        telemetry.tool_lookup(core::ToolLookupStatus::ok);
+        telemetry.tool_lookup(core::ToolLookupStatus::fallback);
+        const auto text = telemetry.render();
+        REQUIRE(has(text, R"(tool_lookup_total{status="ok"} 1)"));
+        REQUIRE(has(text, R"(tool_lookup_total{status="empty"} 0)"));
+        REQUIRE(has(text, R"(tool_lookup_total{status="fallback"} 1)"));
     }
 
     SECTION("no chat or user identifiers appear in any label") {

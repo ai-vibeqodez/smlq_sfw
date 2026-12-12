@@ -4,6 +4,7 @@
 #include "executor/tool_executor.hpp"
 
 #include "providers/channel_tools.hpp"
+#include "providers/notes_tools.hpp"
 #include "validate/arguments.hpp"
 
 #include "telemetry/logger.hpp"
@@ -190,24 +191,32 @@ tasks::Task<std::expected<core::ToolResult, core::Error>> ToolExecutor::run(core
 
 std::shared_ptr<core::IToolExecutor> create_tool_executor(std::shared_ptr<core::ITelemetry> telemetry,
                                                           std::shared_ptr<core::channel::IChannelQueries> queries,
-                                                          std::shared_ptr<aw::tobus::IEventBus> bus) {
+                                                          std::shared_ptr<aw::tobus::IEventBus> bus,
+                                                          std::shared_ptr<core::IMemoryStore> memory,
+                                                          std::shared_ptr<core::llm::ILLMClient> llm) {
     /* The one place a concrete provider may be named: a build's provider set is added here with the phase that ships
-       it, and nothing above this factory names one. A channel without a read side registers no read tool — a state
+       it, and nothing above this factory names one. A family whose seam is absent registers no tool — a state
        `ChannelParts` allows and a real channel never is — so the catalog is the set that can actually answer. */
     auto executor = std::make_shared<ToolExecutor>(std::move(telemetry), std::chrono::steady_clock::now);
     if (!queries) {
         tel::Warn("tools: no channel read side — the channel tools are not registered");
-        return executor;
+    } else {
+        executor->add_provider(make_list_chats_tool(queries));
+        executor->add_provider(make_view_messages_around_tool(queries));
+        executor->add_provider(make_search_messages_tool(queries));
+        executor->add_provider(make_search_chats_tool(queries));
+        if (!bus) {
+            tel::Warn("tools: no event bus — react_with_emoji is not registered");
+        } else {
+            executor->add_provider(make_reaction_tool(std::move(bus), std::move(queries)));
+        }
     }
-    executor->add_provider(make_list_chats_tool(queries));
-    executor->add_provider(make_view_messages_around_tool(queries));
-    executor->add_provider(make_search_messages_tool(queries));
-    executor->add_provider(make_search_chats_tool(queries));
-    if (!bus) {
-        tel::Warn("tools: no event bus — react_with_emoji is not registered");
-        return executor;
+    if (!memory || !llm) {
+        tel::Warn("tools: no note store or model client — the notes tools are not registered");
+    } else {
+        executor->add_provider(make_remember_note_tool(memory, llm));
+        executor->add_provider(make_search_notes_tool(std::move(memory), std::move(llm)));
     }
-    executor->add_provider(make_reaction_tool(std::move(bus), std::move(queries)));
     return executor;
 }
 

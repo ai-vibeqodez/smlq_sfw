@@ -21,6 +21,11 @@ carries:
 
 A reply turn carries neither grammar: its answer is plain assistant `content`, or a tool-call turn, or both.
 
+A tool's parameter schema carries descriptions and small enums only: no large `maxLength`/`minLength`, because the
+schema-to-grammar conversion can reject the whole request — a tool states its range in the description and enforces it
+in C++. A spec's `search_text` — the Russian context tags Brain's retrieval index embeds — is never serialized, so the
+model reads a tool's name, description and schema and nothing else.
+
 The server's context is 8,192 tokens ([DOCKER](DOCKER.md#profiles)) and the system prompt is budgeted at 1,200 of them
 ([CONFIGURATION](CONFIGURATION.md#keys)). The deployed `docker/gemma-chat-template.jinja` renders exactly this protocol
 — the `<tools>` preamble, an assistant turn's `<tool_call>` blocks and each `role: "tool"` result as `<tool_response>`

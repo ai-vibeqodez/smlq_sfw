@@ -107,11 +107,33 @@ struct MoodRecord {
     Timestamp updated_at;
 };
 
+/* One stored note: a reference snippet the user asked to keep, the chat's own reference data rather than a message.
+   `id` is the row's identity, because a search merges keyword and semantic hits by it, and `text` is the note whole —
+   a reader that shows it does its own truncation. */
+struct Note {
+    std::int64_t id = 0;
+    std::string text;
+};
+
+/* One result of the semantic note search: the note and its cosine similarity to the query, best score first. */
+struct NoteHit {
+    Note note;
+    float score = 0.0F;
+};
+
 /* A semantic search never scans the whole conversation: it ranks the newest kSearchCandidates messages of one chat
    that carry an embedding of the query's model and dimension, and returns the best kSearchHits of them. Both are
    contract numbers, pinned by docs/MEMORY.md and storage_test.cpp. */
 inline constexpr std::size_t kSearchCandidates = 32;
 inline constexpr std::size_t kSearchHits = 8;
+
+/* The note store's own bounds, pinned by docs/MEMORY.md and notes_store_test.cpp: the text is 1..kMaxNoteChars code
+   points, a chat keeps at most kMaxNotesPerChat notes, and the semantic search ranks the newest
+   kNoteSearchCandidates of the chat that carry an embedding of the query's kind. All are contract numbers, not
+   settings. */
+inline constexpr std::size_t kMaxNoteChars = 2'000;
+inline constexpr std::size_t kMaxNotesPerChat = 500;
+inline constexpr std::size_t kNoteSearchCandidates = 500;
 
 /* The durable conversation, independent of the database behind it. Every method can fail — the store is I/O — and
    returns `std::expected` with a stable `core::ErrorCode`, logged before it is returned. */
@@ -189,6 +211,29 @@ public:
        bound as given, because it is the engine's clock on the next step. */
     [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<void, Error>>
     save_mood_state(TraceId trace_id, MoodRecord record) = 0;
+
+    /* Stores one note of one chat and answers its row id. The text is 1..2,000 code points — empty or longer is
+       `note_text_invalid` before any statement runs, never truncated — and a chat past kMaxNotesPerChat is
+       `note_limit_reached`. A note is the chat's reference data, never a message: it is not logged and retention never
+       deletes it. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<std::int64_t, Error>>
+    save_note(TraceId trace_id, ChatId chat_id, std::string text) = 0;
+
+    /* Attaches an embedding to an already stored note, keyed by its row, so a note can be found by meaning as well as
+       by keyword. Called after `save_note` committed; a failed embedding leaves the note searchable by keyword. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<void, Error>>
+    save_note_embedding(TraceId trace_id, std::int64_t note_id, std::string model, std::vector<float> vector) = 0;
+
+    /* At most `limit` notes of one chat whose text contains `needle`, newest first. The keyword match is a `LIKE`
+       scan, ASCII case-insensitive only — the ceiling docs/DEBT.md records — and `%`, `_` and `\` in the needle are
+       matched literally. An empty needle or a zero limit answers none. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<std::vector<Note>, Error>>
+    notes_matching(TraceId trace_id, ChatId chat_id, std::string needle, std::size_t limit) = 0;
+
+    /* The best `limit` notes of one chat by cosine similarity to `query`, over the newest kNoteSearchCandidates
+       embedded notes only. A note whose stored model or dimension differs from the query's is skipped, never compared. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<std::vector<NoteHit>, Error>>
+    similar_notes(TraceId trace_id, ChatId chat_id, std::string model, std::vector<float> query, std::size_t limit) = 0;
 };
 
 } // namespace aw::smlq_sfw::core

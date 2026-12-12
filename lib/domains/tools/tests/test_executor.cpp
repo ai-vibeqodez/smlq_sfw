@@ -59,7 +59,7 @@ void wait_for(const std::atomic<bool>& done) {
 /* One tool a case registers: the spec it contributes, the answer it is scripted to give, and how often it ran. Its
    call id is stamped by the executor, so the answer leaves it empty. */
 struct ProbeProvider final : tools::IToolProvider {
-    core::ToolSpec spec{"probe", "answers what the case scripted", R"({"type":"object"})"};
+    core::ToolSpec spec{"probe", "answers what the case scripted", R"({"type":"object"})", {}};
     std::string answer;
     bool is_error = false;
     std::shared_ptr<std::atomic<int>> runs = std::make_shared<std::atomic<int>>(0);
@@ -79,7 +79,7 @@ struct SlowProvider final : tools::IToolProvider {
     std::shared_ptr<std::atomic<bool>> done = std::make_shared<std::atomic<bool>>(false);
 
     [[nodiscard]] std::vector<tools::CatalogEntry> tools() const override {
-        return {{core::ToolName::unknown, {"slow", "waits", "{}"}}};
+        return {{core::ToolName::unknown, {"slow", "waits", "{}", {}}}};
     }
 
     [[nodiscard]] tasks::Task<std::expected<core::ToolResult, core::Error>>
@@ -104,7 +104,7 @@ struct SlowProvider final : tools::IToolProvider {
    exception. */
 struct ThrowingProvider final : tools::IToolProvider {
     [[nodiscard]] std::vector<tools::CatalogEntry> tools() const override {
-        return {{core::ToolName::unknown, {"broken", "throws", "{}"}}};
+        return {{core::ToolName::unknown, {"broken", "throws", "{}", {}}}};
     }
 
     [[nodiscard]] tasks::Task<std::expected<core::ToolResult, core::Error>>
@@ -120,7 +120,8 @@ private:
 } // namespace
 
 TEST_CASE("tools: the production executor serves an empty catalog", "[tools]") {
-    const auto executor = tools::create_tool_executor(std::make_shared<core::ITelemetry>(), nullptr, nullptr);
+    const auto executor =
+        tools::create_tool_executor(std::make_shared<core::ITelemetry>(), nullptr, nullptr, nullptr, nullptr);
     REQUIRE(executor != nullptr);
 
     const auto catalog = executor->list_tools("0123456789abcdef");

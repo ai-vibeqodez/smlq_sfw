@@ -12,6 +12,7 @@
 #include "migrations/008_turn_traces.hpp"
 #include "migrations/009_deferred_turns.hpp"
 #include "migrations/010_message_kind.hpp"
+#include "migrations/011_notes.hpp"
 #include "migrations/migration.hpp"
 
 #include <fmt/core.h>
@@ -30,7 +31,7 @@ namespace {
 constexpr std::array kSteps{migrations::kConversationMessages, migrations::kEmbeddings,  migrations::kFacts,
                             migrations::kImportCursor,         migrations::kPersonality, migrations::kMoodState,
                             migrations::kStyleExampleMood,     migrations::kTurnTraces,  migrations::kDeferredTurns,
-                            migrations::kMessageKind};
+                            migrations::kMessageKind,          migrations::kNotes};
 
 /* Runs one statement and reports SQLite's own message on failure. */
 std::string exec(sqlite3* db, std::string_view sql, int& rc) {

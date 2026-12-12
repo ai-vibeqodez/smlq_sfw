@@ -58,7 +58,8 @@ process, so every case is `drive=process` except the one pass state no double ca
   - metrics: `tg_messages_received_total` carries only `status="accepted"` or `status="filtered"`; `tg_messages_sent_total` only `ok`, `error` or `dropped`
   - metrics: `llm_requests_total` only `ok`, `unavailable`, `timeout`, `rate_limited` or `invalid_response`; `brain_messages_dropped_total` only `lane_full` or `inflight`
   - metrics: `media_received_total` only `kind="voice|photo|sticker|video_note|video|document|unknown"` with `status="accepted|dropped"`
-  - metrics: `tool_calls_total` only the registry's own tool enum — one value per shipped tool, plus `unknown` — with `ok`, `refused` or `error`
+  - metrics: `tool_calls_total` only the build's own tool enum — one value per shipped tool, `find_tools` for Brain's metatool, plus `unknown` — with `ok`, `refused` or `error`
+  - metrics: `tool_lookup_total` only `status="ok"`, `status="empty"` or `status="fallback"`
   - metrics: no label value anywhere in the text equals the run's chat id or `telegram.husband_user_id`
 
 ### E2E-OBS-05 — Each histogram runs to the bound of its own path and no further

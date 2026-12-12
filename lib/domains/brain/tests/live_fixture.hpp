@@ -141,7 +141,8 @@ struct LiveTelemetry final : core::ITelemetry {
 /* The executor of a turn that has a tool to call: a catalog with one tool, which no case runs. */
 struct TooledExecutor final : core::IToolExecutor {
     [[nodiscard]] core::ToolCatalog list_tools(core::TraceId) const override {
-        return core::ToolCatalog{.version = 1, .specs = {core::ToolSpec{"look", "a tool", R"({"type":"object"})"}}};
+        return core::ToolCatalog{.version = 1,
+                                 .specs = {core::ToolSpec{"look", "a tool", R"({"type":"object"})", "поиск"}}};
     }
     [[nodiscard]] tasks::Task<std::expected<core::ToolResult, core::Error>>
     execute(core::ToolInvocation, aw::tpl::threading::CancellationToken) override {

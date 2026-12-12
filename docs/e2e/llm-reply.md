@@ -180,8 +180,8 @@ count is read from the double's own log; a case whose signals are only the outbo
 
 ## Notes
 
-- **A call turn is unit-level only in this build.** The tool catalog is empty until task 093 registers the five v1
-  tools, so the double has no tool scenario and a mock run's request carries no `tools` payload
+- **A call turn is unit-level only in this build.** The double has no tool scenario and answers no call turn, so no
+  mock run produces one
   ([LOCAL § Test double](../LOCAL.md#test-double-for-http-services)); no `[auto-e2e]` case here can produce a turn with
   calls, and `tool_exec` is a step name that arrives with its phase ([RUNTIME § Turn traces](../RUNTIME.md#turn-traces)).
   The call grammar — at most four calls, an argument object of at most 8 KiB, the assistant `tool_calls` turn replayed

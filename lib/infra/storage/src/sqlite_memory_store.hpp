@@ -58,6 +58,16 @@ public:
     mood_state(core::TraceId trace_id, core::ChatId chat_id) override;
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<void, core::Error>>
     save_mood_state(core::TraceId trace_id, core::MoodRecord record) override;
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::int64_t, core::Error>>
+    save_note(core::TraceId trace_id, core::ChatId chat_id, std::string text) override;
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<void, core::Error>>
+    save_note_embedding(core::TraceId trace_id, std::int64_t note_id, std::string model,
+                        std::vector<float> vector) override;
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::vector<core::Note>, core::Error>>
+    notes_matching(core::TraceId trace_id, core::ChatId chat_id, std::string needle, std::size_t limit) override;
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::vector<core::NoteHit>, core::Error>>
+    similar_notes(core::TraceId trace_id, core::ChatId chat_id, std::string model, std::vector<float> query,
+                  std::size_t limit) override;
 
 private:
     std::expected<void, core::Error> save_now(const core::TraceId& trace_id, const core::MemoryMessage& message);
@@ -83,6 +93,18 @@ private:
     std::expected<std::optional<core::MoodRecord>, core::Error> mood_now(const core::TraceId& trace_id,
                                                                          core::ChatId chat_id);
     std::expected<void, core::Error> save_mood_now(const core::TraceId& trace_id, const core::MoodRecord& record);
+    std::expected<std::int64_t, core::Error> save_note_now(const core::TraceId& trace_id, core::ChatId chat_id,
+                                                           const std::string& text);
+    std::expected<void, core::Error> save_note_embedding_now(const core::TraceId& trace_id, std::int64_t note_id,
+                                                             const std::string& model,
+                                                             const std::vector<float>& vector);
+    std::expected<std::vector<core::Note>, core::Error> notes_matching_now(const core::TraceId& trace_id,
+                                                                           core::ChatId chat_id,
+                                                                           const std::string& needle,
+                                                                           std::size_t limit);
+    std::expected<std::vector<core::NoteHit>, core::Error>
+    similar_notes_now(const core::TraceId& trace_id, core::ChatId chat_id, const std::string& model,
+                      const std::vector<float>& query, std::size_t limit);
 
     /* The one place a SQLite failure becomes a `core::Error`: it classifies the code, logs the line and counts
        `sqlite_errors_total`. The caller still reports the operation's own outcome. */

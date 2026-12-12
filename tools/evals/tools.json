@@ -9,8 +9,8 @@
         "additionalProperties": false,
         "required": ["intent"],
         "properties": {
-          "intent": {"type": "string", "description": "Что собеседник хочет сделать, своими словами."},
-          "mood": {"type": "string", "description": "Настроение просьбы, если оно важно."}
+          "intent": {"type": "string", "description": "Что собеседник хочет сделать, своими словами, до 200 знаков."},
+          "mood": {"type": "string", "description": "Настроение просьбы, если оно важно, до 120 знаков."}
         }
       }
     }

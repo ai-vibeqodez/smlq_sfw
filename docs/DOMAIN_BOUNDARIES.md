@@ -42,20 +42,22 @@ Messages and Groups phases share is the next one — never a reason to reshuffle
 
 **`brain`'s private `src/` is a ladder too.** Its files live in `character` (the derived activity state, the mood engine
 and its proposal's parse, the approved personality's reader and redactor, the reply's typo pass, and the proactive
-policy and its tick), `prompt` (the budgeted builder and its token arithmetic), `tools` (the bounded tool loop and the
-catalog cut to the prompt's exposure bound), `turn` (the one turn pipeline, where every stage of a reply lives),
+policy and its tick), `prompt` (the budgeted builder and its token arithmetic), `tools` (the bounded tool loop, the
+exposure mode, the retrieval index and Brain's own `find_tools` metatool), `turn` (the one turn pipeline, where every
+stage of a reply lives),
 `handlers` (the `Handler<T>` implementations that hand a batch to a pipeline) and `orchestrator` (the factory that
 composes them), in that dependency order.
 
 The same `check_src_ladder.cmake` target in `lib/domains/brain/CMakeLists.txt` fails the build on an upward include or a
-file directly under `src/`. Brain holds no tool of its own — the registry, the argument validation and the execution are
-`domains/tools` — so its `tools/` area is the loop and the exposure, never a provider, and a phase's new area is a new
-directory inserted before `handlers/`, never a file beside it.
+file directly under `src/`. Brain holds no provider of its own — the registry, the argument validation and the execution
+are `domains/tools` — so its `tools/` area is the loop, the exposure and the one metatool Brain answers itself, never a
+tool over a Telegram query; and a phase's new area is a new directory inserted before `handlers/`, never a file beside
+it.
 
 **`tools`'s private `src/` is a ladder as well.** Its files live in `registry` (the name index and the catalog version a
 registration bumps), `validate` (the argument gate every call passes before a provider sees it), `providers` (a
-provider's `tools`/`execute` seam: the five v1 tools, one file each over the channel's query seam, and the shared answer
-shapes they compile their JSON with) and `executor` (the one dispatch, with the per-call deadline and the result cap
+provider's `tools`/`execute` seam: the v1 and notes tools, one file each over the seam it reads, and the shared
+answer shapes they compile their JSON with) and `executor` (the one dispatch, with the per-call deadline and the result cap
 every provider inherits), in that dependency order.
 
 The same `check_src_ladder.cmake` target in `lib/domains/tools/CMakeLists.txt` checks it. A phase that adds a provider
@@ -64,10 +66,15 @@ factory, never a file beside `src/`; a provider never reaches up into `executor/
 
 ## The tool contract crosses as a query
 
-`core/tools/tool.hpp` holds the values a call is made of — `ToolSpec` (one catalog entry), `ToolCall` (what the model
-asked for), `ToolResult` (the answer, `is_error` marking a refusal the model should read and recover from),
-`ToolInvocation` (whose turn, which chat and sender, which message the turn answers and which deadline) and
-`ToolCatalog` — and `core/tools/executor.hpp` the two-method query above them, `list_tools` and `execute`.
+`core/tools/tool.hpp` holds the values a call is made of — `ToolSpec` (one catalog entry, plus the Russian
+`search_text` tags Brain's retrieval index embeds and a request never carries), `ToolCall` (what the model asked for),
+`ToolResult` (the answer, `is_error` marking a refusal the model should read and recover from), `ToolInvocation` (whose
+turn, which chat and sender, which message the turn answers and which deadline) and `ToolCatalog` — and
+`core/tools/executor.hpp` the two-method query above them, `list_tools` and `execute`.
+
+The catalog the registry holds is bounded at 32 built-in tools; the MCP phase raises the merged catalog to 64. Above
+the prompt's exposure bound Brain retrieves rather than truncates: `find_tools` is its own metatool and never reaches
+the executor, so the only calls the registry sees are the ones the round's exposure named.
 
 Brain holds that query and never a registry, a provider or an MCP type, which is why a networked executor that publishes
 a command and waits for its result ([ROADMAP § Beyond the plans](ROADMAP.md#beyond-the-plans)) replaces the

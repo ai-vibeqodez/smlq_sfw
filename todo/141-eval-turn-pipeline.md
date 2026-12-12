@@ -25,7 +25,7 @@ checkpoint (Contacts/Messages, RULE-ACCESS-08) exist, the same cases must run th
    `make eval` defaults to `pipeline` once it exists.
 5. The offline unit tests cover the headless command with a scripted client and no network; the live suite passes
    against the local server (`make eval`) with no skips.
-6. `docs/EVALS.md`, `tools/evals/README.md` and `todo/mvp_tools.md` describe the two modes and which one the default is.
+6. `docs/EVALS.md` and `tools/evals/README.md` describe the two modes and which one the default is.
 7. `make local-gate PRESET=clang-22-libcxx-debug` → `GATE PASSED`.
 8. One commit: `feat(evals,brain,app): the eval suite drives the turn pipeline`, deleting this task file.
 
@@ -33,7 +33,7 @@ checkpoint (Contacts/Messages, RULE-ACCESS-08) exist, the same cases must run th
 
 1. `scripts/eval.py`, `scripts/tests/test_eval.py`, `tools/evals/cases.jsonl`.
 2. `app/src/eval_turn.{hpp,cpp}`, `app/CMakeLists.txt`, `app/tests/`.
-3. `docs/EVALS.md`, `tools/evals/README.md`, `todo/mvp_tools.md`.
+3. `docs/EVALS.md` and `tools/evals/README.md`.
 
 ## Dependencies
 

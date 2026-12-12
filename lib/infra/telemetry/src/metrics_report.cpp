@@ -105,6 +105,10 @@ void Telemetry::observe_tool_execution(core::ToolName tool, std::chrono::duratio
     impl_->tool_latency.at(static_cast<std::size_t>(tool))->Observe(elapsed.count());
 }
 
+void Telemetry::tool_lookup(core::ToolLookupStatus status) {
+    impl_->tool_lookups.at(static_cast<std::size_t>(status))->Increment();
+}
+
 void Telemetry::set_waiting_chats(std::size_t chats) {
     impl_->waiting_chats->Set(static_cast<double>(chats));
 }

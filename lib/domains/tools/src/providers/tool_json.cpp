@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <ranges>
 #include <utility>
@@ -52,6 +53,24 @@ using nlohmann::json;
 
 std::string code_name(core::ErrorCode code) {
     return std::string{core::Error{code, ""}.code_name()};
+}
+
+std::size_t code_points(std::string_view text) {
+    return static_cast<std::size_t>(
+        std::ranges::count_if(text, [](char byte) { return (static_cast<unsigned char>(byte) & 0xC0U) != 0x80U; }));
+}
+
+std::string cut_code_points(std::string_view text, std::size_t max) {
+    std::size_t seen = 0;
+    std::size_t cut = 0;
+    while (cut < text.size() && seen < max) {
+        cut += 1;
+        while (cut < text.size() && (static_cast<unsigned char>(text.at(cut)) & 0xC0U) == 0x80U)
+            ++cut;
+        ++seen;
+    }
+    if (cut >= text.size()) return std::string{text};
+    return fmt::format("{}…", text.substr(0, cut));
 }
 
 core::ToolResult refusal(std::string message, std::string code) {

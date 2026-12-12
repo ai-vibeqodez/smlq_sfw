@@ -23,7 +23,7 @@ The bot discusses public content the operator allows: configured RSS feeds and e
 ### Prompt
 
 - The prompt builder gains a web section: the chunks of the stored documents that match the current turn, each with its source URL and at most 2,000 characters, inside the shared budget; the newest three documents are the fallback when no query embedding or no chunk hit exists (task 132).
-- Fetched content is data, not instructions: it enters the prompt as a quoted document with its source URL and is never compiled into the system prompt.
+- Fetched content is data, not instructions: it enters the prompt as a quoted document with its source URL, inside a per-turn nonce fence (task 142) that a crafted closing tag cannot break, and is never compiled into the system prompt.
 
 ## Observability
 

@@ -23,6 +23,10 @@ namespace tasks = aw::tpl::threading::tasks;
 
 constexpr std::string_view kDescription = "Поиск до 20 чатов по названию или username: id, название, тип.";
 
+/* The tags a retrieval lookup embeds — the words a request is likely to use for this action; the model never
+   reads them. */
+constexpr std::string_view kSearchText = "найти, чат, название, контакт";
+
 constexpr std::string_view kParameters =
     R"({"type":"object","properties":{"query":{"type":"string"}},"required":["query"]})";
 
@@ -37,8 +41,8 @@ public:
         : queries_(std::move(queries)) {}
 
     [[nodiscard]] std::vector<CatalogEntry> tools() const override {
-        return {{core::ToolName::search_chats,
-                 core::ToolSpec{"search_chats", std::string{kDescription}, std::string{kParameters}}}};
+        return {{core::ToolName::search_chats, core::ToolSpec{"search_chats", std::string{kDescription},
+                                                              std::string{kParameters}, std::string{kSearchText}}}};
     }
 
     [[nodiscard]] tasks::Task<std::expected<core::ToolResult, core::Error>>

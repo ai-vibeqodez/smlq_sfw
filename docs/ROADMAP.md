@@ -60,9 +60,23 @@ tool to call is asked whole — every turn of a build that ships a catalog, unti
 (`RULE-CONTENT-09`, [LLM § Streaming](LLM.md#streaming), [Event flow § A reply sent while it is
 written](EVENT_FLOW.md#a-reply-sent-while-it-is-written)).
 
-The flow is [Event flow](EVENT_FLOW.md), the reply's request and acceptance are the [LLM reply contract](LLM.md#the-reply-contract), and the rules are cataloged by `RULE-*` ID in [DOMAIN_RULES.md](DOMAIN_RULES.md). A delivered phase's plan is removed once its lasting decisions have a home in `docs/`: the bounded prompt and the conversation store now live in [MEMORY.md](MEMORY.md), Recall's embeddings and semantic section in [MEMORY.md § Recall](MEMORY.md#recall), the facts' store, extraction and prompt section in [MEMORY.md § Facts](MEMORY.md#facts), History import's command and cursor in [MEMORY.md § History import](MEMORY.md#history-import), Personality's profile, engine and typos in [MEMORY.md § Personality](MEMORY.md#personality), Live reload's watcher, reloadable set and thread in [RUNTIME § Live reload](RUNTIME.md#live-reload) and [CONFIGURATION § What a reload applies](CONFIGURATION.md#what-a-reload-applies), Mood's state, engine, proposal and prompt section in [MEMORY.md § Mood](MEMORY.md#mood), Initiative's policy, intent and turn in [Event flow § The proactive turn](EVENT_FLOW.md#the-proactive-turn) and [CONFIGURATION § Keys](CONFIGURATION.md#keys), and Presence's activity state, sleep gate and deferred queue in [Event flow § The deferred turn](EVENT_FLOW.md#the-deferred-turn), [MEMORY § Schema](MEMORY.md#schema) and [CONFIGURATION § Keys](CONFIGURATION.md#keys), Hearing's transcription client, transcript field and fallback in [LLM § Hearing: the speech client](LLM.md#hearing-the-speech-client) and [MEMORY § Prompt](MEMORY.md#prompt), and Seeing's describer, description field and fallback in [LLM § Seeing: the describer](LLM.md#seeing-the-describer), [MEMORY § Prompt](MEMORY.md#prompt) and [RULE-CHAT-14](DOMAIN_RULES.md#chat--which-inbound-messages-are-answered), and Live replies' stream, cuts and
+**Tools** — she acts: the model asks for a typed tool in the native payload and `brain::ToolRunner` runs one bounded loop
+— four rounds, four calls a round, 1,000 tokens of results, 10 s a call and 90 s a message — through the seven providers
+of `domains/tools` behind the injected `core::IToolExecutor`: `list_chats`, `view_messages_around`, `search_messages`,
+`search_chats`, `react_with_emoji`, `remember_note` and `search_notes`. A catalog that fits the prompt's exposure bound
+is offered whole; one over it is retrieved, never truncated — `find_tools` states the intent, `brain::ToolIndex` embeds
+the catalog and the best three are exposed for the next round, while a failed build exposes every tool so a reply never
+waits on the embedder ([Event flow § The intake turns a request into a
+turn](EVENT_FLOW.md#3-the-intake-turns-a-request-into-a-turn), [MEMORY § Prompt budget](MEMORY.md#prompt-budget),
+[DOMAIN_BOUNDARIES § The tool contract crosses as a query](DOMAIN_BOUNDARIES.md#the-tool-contract-crosses-as-a-query),
+[RUNTIME § Health endpoint](RUNTIME.md#health-endpoint), and the notes in [MEMORY § Notes](MEMORY.md#notes)).
+
+The flow is [Event flow](EVENT_FLOW.md), the reply's request and acceptance are the [LLM reply contract](LLM.md#the-reply-contract), and the rules are cataloged by `RULE-*` ID in [DOMAIN_RULES.md](DOMAIN_RULES.md). A delivered phase's plan is removed once its lasting decisions have a home in `docs/`: the bounded prompt and the conversation store now live in [MEMORY.md](MEMORY.md), Recall's embeddings and semantic section in [MEMORY.md § Recall](MEMORY.md#recall), the facts' store, extraction and prompt section in [MEMORY.md § Facts](MEMORY.md#facts), History import's command and cursor in [MEMORY.md § History import](MEMORY.md#history-import), Personality's profile, engine and typos in [MEMORY.md § Personality](MEMORY.md#personality), Live reload's watcher, reloadable set and thread in [RUNTIME § Live reload](RUNTIME.md#live-reload) and [CONFIGURATION § What a reload applies](CONFIGURATION.md#what-a-reload-applies), Mood's state, engine, proposal and prompt section in [MEMORY.md § Mood](MEMORY.md#mood), Initiative's policy, intent and turn in [Event flow § The proactive turn](EVENT_FLOW.md#the-proactive-turn) and [CONFIGURATION § Keys](CONFIGURATION.md#keys), and Presence's activity state, sleep gate and deferred queue in [Event flow § The deferred turn](EVENT_FLOW.md#the-deferred-turn), [MEMORY § Schema](MEMORY.md#schema) and [CONFIGURATION § Keys](CONFIGURATION.md#keys), Hearing's transcription client, transcript field and fallback in [LLM § Hearing: the speech client](LLM.md#hearing-the-speech-client) and [MEMORY § Prompt](MEMORY.md#prompt), and Seeing's describer, description field and fallback in [LLM § Seeing: the describer](LLM.md#seeing-the-describer), [MEMORY § Prompt](MEMORY.md#prompt) and [RULE-CHAT-14](DOMAIN_RULES.md#chat--which-inbound-messages-are-answered), Live replies' stream, cuts and
 delivery in [LLM § Streaming](LLM.md#streaming) and [Event flow § A reply sent while it is
-written](EVENT_FLOW.md#a-reply-sent-while-it-is-written).
+written](EVENT_FLOW.md#a-reply-sent-while-it-is-written), and Tools' loop, exposure, retrieval and notes in [Event flow §
+The intake turns a request into a turn](EVENT_FLOW.md#3-the-intake-turns-a-request-into-a-turn), [MEMORY § Prompt
+budget](MEMORY.md#prompt-budget), [MEMORY § Notes](MEMORY.md#notes) and [DOMAIN_BOUNDARIES § The tool contract crosses as a
+query](DOMAIN_BOUNDARIES.md#the-tool-contract-crosses-as-a-query).
 
 ## Planned phases
 
@@ -70,20 +84,19 @@ Each phase is one release: one major feature, its tests, its docs, and the remov
 
 | # | Phase | Release delivers |
 |---|---|---|
-| 1 | [Tools](../todo/mvp_tools.md) | the model calls typed tools, under one bounded loop |
-| 2 | [MCP](../todo/mvp_mcp.md) | configured MCP servers contribute tools without MCP details reaching Brain |
-| 3 | [Photos](../todo/mvp_photos.md) | generated photos through ComfyUI |
-| 4 | [Voice](../todo/mvp_voice.md) | voice messages through Piper |
-| 5 | [Web](../todo/mvp_web.md) | configured public content she can discuss |
-| 6 | [Contacts](../todo/mvp_contacts.md) | contacts, the block list and her profile, owner-confirmed |
-| 7 | [Messages](../todo/mvp_messages.md) | message operations and file transfer, owner-confirmed |
-| 8 | [Groups](../todo/mvp_groups.md) | groups and channels she joins and moderates |
+| 1 | [MCP](../todo/mvp_mcp.md) | configured MCP servers contribute tools without MCP details reaching Brain |
+| 2 | [Photos](../todo/mvp_photos.md) | generated photos through ComfyUI |
+| 3 | [Voice](../todo/mvp_voice.md) | voice messages through Piper |
+| 4 | [Web](../todo/mvp_web.md) | configured public content she can discuss |
+| 5 | [Contacts](../todo/mvp_contacts.md) | contacts, the block list and her profile, owner-confirmed |
+| 6 | [Messages](../todo/mvp_messages.md) | message operations and file transfer, owner-confirmed |
+| 7 | [Groups](../todo/mvp_groups.md) | groups and channels she joins and moderates |
 | — | [Release](../todo/mvp_release.md) | the production deployment of all of it |
 
 Presence landed before Tools, so the tool loop and the live-reply chunks are stages of the one pipeline the deferred
-path already runs through instead of three copies. Tools creates the `tools` domain and its executor; MCP reuses the
-shared `infra/http` transport and the SSE reader Live replies' stream already reads, and it adds only an `infra`
-adapter and a provider — never an MCP type in Brain.
+path already runs through instead of three copies, and Tools' retrieval is a stage of that loop rather than a second
+path. MCP reuses the shared `infra/http` transport and the SSE reader Live replies' stream already reads, and it adds
+only an `infra` adapter and a provider on the same catalog — never an MCP type in Brain.
 
 ## Retrieval backlog
 
@@ -97,8 +110,8 @@ to the planned phase that owns them, and the table names where each lands.
 | `124` | A recalled message is read with its neighbouring turns | standalone |
 | `125` | A short follow-up is rewritten into a standalone query before retrieval | standalone |
 | `126` | The fact extraction sees the keys it already has and reuses them | standalone |
-| `128` | A note is stored and found by keyword or meaning | [Tools](../todo/mvp_tools.md) |
-| `129` | `remember_note` and `search_notes` | [Tools](../todo/mvp_tools.md) |
+| `128` | A note is stored and found by keyword or meaning | [Tools](MEMORY.md#notes) |
+| `129` | `remember_note` and `search_notes` | [Tools](MEMORY.md#notes) |
 | `130` | A transcript or description is stored and searchable | Hearing, Seeing |
 | `131` | The character spec is an identity core plus scene modules | [Photos](../todo/mvp_photos.md) |
 | `132` | Web documents are chunked and the turn retrieves the best | [Web](../todo/mvp_web.md) |

@@ -1,4 +1,4 @@
-/** @file test_channel_tools.cpp The five v1 tools: the catalog they make, the caps they state, the chat they read,
+/** @file test_channel_tools.cpp The seven tools: the catalog they make, the caps they state, the chat they read,
     the allowlist of the one action, and the arguments that never reach a provider */
 
 #include "core/channel/queries.hpp"
@@ -6,6 +6,8 @@
 #include "core/tools/executor.hpp"
 #include "core/types.hpp"
 #include "fakes/channel_queries.hpp"
+#include "fakes/llm_client.hpp"
+#include "fakes/memory_store.hpp"
 #include "fakes/telemetry.hpp"
 #include "tools/tool_executor.hpp"
 
@@ -17,6 +19,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <memory>
@@ -40,10 +43,12 @@ constexpr core::ChatId kChat = 424242;
 constexpr core::MessageId kMessage = 77;
 constexpr core::UserId kSender = 5151;
 
-/* The executor over a scripted channel and a real bus, and what the bus heard: a case drives the same composition the
-   app builds, so the catalog, the gate and the one action's command are production code. */
+/* The executor over a scripted channel, store and model, and a real bus, and what the bus heard: a case drives the
+   same composition the app builds, so the catalog, the gate and the one action's command are production code. */
 struct Harness {
     std::shared_ptr<FakeQueries> queries = std::make_shared<FakeQueries>();
+    std::shared_ptr<tools_test::FakeMemoryStore> memory = std::make_shared<tools_test::FakeMemoryStore>();
+    std::shared_ptr<tools_test::FakeLlm> llm = std::make_shared<tools_test::FakeLlm>();
     std::shared_ptr<RecordingTelemetry> telemetry = std::make_shared<RecordingTelemetry>();
     std::shared_ptr<aw::tobus::InProcessBus> bus = std::make_shared<aw::tobus::InProcessBus>();
     std::shared_ptr<core::IToolExecutor> executor;
@@ -52,7 +57,7 @@ struct Harness {
     std::mutex mutex;
 
     Harness() {
-        executor = tools::create_tool_executor(telemetry, queries, bus);
+        executor = tools::create_tool_executor(telemetry, queries, bus, memory, llm);
         reactions_sub = bus->subscribe<channel::SetReactionCommand>(
             // NOLINTNEXTLINE(cppcoreguidelines-avoid-capturing-lambda-coroutines) — never suspends
             [this](channel::SetReactionCommand cmd) -> tasks::Task<void> {
@@ -84,36 +89,13 @@ struct Harness {
     }
 };
 
-/* A code point, as the prompt's exposure bound counts them: a Russian description is two bytes a character. */
-std::size_t code_points(std::string_view text) {
-    std::size_t count = 0;
-    for (const char byte : text) {
-        if ((static_cast<unsigned char>(byte) & 0xC0U) != 0x80U) ++count;
-    }
-    return count;
-}
-
-/* The request's own tools payload: one entry per spec, the wire form the exposure bound is paid for. */
-std::size_t payload_chars(const core::ToolCatalog& catalog) {
-    auto payload = nlohmann::json::array();
-    for (const auto& spec : catalog.specs) {
-        payload.push_back({{"type", "function"},
-                           {"function",
-                            {{"name", spec.name},
-                             {"description", spec.description},
-                             {"parameters", nlohmann::json::parse(spec.parameters_json)}}}});
-    }
-    return code_points(payload.dump());
-}
-
 } // namespace
 
-TEST_CASE("tools: the five v1 tools are the catalog, and their payload fits the prompt's bound",
-          "[tools][RULE-ACCESS-09]") {
+TEST_CASE("tools: the seven tools are the catalog, and each states its cap", "[tools][RULE-ACCESS-09]") {
     Harness h;
     const auto catalog = h.executor->list_tools({});
-    REQUIRE(catalog.version == 5);
-    REQUIRE(catalog.specs.size() == 5);
+    REQUIRE(catalog.version == 7);
+    REQUIRE(catalog.specs.size() == 7);
 
     const auto find = [&catalog](std::string_view name) -> const core::ToolSpec* {
         for (const auto& spec : catalog.specs) {
@@ -121,25 +103,29 @@ TEST_CASE("tools: the five v1 tools are the catalog, and their payload fits the 
         }
         return nullptr;
     };
-    for (const auto* name :
-         {"list_chats", "view_messages_around", "search_messages", "search_chats", "react_with_emoji"}) {
+    for (const auto* name : {"list_chats", "view_messages_around", "search_messages", "search_chats",
+                             "react_with_emoji", "remember_note", "search_notes"}) {
         REQUIRE(find(name) != nullptr);
     }
 
     /* The caps are stated where the model reads them and nowhere else: the schema carries no `maxLength`, because the
-       schema-to-grammar conversion can refuse the whole request. The numbers are the seam's own constants. */
+       schema-to-grammar conversion can refuse the whole request. The numbers are the seams' own constants. */
     REQUIRE(find("list_chats")->description.find(std::to_string(channel::kMaxChats)) != std::string::npos);
     REQUIRE(find("view_messages_around")->description.find(std::to_string(channel::kMaxMessages)) != std::string::npos);
     REQUIRE(find("search_messages")->description.find(std::to_string(channel::kMaxMessages)) != std::string::npos);
     REQUIRE(find("search_chats")->description.find(std::to_string(channel::kMaxSearchedChats)) != std::string::npos);
-    for (const auto* spec : {find("list_chats"), find("view_messages_around"), find("search_messages"),
-                             find("search_chats"), find("react_with_emoji")}) {
+    REQUIRE(find("remember_note")->description.find(std::to_string(core::kMaxNoteChars)) != std::string::npos);
+    for (const auto* spec :
+         {find("list_chats"), find("view_messages_around"), find("search_messages"), find("search_chats"),
+          find("react_with_emoji"), find("remember_note"), find("search_notes")}) {
         REQUIRE(spec->parameters_json.find("maxLength") == std::string::npos);
         REQUIRE(spec->parameters_json.find("minLength") == std::string::npos);
+        /* The retrieval tags: three or four comma-separated words, which a lookup embeds and the model never reads. */
+        const auto tags = static_cast<std::size_t>(std::ranges::count(spec->search_text, ',')) + 1;
+        REQUIRE_FALSE(spec->search_text.empty());
+        REQUIRE(tags >= 3);
+        REQUIRE(tags <= 4);
     }
-    /* The five tools must fit the 1,200-character Task-instructions reserve of `brain::exposed_tools`: a catalog
-       over it is cut, and the sixth tool would be the one dropped. */
-    REQUIRE(payload_chars(catalog) <= 1200);
 }
 
 TEST_CASE("tools: list_chats answers the main list as the model reads it", "[tools]") {

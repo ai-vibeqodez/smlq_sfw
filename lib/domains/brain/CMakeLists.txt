@@ -13,7 +13,9 @@ aw_smlq_sfw__add_domain(brain
         src/orchestrator/orchestrator.cpp
         src/prompt/budget_prompt_builder.cpp
         src/prompt/token_budget.cpp
+        src/tools/find_tools.cpp
         src/tools/tool_exposure.cpp
+        src/tools/tool_index.cpp
         src/tools/tool_runner.cpp
         src/turn/deferred_scheduler.cpp
         src/turn/reply_chunks.cpp
@@ -48,6 +50,7 @@ aw_smlq_sfw__add_domain(brain
         tests/test_turn.cpp
         tests/test_reply_style.cpp
         tests/test_seeing.cpp
+        tests/test_tool_index.cpp
         tests/test_tools.cpp
         tests/test_tracing.cpp
         tests/test_reply_chunks.cpp

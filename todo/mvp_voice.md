@@ -26,7 +26,7 @@ The bot sends voice messages in Russian: on a request she synthesizes speech wit
 
 ### Delivery
 
-- The `record_audio` tool of [Tools](mvp_tools.md) synthesizes, then publishes the channel's voice-media command; the file is sent as a voice note, not as a document.
+- The `record_audio` tool of [Tools](../docs/DOMAIN_BOUNDARIES.md#the-tool-contract-crosses-as-a-query) synthesizes, then publishes the channel's voice-media command; the file is sent as a voice note, not as a document.
 - Explicit audio is authorised like explicit photos (the husband's request only, `RULE-CONTENT-08`).
 
 ## Observability

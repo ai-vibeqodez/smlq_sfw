@@ -55,6 +55,12 @@ enum class ErrorCode : std::uint16_t {
     /* The deferred-turn queue could not be written or read: the sleep gate logs one Warn and answers the message now
        rather than losing it, and the schedule tick keeps the row for its next pass. Neither path fails a turn. */
     deferred_turn_store_failed = 406,
+    /* A chat already holds kMaxNotesPerChat notes: the save is refused before the row is written, so the bound is
+       enforced by the store rather than by a caller's arithmetic. The note text is never in the message. */
+    note_limit_reached = 407,
+    /* A note that is not 1..2,000 code points: empty or over its ceiling, refused before any statement runs, never
+       truncated and never logged. The tool of the notes phase checks the same bound; this is the store's own. */
+    note_text_invalid = 408,
 
     // Brain errors (5xx)
     brain_processing_fail = 501,

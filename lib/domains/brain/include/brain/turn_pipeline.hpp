@@ -30,6 +30,7 @@
 #include "core/telemetry/itelemetry.hpp"
 #include "core/tools/executor.hpp"
 #include "core/types.hpp"
+#include "tools/tool_index.hpp"
 
 #include <aw/tpl/threading/cancellation_token.hpp>
 #include <aw/tpl/threading/tasks/task.hpp>
@@ -95,7 +96,8 @@ public:
                  core::LlmToolsConfig tools_config = {},
                  std::shared_ptr<core::channel::IChannelQueries> channel_queries = {},
                  std::shared_ptr<core::media::ITranscriber> transcriber = {},
-                 std::shared_ptr<core::media::IImageDescriber> describer = {}, bool live_reply = true)
+                 std::shared_ptr<core::media::IImageDescriber> describer = {}, bool live_reply = true,
+                 std::shared_ptr<ToolIndex> tool_index = {})
         : bus_(std::move(bus)),
           telemetry_(std::move(telemetry)),
           llm_(std::move(llm)),
@@ -120,7 +122,8 @@ public:
           queries_(std::move(channel_queries)),
           transcriber_(std::move(transcriber)),
           describer_(std::move(describer)),
-          live_reply_(live_reply) {}
+          live_reply_(live_reply),
+          tool_index_(std::move(tool_index)) {}
 
     /* The turn, run to completion: everything the input needs is read here, the reply goes to the bus, and the two
        tails follow it on the same lane. A turn that shutdown cancelled before its publish sends and records nothing;
@@ -257,6 +260,10 @@ private:
     /* `brain.live_reply`: whether a reply is read as it is written and sent as consecutive messages. Read per turn
        off a pipeline built once, so an edit of the key is restart-only. */
     bool live_reply_ = true;
+    /* The catalog's retrieval index, built by the composition root and shared by every turn: a lookup pays the
+       index's one embedding build, and the turns after it reuse it until the catalog version changes. Absent means a
+       lookup falls back to the whole catalog. */
+    std::shared_ptr<ToolIndex> tool_index_;
 };
 
 } // namespace aw::smlq_sfw::brain

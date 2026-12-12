@@ -1,27 +1,16 @@
-/** @file tool_exposure.cpp The exposure cut: at most eight tools and 1,200 characters of the tools payload */
+/** @file tool_exposure.cpp The exposure bound and the mode it selects: a catalog that fits is exposed whole, one over
+    it is retrieved */
 
 #include "tool_exposure.hpp"
 
-#include "telemetry/logger.hpp"
-
 #include <algorithm>
 #include <cstddef>
-#include <string>
 #include <string_view>
 #include <vector>
-
-namespace tel = aw::smlq_sfw::telemetry;
 
 namespace aw::smlq_sfw::brain {
 
 namespace {
-
-/* A character is a code point, as the reply's cap and the schema's maxLength count them: a Russian description is
-   two bytes a character, and counting bytes would drop a tool the payload has room for. */
-std::size_t code_points(std::string_view text) {
-    return static_cast<std::size_t>(
-        std::ranges::count_if(text, [](char byte) { return (static_cast<unsigned char>(byte) & 0xC0) != 0x80; }));
-}
 
 /* What one tool costs the payload, measured on the wire form
    `{"type":"function","function":{"name":…,"description":…,"parameters":…}}`: the frame's 70 characters, and every
@@ -34,23 +23,35 @@ std::size_t tool_chars(const core::ToolSpec& spec) {
 
 } // namespace
 
-std::vector<core::ToolSpec> exposed_tools(const core::ToolCatalog& catalog, const core::TraceId& trace_id) {
+std::size_t code_points(std::string_view text) {
+    return static_cast<std::size_t>(
+        std::ranges::count_if(text, [](char byte) { return (static_cast<unsigned char>(byte) & 0xC0) != 0x80; }));
+}
+
+std::size_t payload_chars(const std::vector<core::ToolSpec>& specs) {
+    std::size_t chars = 0;
+    for (const auto& spec : specs)
+        chars += tool_chars(spec);
+    return chars;
+}
+
+ToolMode tool_mode(const core::ToolCatalog& catalog) {
+    return catalog.specs.size() <= kMaxExposedTools && payload_chars(catalog.specs) <= kMaxExposedChars
+               ? ToolMode::static_catalog
+               : ToolMode::retrieval;
+}
+
+std::vector<core::ToolSpec> fit_exposure(std::vector<core::ToolSpec> ranked) {
     std::vector<core::ToolSpec> exposed;
     std::size_t chars = 0;
-    for (const auto& spec : catalog.specs) {
+    for (auto& spec : ranked) {
         if (exposed.size() == kMaxExposedTools) break;
         const auto cost = tool_chars(spec);
-        /* A single tool over the whole budget would be dropped too — it is not an exposure, and 122's retrieval is
-           what will make a large tool usable. */
+        /* A single tool over the whole budget is not an exposure: it is dropped like the ones after it, so the model
+           sees the tools that fit rather than a request the prompt cannot pay for. */
         if (chars + cost > kMaxExposedChars) break;
         chars += cost;
-        exposed.push_back(spec);
-    }
-    if (exposed.size() < catalog.specs.size()) {
-        /* Names and descriptions are the catalog's own words, not a message's; the counts are what an operator needs
-           to see that the registry outgrew the reserve. */
-        tel::Warn("brain: tool catalog over the exposure bound trace_id={} version={} exposed={} dropped={}", trace_id,
-                  catalog.version, exposed.size(), catalog.specs.size() - exposed.size());
+        exposed.push_back(std::move(spec));
     }
     return exposed;
 }

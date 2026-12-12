@@ -34,6 +34,14 @@ namespace aw::smlq_sfw::tools {
 [[nodiscard]] std::string chats_json(const std::vector<core::channel::ChatInfo>& chats);
 [[nodiscard]] std::string messages_json(const std::vector<core::channel::HistoryMessage>& messages);
 
+/* The code points of a text: the unit a schema's stated range and a tool's cut are counted in, so a Russian character
+   is one and not its two bytes. */
+[[nodiscard]] std::size_t code_points(std::string_view text);
+
+/* The text cut at `max` code points, with an ellipsis when it was longer: the model reads a shorter note rather than a
+   broken string. */
+[[nodiscard]] std::string cut_code_points(std::string_view text, std::size_t max);
+
 /* The arguments checked against what the tool accepts: a key the schema does not name is refused rather than
    ignored, because a model that wrote it meant something by it. The refusal is the result to return. */
 [[nodiscard]] std::optional<core::ToolResult> reject_unknown_keys(const nlohmann::json& arguments,

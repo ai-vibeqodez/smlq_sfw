@@ -1,203 +1,51 @@
 /** @file test_tools.cpp The tool loop: the round, call, result and time bounds, the replay, the fallback, an unknown
-    tool and invalid arguments as results the model reads, cancellation between rounds, and the exposure bound */
+    tool and invalid arguments as results the model reads, cancellation between rounds, the exposure bound and the
+    retrieval mode a catalog over it is answered through */
 
-#include "brain/turn_pipeline.hpp"
-#include "core/events/channel.hpp"
-#include "core/events/messaging.hpp"
-#include "core/llm/illm_client.hpp"
-#include "core/trace_id.hpp"
-#include "core/tools/executor.hpp"
-
-#include "handlers/turn_handler.hpp"
-#include "prompt/budget_prompt_builder.hpp"
-#include "testing.hpp"
+#include "tools/find_tools.hpp"
 #include "tools/tool_exposure.hpp"
+#include "tools_fixture.hpp"
 
-#include <aw/tpl/threading/cancellation_token_source.hpp>
-#include <aw/tpl/threading/tasks/spawn.hpp>
-#include <aw/tpl/threading/tasks/task_group.hpp>
-#include <aw/tobus/transports/in_process_bus.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <spdlog/spdlog.h>
 
-#include <atomic>
 #include <chrono>
 #include <cstddef>
-#include <cstdint>
-#include <deque>
+#include <exception>
 #include <expected>
-#include <functional>
-#include <memory>
-#include <mutex>
-#include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
-namespace ch = aw::smlq_sfw::core::channel;
-namespace cllm = aw::smlq_sfw::core::llm;
-namespace events = aw::smlq_sfw::core::events;
-namespace tasks = aw::tpl::threading::tasks;
-namespace btesting = aw::smlq_sfw::brain::testing;
-
 namespace aw::smlq_sfw::brain {
+
+namespace btools = testing::tooled;
+namespace btesting = testing;
+using btools::call;
+using btools::Rig;
+using btools::spec;
+using btools::tool_content;
+using btools::turn;
+
 namespace {
 
-/* The model, scripted turn by turn: one scripted answer per reply call, then a plain reply. Every request's messages
-   and tools are kept, because the replay and the exposure are what half these cases are about. A hook runs after each
-   reply call, which is how a case advances the loop's clock or cancels the turn at a chosen round. */
-struct ScriptedLlm final : cllm::ILLMClient {
-    std::vector<cllm::GenerateResponse> replies;
-    std::vector<std::vector<cllm::ChatMessage>> seen;
-    std::vector<std::vector<core::ToolSpec>> exposed;
-    std::function<void()> after_reply;
-    std::atomic<int> reply_calls{0};
-    std::atomic<int> mood_calls{0};
-    std::atomic<int> streams{0};
-
-    [[nodiscard]] tasks::Task<std::expected<cllm::GenerateResponse, core::Error>>
-    generate(cllm::GenerateRequest request, aw::tpl::threading::CancellationToken) override {
-        if (request.response_schema == cllm::ResponseSchema::mood) {
-            ++mood_calls;
-            co_return cllm::GenerateResponse{
-                .reply = {}, .tool_calls = {}, .text = std::string{btesting::kNeutralMoodAnswer}};
-        }
-        const auto index = reply_calls.fetch_add(1);
-        seen.push_back(request.messages);
-        exposed.push_back(request.tools);
-        if (after_reply) after_reply();
-        if (static_cast<std::size_t>(index) < replies.size()) co_return replies.at(static_cast<std::size_t>(index));
-        co_return cllm::GenerateResponse{.reply = "model says hi", .tool_calls = {}, .text = {}};
-    }
-
-    /* A stream reaches the interface's default — the buffered reply as one delta — and is counted: which turns the
-       loop asks as a stream is what the cases below read. */
-    [[nodiscard]] tasks::Task<std::expected<std::string, core::Error>>
-    generate_streaming(cllm::GenerateRequest request, aw::tpl::threading::CancellationToken cancel,
-                       cllm::delta_fn on_delta) override {
-        ++streams;
-        co_return co_await cllm::ILLMClient::generate_streaming(std::move(request), cancel, std::move(on_delta));
-    }
-
-    [[nodiscard]] tasks::Task<std::expected<cllm::EmbeddingResponse, core::Error>>
-    embed(cllm::EmbeddingRequest) override {
-        co_return cllm::EmbeddingResponse{.model = "scripted-embed", .vector = {1.0F, 0.0F}};
-    }
-};
-
-/* The executor, scripted: the catalog it lists and one answer per call, with the failure a case scripts. It records
-   every invocation, which is how a bound that stopped a call is observed. */
-struct ScriptedExecutor final : core::IToolExecutor {
-    core::ToolCatalog catalog;
-    std::vector<core::ToolInvocation> invocations;
-    std::function<std::string(const core::ToolInvocation&)> answer;
-    std::function<std::optional<core::ErrorCode>(const core::ToolInvocation&)> fail;
-
-    [[nodiscard]] core::ToolCatalog list_tools(core::TraceId) const override { return catalog; }
-
-    [[nodiscard]] tasks::Task<std::expected<core::ToolResult, core::Error>>
-    execute(core::ToolInvocation invocation, aw::tpl::threading::CancellationToken) override {
-        invocations.push_back(invocation);
-        if (const auto code = fail ? fail(invocation) : std::nullopt) {
-            co_return std::unexpected(core::Error{*code, "scripted failure", invocation.trace_id});
-        }
-        co_return core::ToolResult{invocation.call.id, answer ? answer(invocation) : std::string{R"({"ok":true})"},
-                                   false};
-    }
-};
-
-/* One scripted turn: the text it wrote and the calls it asked for. A call's id is the test's, so a missing or
-   repeated one is a case's own choice. */
-cllm::GenerateResponse turn(std::string reply, std::vector<core::ToolCall> calls) {
-    cllm::GenerateResponse answer;
-    answer.reply = std::move(reply);
-    answer.tool_calls = std::move(calls);
-    return answer;
+/* Nine short tools: over the eight-tool bound, so a case that wants the retrieval mode has it. */
+std::vector<core::ToolSpec> nine_tools(std::size_t description_chars = 10) {
+    std::vector<core::ToolSpec> specs;
+    specs.reserve(9);
+    for (int index = 0; index < 9; ++index)
+        specs.push_back(spec("tool" + std::to_string(index), description_chars));
+    return specs;
 }
 
-core::ToolCall call(std::string id, std::string name) {
-    return core::ToolCall{std::move(id), std::move(name), R"({"q":"x"})"};
-}
-
-core::ToolSpec spec(std::string name, std::size_t description_chars = 20) {
-    return core::ToolSpec{std::move(name), std::string(description_chars, 'd'), R"({"type":"object"})"};
-}
-
-events::TurnRequestEvent turn_event() {
-    ch::MessageReceivedEvent evt;
-    evt.trace_id = core::SequentialTraceIdSource::for_index(0x0123456789abcdef);
-    evt.message.chat_id = 77;
-    evt.message.message_id = 5;
-    evt.message.sender_user_id = 424242;
-    evt.message.text = "hello";
-    return events::request_for(evt);
-}
-
-/* The pipeline over the scripted pieces, driven directly through the one handler: the rig a turn is the unit of. */
-struct Rig {
-    std::shared_ptr<aw::tobus::InProcessBus> bus = std::make_shared<aw::tobus::InProcessBus>();
-    std::shared_ptr<ScriptedLlm> llm = std::make_shared<ScriptedLlm>();
-    std::shared_ptr<ScriptedExecutor> executor = std::make_shared<ScriptedExecutor>();
-    std::shared_ptr<btesting::RecordingTelemetry> telemetry = std::make_shared<btesting::RecordingTelemetry>();
-    std::shared_ptr<btesting::FakeClock> clock = std::make_shared<btesting::FakeClock>();
-    std::shared_ptr<btesting::NullMemoryStore> memory = std::make_shared<btesting::NullMemoryStore>();
-    std::shared_ptr<btesting::TestPromptSource> prompt_source =
-        std::make_shared<btesting::TestPromptSource>("companion");
-    btesting::RecordingSleep sleep;
-    std::mutex mu;
-    std::vector<ch::SendMessageCommand> msgs;
-    aw::tobus::Subscription sub;
-
-    Rig() {
-        sub = bus->subscribe<ch::SendMessageCommand>(
-            // NOLINTNEXTLINE(cppcoreguidelines-avoid-capturing-lambda-coroutines) — never suspends
-            [this](ch::SendMessageCommand cmd) -> tasks::Task<void> {
-                std::scoped_lock lock(mu);
-                msgs.push_back(std::move(cmd));
-                co_return;
-            });
-    }
-
-    [[nodiscard]] std::unique_ptr<TurnHandler> handler(std::int32_t rounds) const {
-        return std::make_unique<TurnHandler>(std::make_shared<TurnPipeline>(
-            bus, telemetry, llm, memory, std::make_shared<BudgetPromptBuilder>(),
-            create_personality_engine(memory, telemetry), btesting::make_mood_engine(memory, telemetry),
-            btesting::make_activity_engine(telemetry), prompt_source, ReplyStyle{false, {}},
-            std::make_shared<btesting::FixedDelay>(std::chrono::milliseconds{0}), sleep,
-            core::FactsConfig{.enabled = false}, core::UserId{}, [clock = clock] { return clock->t; },
-            btesting::FixedWallClock{}, std::shared_ptr<core::IDeferredTurnStore>{}, core::PresenceConfig{},
-            next_quiet_end_fn{}, executor, core::LlmToolsConfig{.max_rounds = rounds}));
-    }
-
-    /* One turn, run to completion. `cancel` lets a case cut the loop from inside the fake model. */
-    std::exception_ptr run(std::int32_t rounds, aw::tpl::threading::CancellationTokenSource& cancel) const {
-        std::exception_ptr failure;
-        tasks::TaskGroup group;
-        /* The handler owns the pipeline the coroutine runs on: it has to outlive the spawn. */
-        const auto owner = handler(rounds);
-        tasks::co_spawn(group, owner->handle_batch(std::deque<events::TurnRequestEvent>{turn_event()}, cancel.token()),
-                        [&failure](std::exception_ptr e) { failure = e; });
-        group.wait();
-        bus->drain().wait();
-        return failure;
-    }
-
-    std::vector<std::string> published() {
-        std::scoped_lock lock(mu);
-        std::vector<std::string> texts;
-        texts.reserve(msgs.size());
-        for (const auto& message : msgs)
-            texts.push_back(message.message.text);
-        return texts;
-    }
-};
-
-/* The tool message a request carried for `call_id`, or empty. The replay is what the model is handed next, so it is
-   the honest place to read a result from. */
-std::string tool_content(const std::vector<cllm::ChatMessage>& messages, const std::string& call_id) {
-    for (const auto& message : messages) {
-        if (message.role == "tool" && message.tool_call_id == call_id) return message.content;
-    }
-    return {};
+/* The embedding a case ranks with: the intent's query shares its direction with the tool named `best`, and every
+   other tool points another way. */
+std::function<std::expected<std::vector<float>, core::Error>(std::string_view)> ranks(std::string_view best) {
+    return [best = std::string{best}](std::string_view input) -> std::expected<std::vector<float>, core::Error> {
+        return input.starts_with("Действие: ") || input.starts_with(best) ? std::vector<float>{1.0F, 0.0F}
+                                                                          : std::vector<float>{0.0F, 1.0F};
+    };
 }
 
 } // namespace
@@ -412,24 +260,217 @@ TEST_CASE("brain: cancellation between rounds executes nothing and publishes not
     REQUIRE(r.telemetry->tool_rounds.load() == 1);
 }
 
-/* The exposure is the prompt's, not the registry's: at most eight tools and 1,200 characters of payload, and a
-   catalog that outgrows either is cut rather than truncated mid-tool. */
-TEST_CASE("brain: the exposed catalog is cut to eight tools and 1,200 characters", "[brain][tools]") {
+/* The mode is the catalog's size against the prompt's reserve: a catalog that fits is offered whole, one over either
+   bound offers the metatool alone and a turn that never looks up never embeds the index. */
+TEST_CASE("brain: a catalog that fits is exposed whole, one over the bound offers the metatool", "[brain][tools]") {
     Rig r;
-    r.executor->catalog.specs.reserve(9);
-    for (int index = 0; index < 9; ++index)
-        r.executor->catalog.specs.push_back(spec("tool" + std::to_string(index), 10));
+    for (int index = 0; index < 5; ++index)
+        r.executor->catalog.specs.push_back(spec("small" + std::to_string(index), 10));
     r.llm->replies.push_back(turn("ok", {}));
     aw::tpl::threading::CancellationTokenSource cancel;
     REQUIRE(r.run(4, cancel) == nullptr);
-    REQUIRE(r.llm->exposed.front().size() == 8);
+    REQUIRE(r.llm->exposed.front().size() == 5);
+    REQUIRE(r.llm->embeds.load() == 0);
 
-    /* One description long enough to spend the whole reserve leaves nothing to expose. */
-    r.executor->catalog.specs = {spec("look", 5000)};
+    /* Nine tools is over the eight-tool bound. */
+    r.executor->catalog.specs = nine_tools();
     r.llm->replies.push_back(turn("ok", {}));
     REQUIRE(r.run(4, cancel) == nullptr);
-    REQUIRE(r.llm->exposed.back().empty());
-    REQUIRE(exposed_tools(core::ToolCatalog{.version = 1, .specs = {spec("a")}}, "0123456789abcdef").size() == 1);
+    REQUIRE(r.llm->exposed.back().size() == 1);
+    REQUIRE(r.llm->exposed.back().front().name == kFindToolsName);
+
+    /* One long description alone spends the character bound. */
+    r.executor->catalog.specs = {spec("huge", 5000)};
+    r.llm->replies.push_back(turn("ok", {}));
+    REQUIRE(r.run(4, cancel) == nullptr);
+    REQUIRE(r.llm->exposed.back().front().name == kFindToolsName);
+    REQUIRE(tool_mode(core::ToolCatalog{.version = 1, .specs = {spec("a")}}) == ToolMode::static_catalog);
+}
+
+/* A lookup replaces the exposure for the next request: the metatool plus the best names, best first, and the tool
+   itself never reaches the executor. */
+TEST_CASE("brain: a lookup replaces the exposure with the metatool and the tools it found", "[brain][tools]") {
+    Rig r;
+    r.executor->catalog.specs = nine_tools();
+    r.llm->embed_of = ranks("tool3");
+    r.llm->replies.push_back(turn("", {call("c1", std::string{kFindToolsName}, R"({"intent":"найди третий"})")}));
+    r.llm->replies.push_back(turn("", {call("c2", "tool3")}));
+    r.llm->replies.push_back(turn("готово", {}));
+    aw::tpl::threading::CancellationTokenSource cancel;
+    REQUIRE(r.run(4, cancel) == nullptr);
+    REQUIRE(r.published() == std::vector<std::string>{"готово"});
+
+    /* Round 1 offers the metatool alone; one lookup costs one build (nine entries) and one query embedding. */
+    REQUIRE(r.llm->exposed.size() == 3);
+    REQUIRE(r.llm->exposed.at(0).size() == 1);
+    REQUIRE(r.llm->embeds.load() == 10);
+    /* The next request is the metatool and the three found tools, best first. */
+    REQUIRE(r.llm->exposed.at(1).size() == 4);
+    REQUIRE(r.llm->exposed.at(1).at(0).name == kFindToolsName);
+    REQUIRE(r.llm->exposed.at(1).at(1).name == "tool3");
+    /* The found tool runs, and the exposure after it is the one the lookup made. */
+    REQUIRE(r.executor->invocations.size() == 1);
+    REQUIRE(r.executor->invocations.front().call.name == "tool3");
+    REQUIRE(r.llm->exposed.at(2).size() == 4);
+    /* The model read the names it may call, and the lookup is one counter and one latency under its label. */
+    REQUIRE(tool_content(r.llm->seen.at(1), "c1").contains("tool3"));
+    REQUIRE(r.telemetry->tool_lookups.at(static_cast<std::size_t>(core::ToolLookupStatus::ok)).load() == 1);
+    REQUIRE(r.telemetry->tool_calls.at(static_cast<std::size_t>(core::ToolName::find_tools)).load() == 1);
+}
+
+/* The reference's duplicate-call lesson: one lookup a round and two a message, and the rest are error results that
+   never run. */
+TEST_CASE("brain: one lookup a round and two a message", "[brain][tools]") {
+    Rig r;
+    r.executor->catalog.specs = nine_tools();
+    r.llm->embed_of = ranks("tool0");
+    const auto lookup = [](std::string id) {
+        return call(std::move(id), std::string{kFindToolsName}, R"({"intent":"найди"})");
+    };
+    /* Two lookups in one round: the second is answered and never run. */
+    r.llm->replies.push_back(turn("", {lookup("c1"), lookup("c2")}));
+    r.llm->replies.push_back(turn("готово", {}));
+    aw::tpl::threading::CancellationTokenSource cancel;
+    REQUIRE(r.run(4, cancel) == nullptr);
+    REQUIRE(tool_content(r.llm->seen.at(1), "c2").contains("tool_calls_exceeded"));
+    /* One build and one query: the duplicate cost no embedding. */
+    REQUIRE(r.llm->embeds.load() == 10);
+
+    /* Three lookups across three rounds: the third is over the message's two. */
+    Rig three;
+    three.executor->catalog.specs = nine_tools();
+    three.llm->embed_of = ranks("tool0");
+    three.llm->replies.push_back(turn("", {lookup("c1")}));
+    three.llm->replies.push_back(turn("", {lookup("c2")}));
+    three.llm->replies.push_back(turn("", {lookup("c3")}));
+    three.llm->replies.push_back(turn("готово", {}));
+    aw::tpl::threading::CancellationTokenSource second;
+    REQUIRE(three.run(4, second) == nullptr);
+    REQUIRE(tool_content(three.llm->seen.at(3), "c3").contains("tool_calls_exceeded"));
+    /* One build and two queries. */
+    REQUIRE(three.llm->embeds.load() == 11);
+}
+
+/* Only the round's exposure is addressable: a tool the catalog ships but the lookup did not name is unknown, and the
+   executor never sees it. */
+TEST_CASE("brain: a catalog tool outside the round's exposure is unknown", "[brain][tools]") {
+    Rig r;
+    r.executor->catalog.specs = nine_tools();
+    r.llm->replies.push_back(turn("", {call("c1", "tool0")}));
+    r.llm->replies.push_back(turn("не могу", {}));
+    aw::tpl::threading::CancellationTokenSource cancel;
+    REQUIRE(r.run(4, cancel) == nullptr);
+
+    REQUIRE(tool_content(r.llm->seen.at(1), "c1").contains("tool_unknown"));
+    REQUIRE(r.executor->invocations.empty());
+    REQUIRE(r.llm->embeds.load() == 0);
+}
+
+/* An embedder that cannot build the index leaves the model the whole catalog: retrieval is enrichment, and the reply
+   is never blocked by it. */
+TEST_CASE("brain: a lookup that cannot be built exposes every tool", "[brain][tools]") {
+    btesting::LogCapture logs;
+    Rig r;
+    r.executor->catalog.specs = nine_tools();
+    r.llm->embed_of = [](std::string_view) -> std::expected<std::vector<float>, core::Error> {
+        return std::unexpected(core::Error{core::ErrorCode::llm_unavailable, "scripted"});
+    };
+    r.llm->replies.push_back(turn("", {call("c1", std::string{kFindToolsName}, R"({"intent":"найди"})")}));
+    r.llm->replies.push_back(turn("готово", {}));
+    aw::tpl::threading::CancellationTokenSource cancel;
+    REQUIRE(r.run(4, cancel) == nullptr);
+    REQUIRE(r.published() == std::vector<std::string>{"готово"});
+
+    const auto content = tool_content(r.llm->seen.at(1), "c1");
+    REQUIRE(content.contains(R"("fallback":true)"));
+    REQUIRE(content.contains(R"("found_tools":[])"));
+    /* Every real tool, and the metatool is not one of them any more. */
+    REQUIRE(r.llm->exposed.at(1).size() == 9);
+    REQUIRE(r.telemetry->tool_lookups.at(static_cast<std::size_t>(core::ToolLookupStatus::fallback)).load() == 1);
+    REQUIRE_FALSE(logs.line_containing(spdlog::level::warn, "brain: tool lookup").empty());
+    REQUIRE_FALSE(logs.line_containing(spdlog::level::debug, "status=fallback").empty());
+}
+
+/* No ranking is the same answer as a failed build: the model is handed the whole catalog and told why. */
+TEST_CASE("brain: an empty lookup exposes every tool", "[brain][tools]") {
+    btesting::LogCapture logs;
+    Rig r;
+    r.executor->catalog.specs = nine_tools();
+    r.llm->embed_of = [](std::string_view input) -> std::expected<std::vector<float>, core::Error> {
+        return input.starts_with("Действие: ") ? std::vector<float>{0.0F, 0.0F} : std::vector<float>{1.0F, 0.0F};
+    };
+    r.llm->replies.push_back(turn("", {call("c1", std::string{kFindToolsName}, R"({"intent":"найди"})")}));
+    r.llm->replies.push_back(turn("готово", {}));
+    aw::tpl::threading::CancellationTokenSource cancel;
+    REQUIRE(r.run(4, cancel) == nullptr);
+
+    REQUIRE(tool_content(r.llm->seen.at(1), "c1").contains(R"("fallback":true)"));
+    REQUIRE(r.llm->exposed.at(1).size() == 9);
+    REQUIRE(r.telemetry->tool_lookups.at(static_cast<std::size_t>(core::ToolLookupStatus::empty)).load() == 1);
+    REQUIRE_FALSE(logs.line_containing(spdlog::level::warn, "brain: tool lookup").empty());
+}
+
+/* The metatool's own gate: a key it does not name, a missing or empty intent, a wrong type and a range outside the
+   description are the same refusal, and none of them runs a lookup. */
+TEST_CASE("brain: a metatool call with invalid arguments runs no lookup", "[brain][tools]") {
+    Rig r;
+    r.executor->catalog.specs = nine_tools();
+    r.llm->replies.push_back(turn("", {call("c1", std::string{kFindToolsName}, R"({"intent":""})"),
+                                       call("c2", std::string{kFindToolsName}, R"({"intent":"x","extra":1})"),
+                                       call("c3", std::string{kFindToolsName}, R"({"mood":"x"})")}));
+    r.llm->replies.push_back(turn("готово", {}));
+    aw::tpl::threading::CancellationTokenSource cancel;
+    REQUIRE(r.run(4, cancel) == nullptr);
+
+    for (const auto* id : {"c1", "c2", "c3"})
+        REQUIRE(tool_content(r.llm->seen.at(1), id).contains("tool_arguments_invalid"));
+    REQUIRE(r.llm->embeds.load() == 0);
+    for (const auto status :
+         {core::ToolLookupStatus::ok, core::ToolLookupStatus::empty, core::ToolLookupStatus::fallback})
+        REQUIRE(r.telemetry->tool_lookups.at(static_cast<std::size_t>(status)).load() == 0);
+    /* The exposure is unchanged: no lookup, no swap. */
+    REQUIRE(r.llm->exposed.at(1).size() == 1);
+}
+
+/* A found tool that would not fit the exposed payload is dropped rather than overrunning it; the model may still
+   name it, and the answer is the self-correctable unknown. */
+TEST_CASE("brain: a found tool that does not fit the exposure is dropped", "[brain][tools]") {
+    Rig r;
+    r.executor->catalog.specs = nine_tools(900);
+    r.llm->embed_of = ranks("tool0");
+    r.llm->replies.push_back(turn("", {call("c1", std::string{kFindToolsName}, R"({"intent":"найди"})")}));
+    r.llm->replies.push_back(turn("", {call("c2", "tool0")}));
+    r.llm->replies.push_back(turn("готово", {}));
+    aw::tpl::threading::CancellationTokenSource cancel;
+    REQUIRE(r.run(4, cancel) == nullptr);
+
+    REQUIRE(r.llm->exposed.at(1).size() == 1);
+    REQUIRE(r.llm->exposed.at(1).front().name == kFindToolsName);
+    REQUIRE(payload_chars(r.llm->exposed.at(1)) <= kMaxExposedChars);
+    /* The lookup named it, the exposure did not carry it, and the call is answered without running. */
+    REQUIRE(tool_content(r.llm->seen.at(1), "c1").contains("tool0"));
+    REQUIRE(tool_content(r.llm->seen.at(2), "c2").contains("tool_unknown"));
+    REQUIRE(r.executor->invocations.empty());
+}
+
+/* What a lookup logs: the found names and the status, never the intent the model wrote. */
+TEST_CASE("brain: a lookup logs its names and status, never the intent", "[brain][tools]") {
+    btesting::LogCapture logs;
+    Rig r;
+    r.executor->catalog.specs = nine_tools();
+    r.llm->embed_of = ranks("tool0");
+    r.llm->replies.push_back(turn("", {call("c1", std::string{kFindToolsName}, R"({"intent":"секретный замысел"})")}));
+    r.llm->replies.push_back(turn("готово", {}));
+    aw::tpl::threading::CancellationTokenSource cancel;
+    REQUIRE(r.run(4, cancel) == nullptr);
+
+    REQUIRE_FALSE(logs.line_containing(spdlog::level::debug, "brain: tool lookup").empty());
+    REQUIRE_FALSE(logs.line_containing(spdlog::level::debug, "tools=tool0").empty());
+    for (const auto level : {spdlog::level::trace, spdlog::level::debug, spdlog::level::info, spdlog::level::warn,
+                             spdlog::level::err, spdlog::level::critical}) {
+        REQUIRE(logs.line_containing(level, "секретный").empty());
+        REQUIRE(logs.line_containing(level, "Действие:").empty());
+    }
 }
 
 } // namespace aw::smlq_sfw::brain

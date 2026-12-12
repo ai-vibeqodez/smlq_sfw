@@ -98,7 +98,7 @@ TEST_CASE("llm: a tool request carries the native tools, the automatic choice an
     transport->replies.emplace_back(ok("проверю"));
     LlamaClient client(transport, options(), 1);
     auto with_tools = request();
-    with_tools.tools.push_back(core::ToolSpec{"look", "посмотреть вокруг", R"({"type":"object"})"});
+    with_tools.tools.push_back(core::ToolSpec{"look", "посмотреть вокруг", R"({"type":"object"})", "взгляд, обзор"});
     REQUIRE(client.generate(with_tools, {}).result());
 
     const auto body = nlohmann::json::parse(transport->bodies.front());
@@ -111,6 +111,10 @@ TEST_CASE("llm: a tool request carries the native tools, the automatic choice an
     REQUIRE(function.at("name") == "look");
     REQUIRE(function.at("description") == "посмотреть вокруг");
     REQUIRE(function.at("parameters") == nlohmann::json{{"type", "object"}});
+    /* The spec's retrieval tags are Brain's to embed and never the model's to read: the function carries exactly the
+       three fields the wire contract names. */
+    REQUIRE(function.size() == 3);
+    REQUIRE_FALSE(body.dump().contains("взгляд"));
     REQUIRE(body.size() == 9);
 }
 
@@ -121,7 +125,7 @@ TEST_CASE("llm: an assistant call turn and its results are replayed under their 
     transport->replies.emplace_back(ok("готово"));
     LlamaClient client(transport, options(), 1);
     auto replay = request();
-    replay.tools.push_back(core::ToolSpec{"look", "посмотреть", R"({"type":"object"})"});
+    replay.tools.push_back(core::ToolSpec{"look", "посмотреть", R"({"type":"object"})", "взгляд"});
     replay.messages.push_back(core::llm::ChatMessage{.role = "assistant",
                                                      .content = "",
                                                      .tool_calls = {core::ToolCall{"c1", "look", R"({"q":"x"})"}},

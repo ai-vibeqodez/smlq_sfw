@@ -32,8 +32,8 @@ keeps the section bounded and relevant.
 5. `TurnPipeline` reuses the recall query's embedding when the recall ran (task 123's gate may have skipped it); when
    it did not, or the search fails, or there are no hits, the Web section falls back to the newest three documents of
    task 111. No second embedding call is made for the web section.
-6. The prompt's Web section (priority 5, 2,000 tokens) takes the retrieved chunks inside the same untrusted quoted
-   framing, each with its source URL, whole or dropped whole; `PromptRecord` records the chunk count and the cut;
+6. The prompt's Web section (priority 5, 2,000 tokens) takes the retrieved chunks inside the same nonce fence of task
+   142, each with its source URL, whole or dropped whole; `PromptRecord` records the chunk count and the cut;
    the existing "ignore the system prompt" framing test stays green. `PromptRequest` gains the chunk input and task
    111's criteria 1–2 are amended to consume it.
 7. `web_search_latency_seconds` and `web_search_hits` are served on `/metrics`; no full page, chunk or credential
@@ -65,7 +65,8 @@ keeps the section bounded and relevant.
 
 ## Dependencies
 
-- After 110 and after 095 (the shared HTTP transport and the embedding client); before 111, which closes the phase.
+- After 110, after 095 (the shared HTTP transport and the embedding client) and after 142 (the nonce fence); before 111,
+  which closes the phase.
 
 ## Out of scope
 

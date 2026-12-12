@@ -23,12 +23,14 @@ configured once: WAL (a reader never blocks the writer), foreign keys, `busy_tim
 time behind a mutex, so the same thread never runs two statements at once. The read surface is
 `IMemoryStore::recent` (newest first), `IMemoryStore::similar_messages` (the semantic search),
 `IMemoryStore::facts_for` (the facts at or above a confidence floor, newest first),
-`IMemoryStore::current_personality` (the newest approved profile with its examples) and
-`IMemoryStore::mood_state` (one chat's mood, or none); the write surface is `IMemoryStore::save` (idempotent),
-`attach_media_text` (the transcript or description of a media message, upserted by its ids),
+`IMemoryStore::current_personality` (the newest approved profile with its examples),
+`IMemoryStore::mood_state` (one chat's mood, or none), `IMemoryStore::notes_matching` (a chat's notes by keyword,
+newest first) and `IMemoryStore::similar_notes` (the notes by meaning); the write surface is `IMemoryStore::save`
+(idempotent), `attach_media_text` (the transcript or description of a media message, upserted by its ids),
 `save_embedding` (the vector that follows a save), `upsert_fact` (the fact store, the one write Brain makes itself:
 only the handler knows what the extraction accepted), `save_personality_profile` (the operator's approval — an append,
-never an edit), `save_mood_state` (one row per chat, replaced) and `remove_older_than` for retention.
+never an edit), `save_mood_state` (one row per chat, replaced), `save_note` (the next note of a chat) and
+`save_note_embedding` (the vector that follows a note), and `remove_older_than` for retention.
 
 **Migrations.** `PRAGMA user_version` counts the migrations that ran. One migration is one file under
 `lib/infra/storage/src/migrations/`, named after what it creates and holding both halves: its `up` statements and the
@@ -36,11 +38,11 @@ never an edit), `save_mood_state` (one row per chat, replaced) and `remove_older
 its own transaction, recording `user_version` in that same transaction. A step is appended, never edited: a shipped
 file already ran the earlier ones. The list is Memory's `conversation_messages`, Recall's `embeddings`, Facts'
 `facts`, History import's `import_cursor`, Personality's `personality_profile` and `personality_example`, Mood's
-`mood_state`, Tracing's `turn_traces` and Media's `kind` column; later phases append their files the same way — Web's `web_documents`, Contacts' audit and confirmation
-tables. A file whose version is
-past this build's list is refused with `memory_schema_error`, never written. `rollback_to` runs the `down` statements
-newest first; the bot itself only migrates up, so rollback is the restore drill and the test that keeps every `down`
-inverse of its `up`.
+`mood_state`, Tracing's `turn_traces`, Media's `kind` column, and Notes' `notes` and `note_embeddings` tables; later
+phases append their files the same way — Web's `web_documents`, Contacts' audit and confirmation tables. A file whose
+version is past this build's list is refused with `memory_schema_error`, never written. `rollback_to` runs the `down`
+statements newest first; the bot itself only migrates up, so rollback is the restore drill and the test that keeps
+every `down` inverse of its `up`.
 
 ## Schema
 
@@ -134,6 +136,22 @@ CREATE TABLE deferred_turns (
   PRIMARY KEY (chat_id, message_id)
 );
 CREATE INDEX deferred_turns_due_idx ON deferred_turns (due_at);
+
+CREATE TABLE notes (
+  id INTEGER PRIMARY KEY,
+  chat_id INTEGER NOT NULL,
+  text TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX notes_chat_time_idx ON notes (chat_id, created_at DESC);
+
+CREATE TABLE note_embeddings (
+  note_id INTEGER PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,
+  model TEXT NOT NULL,
+  dimension INTEGER NOT NULL CHECK(dimension > 0),
+  vector BLOB NOT NULL,
+  created_at TEXT NOT NULL
+);
 ```
 
 - `message_id` is Telegram's own id in both directions. A reply's id exists only in the send outcome, so the channel
@@ -193,6 +211,37 @@ CREATE INDEX deferred_turns_due_idx ON deferred_turns (due_at);
   row is deleted when the queue's tick publishes its turn — before the publish, so a crash between the two loses that
   turn rather than sending it twice — and a newer message of the chat or an age past
   `presence.deferred_max_age_hours` drops it instead of resuming it ([Event flow § The deferred turn](EVENT_FLOW.md#the-deferred-turn)).
+- `notes` is a chat's own reference data, not a message: one row per snippet the user asked to keep, with the chat id
+  as the scope and `created_at` the store's UTC clock in the same fixed-width form every date here uses. A note keeps
+  at most 2,000 code points, a chat holds at most 500, and the keyword read is a `LIKE` scan over the chat's notes —
+  ASCII case-insensitive only, the ceiling [§ Debt](DEBT.md) records ([§ Notes](#notes)).
+- `note_embeddings` keys a note's float32 vector by the note row itself, so a deleted note takes its vector with it and
+  no retention job has to know about it. `model`, `dimension`, `vector` and `created_at` follow the message
+  embeddings' rules, and the semantic read ranks the chat's newest 500 embedded notes of the query's own model and
+  size ([§ Notes](#notes)).
+
+## Notes
+
+A note is a reference snippet the user asked her to keep — a code, a server flag, a flight number — rather than
+conversation: it survives the messages it came from and it is never automatically extracted from chat. The store is
+the `notes` table and `note_embeddings` ([§ Schema](#schema)) behind `IMemoryStore::save_note`/
+`save_note_embedding` and the two reads, and the model reaches it through two tools: `remember_note` stores the text
+first and embeds it after, so a failed embedding costs the note its meaning and never the note, and `search_notes`
+answers the chat's keyword hits first and fills the remaining places by meaning, at most five notes cut to 400 code
+points each. A note is never in a log line or a metric label, and the tools of the phase are its only writers.
+
+- **Its own table, its own retention.** `remove_older_than` deletes `conversation_messages` only, so a note outlives
+  the conversation that buried it; the [Retention](#retention) job never touches it.
+- **Chat-scoped like a memory.** Every read takes a chat id and answers that chat's notes alone; crossing chats does
+  not exist as a query.
+- **Two bounds, both the store's.** The text is 1–2,000 code points (`note_text_invalid`) and a chat holds at most
+  `kMaxNotesPerChat = 500` notes (`note_limit_reached`); the insert checks the per-chat count in the same statement it
+  writes.
+- **Keyword first, meaning after.** The keyword read is a `LIKE` scan with `%`, `_` and `\` escaped and an
+  `ESCAPE '\'` clause, newest first; the semantic read ranks the chat's newest `kNoteSearchCandidates = 500` embedded
+  notes and skips a row of another model or dimension. A reader that merges the two does so above the store.
+- **Never logged.** The store logs the refusal's chat and code, never the note's text, and no note is ever a metric
+  label.
 
 ## Retention
 
@@ -202,9 +251,9 @@ the sleeper are injected: `platform::local_calendar` / `platform::local_time_to_
 (libc++ 22 exposes no `std::chrono` time-zone database), `std::chrono::system_clock` is the clock, and `async_sleep`
 is the sleeper. A host whose zone cannot be resolved schedules the next attempt a day out rather than running at a
 wrong hour. This job deletes raw messages only; the embeddings cascade with their rows, and Facts and later tables
-keep their own retention. The same wake-up also calls the trace prune with `now - storage.trace_retention_days`: one
-`DELETE` through its own connection, one `Info` line with the count, and a failure is one `Warn` that never stops the
-message cleanup.
+keep their own retention — the notes are deliberately not message memory and survive it ([§ Notes](#notes)). The same
+wake-up also calls the trace prune with `now - storage.trace_retention_days`: one `DELETE` through its own
+connection, one `Info` line with the count, and a failure is one `Warn` that never stops the message cleanup.
 
 ## History import
 
@@ -432,8 +481,11 @@ names the upgrade. The current message keeps its tail at its cap (the ask), the 
 persona), and both cuts are recorded.
 
 The task-instruction slot is also what the tool loop's exposure is paid from: a reply's request carries at most
-eight tools and 1,200 characters of `tools` payload (`brain::exposed_tools`), and a catalog over that bound is cut in
-catalog order — task 122 replaces the cut with retrieval. A proactive turn's prompt ends with one
+eight tools and 1,200 characters of `tools` payload, and a catalog that fits is offered whole. One over the bound is
+retrieved, not cut: round 1 offers `find_tools` alone, `brain::ToolIndex` embeds each tool's name, description and
+Russian context tags, and a lookup replaces the next request's exposure with the metatool and the three best matches,
+dropping the lowest-scored entry until the payload fits. A failed index build or an empty ranking leaves the whole
+registry exposed — retrieval is enrichment, so the reply never waits on the embedder. A proactive turn's prompt ends with one
 `brain::TurnPipeline` instruction ("write first, don't explain, don't repeat") in the place a reply's last message
 takes, capped at 700 tokens and recorded as `current_truncated` like any other tail. A reply with no tools leaves the
 slot unspent.
@@ -608,7 +660,9 @@ failed read.
 `lib/infra/storage/tests/storage_test.cpp` pins the migration and its rollback/down round trip, dedupe, newest window,
 retention, the date text, the bounded semantic search (ranking, chat scope, the 32-row window, model and dimension
 skips) and the facts store (the `(chat_id, key)` upsert, the higher-confidence rule, the read's floor and order, and
-the confidence bounds); `media_store_test.cpp` the media text's attach —
+the confidence bounds); `notes_store_test.cpp` the notes' own migration and its `down`, save and read, the
+keyword escaping and the ASCII case rule, the semantic ranking and its skips, chat scope, the 500-note ceiling, the
+text bound and the vector cascade; `media_store_test.cpp` the media text's attach —
 the placeholder updated, the race's insert, one row per chat — the kind both reads return, the refusal of a kind this
 build does not know, and the column's own step with its `down`; `mood_store_test.cpp` the mood row's round trip, one row per chat, the replacing write and a
 row the store cannot date; `lib/domains/brain/tests/test_mood.cpp` the neutral baseline, the label thresholds, the

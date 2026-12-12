@@ -100,6 +100,22 @@ struct Store final : core::IMemoryStore {
     save_mood_state(core::TraceId, core::MoodRecord) override {
         co_return std::expected<void, core::Error>{};
     }
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::int64_t, core::Error>>
+    save_note(core::TraceId, core::ChatId, std::string) override {
+        co_return std::int64_t{0};
+    }
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<void, core::Error>>
+    save_note_embedding(core::TraceId, std::int64_t, std::string, std::vector<float>) override {
+        co_return std::expected<void, core::Error>{};
+    }
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::vector<core::Note>, core::Error>>
+    notes_matching(core::TraceId, core::ChatId, std::string, std::size_t) override {
+        co_return std::vector<core::Note>{};
+    }
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::vector<core::NoteHit>, core::Error>>
+    similar_notes(core::TraceId, core::ChatId, std::string, std::vector<float>, std::size_t) override {
+        co_return std::vector<core::NoteHit>{};
+    }
 };
 
 /* The model: one fixed reply, which is what the typo pass then renders, and the neutral mood answer for the side call

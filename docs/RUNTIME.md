@@ -152,7 +152,7 @@ The service exposes HTTP on `metrics_bind`.
 | Path | Content |
 |---|---|
 | `/health` | `tg_health_authorized`, `tg_health_connected`, `tg_health_uptime_seconds`, `tg_health_last_received_timestamp_seconds`, `tg_health_last_sent_timestamp_seconds`, and `llm_health_last_ok_timestamp_seconds` |
-| `/metrics` | Health gauges, the received and sent counters, the `tg_message_processing_seconds`, `llm_generation_latency_seconds` and `llm_tool_rounds` histograms, `llm_requests_total` by outcome, the brain lane's `brain_waiting_chats` gauge and `brain_messages_dropped_total` counter, the conversation store's `memory_save_total` / `memory_read_total` / `memory_delete_total` counters with `sqlite_errors_total{kind}`, Recall's `embedding_requests_total` counter with the `memory_search_latency_seconds` and `memory_search_hits` histograms, the facts' `facts_written_total`, `facts_rejected_total` and `facts_used_total` counters, History import's `history_import_records_total{status}` and `history_import_batches_total` counters, the personality's `personality_profile_load_total{version}` and `personality_redaction_total` counters with the `personality_version`, `personality_examples` and `personality_approved_timestamp_seconds` gauges, the reload's `config_reload_total{result}` counter with `config_watch_ready`, `config_watch_changes_total` and `config_watch_last_change_timestamp_seconds`, the mood's `mood_updates_total{label}` and `mood_proposals_total{outcome}` counters with `mood_state_load_total` and the `mood_valence` / `mood_arousal` / `mood_energy` / `mood_label{mood}` gauges, the tools' `tool_calls_total{tool,status}` counter and `tool_latency_seconds{tool}` histogram, the streamed reply's
+| `/metrics` | Health gauges, the received and sent counters, the `tg_message_processing_seconds`, `llm_generation_latency_seconds` and `llm_tool_rounds` histograms, `llm_requests_total` by outcome, the brain lane's `brain_waiting_chats` gauge and `brain_messages_dropped_total` counter, the conversation store's `memory_save_total` / `memory_read_total` / `memory_delete_total` counters with `sqlite_errors_total{kind}`, Recall's `embedding_requests_total` counter with the `memory_search_latency_seconds` and `memory_search_hits` histograms, the facts' `facts_written_total`, `facts_rejected_total` and `facts_used_total` counters, History import's `history_import_records_total{status}` and `history_import_batches_total` counters, the personality's `personality_profile_load_total{version}` and `personality_redaction_total` counters with the `personality_version`, `personality_examples` and `personality_approved_timestamp_seconds` gauges, the reload's `config_reload_total{result}` counter with `config_watch_ready`, `config_watch_changes_total` and `config_watch_last_change_timestamp_seconds`, the mood's `mood_updates_total{label}` and `mood_proposals_total{outcome}` counters with `mood_state_load_total` and the `mood_valence` / `mood_arousal` / `mood_energy` / `mood_label{mood}` gauges, the tools' `tool_calls_total{tool,status}` counter and `tool_latency_seconds{tool}` histogram with the retrieval metatool's `tool_lookup_total{status}` counter, the streamed reply's
 `llm_first_token_seconds` histogram, `reply_stream_failures_total` counter and `reply_chunks_total{status}` counter, the media's `media_received_total{kind,status}` counter with hearing's `transcription_requests_total{status}` counter and `transcription_latency_seconds` histogram and seeing's `vision_requests_total{status}` counter and `vision_latency_seconds` histogram, and Initiative's `proactive_attempts_total`, `proactive_sent_total` and `proactive_suppressed_total{reason}` counters |
 
 The histograms run to the bound each path has: `tg_message_processing_seconds` to 60 s, `llm_generation_latency_seconds`
@@ -168,8 +168,11 @@ Every label value is a fixed enum:
 - `llm_requests_total{status="ok|unavailable|timeout|rate_limited|invalid_response"}`;
 - `media_received_total{kind="voice|photo|sticker|video_note|video|document|unknown",status="accepted|dropped"}` and
   `transcription_requests_total{status="ok|error|timeout"}` and `vision_requests_total{status="ok|error|timeout"}`;
-- `tool_calls_total{tool="list_chats|view_messages_around|search_messages|search_chats|react_with_emoji|unknown",status="ok|refused|error"}`
-  — the tool label is the registry's own enum, never a name, an argument or a result the model wrote;
+- `tool_calls_total{tool="list_chats|view_messages_around|search_messages|search_chats|react_with_emoji|remember_note|search_notes|find_tools|unknown",status="ok|refused|error"}`
+  — the tool label is the registry's own enum, plus Brain's `find_tools` metatool, never a name, an argument or a result
+  the model wrote;
+- `tool_lookup_total{status="ok|empty|fallback"}` — one retrieval lookup by what its ranking produced; the intent, the
+  mood and the query text never become a label;
 - `brain_messages_dropped_total{reason="lane_full|inflight"}`;
 - `mood_proposals_total{outcome="applied|unanswered|invalid|unstored|cancelled"}` and
   `activity_state_total{state="sleeping|idle|chatting"}`;
@@ -270,13 +273,19 @@ does not come alive one kind at a time; the `unknown` series stays at zero in th
 build cannot read at all — a service message, an image Telegram sent no file for — is dropped as non-text without
 being counted as media, and a kind core names but no phase reads (`video`, `document`) is counted under that kind.
 
-`tool_calls_total{tool,status}` counts every tool call the executor ran: `ok` is an answer, `refused` a result the
-model reads and corrects from (a reaction the chat does not offer, an argument the schema does not name), `error` a
-code the executor answered (an unknown name, arguments that are not a JSON object, the 10 s deadline, a failed query);
+`tool_calls_total{tool,status}` counts every tool call: `ok` is an answer, `refused` a result the model reads and
+corrects from (a reaction the chat does not offer, an argument the schema does not name), `error` a code the executor
+answered (an unknown name, arguments that are not a JSON object, the 10 s deadline, a failed query);
 `tool_latency_seconds{tool}` is the same call's time, from the argument gate to the answer. `tool` is the registry's own
-enum — one value per tool the build ships, plus `unknown` for a name nobody serves — never the name, an argument or a
-result the model wrote, and a call is one `Debug` line (`Error` when it failed) with its `trace_id`, its label and its
-status.
+enum — one value per tool the build ships, plus `find_tools`, Brain's own metatool, plus `unknown` for a name nobody
+serves — never the name, an argument or a result the model wrote, and a call is one `Debug` line (`Error` when it
+failed) with its `trace_id`, its label and its status. A metatool call is the one exception to "the executor ran it":
+Brain answers `find_tools` itself and reports it under its own label.
+
+`tool_lookup_total{status}` counts the retrieval lookups — `ok` a ranking that named a tool, `empty` one that named
+none, `fallback` an index that could not be built — and both non-`ok` statuses leave the whole catalog exposed. One
+`Debug` line names the trace, the found tool names, the count and the status, and a lookup that could not rank is one
+`Warn` too. The intent, the mood, the query text and the tools' content never reach a label or a line.
 
 `config_reload_total{result}` counts the attempts to apply an edited configuration file: `applied` (a reloadable key
 was swapped), `restart_only` (the file was valid but every changed key needs a restart), `unchanged` (the file was

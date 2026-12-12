@@ -23,6 +23,10 @@ namespace tasks = aw::tpl::threading::tasks;
 constexpr std::string_view kDescription =
     "До 50 сообщений этого чата до и после текущего сообщения: id, автор, дата, текст.";
 
+/* The tags a retrieval lookup embeds — the words a request is likely to use for this action; the model never reads
+   them. */
+constexpr std::string_view kSearchText = "сообщения, переписка, контекст, вокруг";
+
 constexpr std::string_view kParameters = R"({"type":"object","properties":{}})";
 
 /* The history around a message, and never a search: the anchor is the message the turn answers, so the tool takes no
@@ -34,8 +38,9 @@ public:
         : queries_(std::move(queries)) {}
 
     [[nodiscard]] std::vector<CatalogEntry> tools() const override {
-        return {{core::ToolName::view_messages_around,
-                 core::ToolSpec{"view_messages_around", std::string{kDescription}, std::string{kParameters}}}};
+        return {
+            {core::ToolName::view_messages_around, core::ToolSpec{"view_messages_around", std::string{kDescription},
+                                                                  std::string{kParameters}, std::string{kSearchText}}}};
     }
 
     [[nodiscard]] tasks::Task<std::expected<core::ToolResult, core::Error>>

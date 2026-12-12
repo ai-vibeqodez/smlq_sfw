@@ -47,7 +47,7 @@ TurnPipeline::send_reply(TurnInput input, core::MessageId message_id, core::User
 
     /* The loop's bounds and its per-generation reporting are `ToolRunner`'s; what stays here is what a turn does
        with the answer. */
-    ToolRunner runner{llm_, tools_, telemetry_, tools_config_.max_rounds, clock_};
+    ToolRunner runner{llm_, tools_, tool_index_, telemetry_, tools_config_.max_rounds, clock_};
     /* Whether this turn may be read as it is written: the setting, and a turn that answers something. The runner
      * streams it only when it has no tool to call. A proactive turn is asked whole, because its duplicate gate reads
      * the entire reply before the first piece may go out. */

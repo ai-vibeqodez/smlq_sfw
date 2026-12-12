@@ -7,6 +7,9 @@
    `core::IToolExecutor`, their results are appended as `role: "tool"` turns, and it is asked again — at most
    `llm.tools.max_rounds` times. Brain holds the loop and nothing that executes: the registry, the argument gate and
    the providers are `domains/tools` behind the injected core query.
+   The catalog is offered whole while it fits the prompt's exposure bound; above it the loop offers `find_tools` and
+   answers a lookup itself, replacing the exposure for the next request with the metatool and the tools it found
+   (docs/EVENT_FLOW.md § The tool loop). Whatever the mode, a call executes only when the round's exposure names it.
    Four rounds may each cost a generation and four tools, so every dimension has its own bound and the loop stops on
    the first one it crosses, never on hope. A tool that fails is an error result the model reads and corrects from —
    the answer is still published — while a generation that fails is the reply path's own failure and its fallback. */
@@ -15,6 +18,7 @@
 #include "core/telemetry/itelemetry.hpp"
 #include "core/tools/executor.hpp"
 #include "core/types.hpp"
+#include "tools/tool_index.hpp"
 
 #include <aw/tpl/threading/cancellation_token.hpp>
 #include <aw/tpl/threading/tasks/task.hpp>
@@ -50,10 +54,11 @@ struct ToolRunOutcome {
 class ToolRunner final {
 public:
     /* `llm` and `tools` are the injected collaborators — absent `tools` means a turn with no catalog to offer — and
-       `clock` is the turn's own steady clock, so a test can advance the bounds by hand. */
+       `clock` is the turn's own steady clock, so a test can advance the bounds by hand. `tool_index` is the one
+       lookup path a retrieval turn has; absent it, every lookup falls back to the whole catalog. */
     ToolRunner(std::shared_ptr<core::llm::ILLMClient> llm, std::shared_ptr<core::IToolExecutor> tools,
-               std::shared_ptr<core::ITelemetry> telemetry, std::int32_t max_rounds,
-               std::function<std::chrono::steady_clock::time_point()> clock);
+               std::shared_ptr<ToolIndex> tool_index, std::shared_ptr<core::ITelemetry> telemetry,
+               std::int32_t max_rounds, std::function<std::chrono::steady_clock::time_point()> clock);
 
     /* `message_id` is the message the turn answers, 0 for a proactive turn that answers none: a tool that reads or
        marks a message takes it from here, never from an argument the model wrote.
@@ -74,6 +79,8 @@ public:
 private:
     std::shared_ptr<core::llm::ILLMClient> llm_;
     std::shared_ptr<core::IToolExecutor> tools_;
+    /* The retrieval index a lookup ranks with; Brain owns it, and the catalog snapshot it reads is the turn's. */
+    std::shared_ptr<ToolIndex> tool_index_;
     std::shared_ptr<core::ITelemetry> telemetry_;
     std::int32_t max_rounds_;
     std::function<std::chrono::steady_clock::time_point()> clock_;

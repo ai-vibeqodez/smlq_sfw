@@ -53,6 +53,10 @@ std::string_view Error::code_name() const noexcept {
         return "memory_import_invalid";
     case ErrorCode::deferred_turn_store_failed:
         return "deferred_turn_store_failed";
+    case ErrorCode::note_limit_reached:
+        return "note_limit_reached";
+    case ErrorCode::note_text_invalid:
+        return "note_text_invalid";
     case ErrorCode::brain_processing_fail:
         return "brain_processing_fail";
     case ErrorCode::personality_data_unavailable:

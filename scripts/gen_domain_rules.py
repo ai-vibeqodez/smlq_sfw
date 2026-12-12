@@ -86,17 +86,18 @@ ROWS += [
      "**A tool acts where its message was.** A tool call executes only on the chat of the message that triggered it, "
      "with that sender's authority: a query returns that chat's messages and no other chat's, a tool that changes "
      "Telegram state goes through the owner-command path of RULE-ACCESS-08, and a tool result the model asked for is "
-     "never published as a message (mvp_tools.md, Technical Decisions 1–4).",
-     "`ToolExecutor::execute`; the five providers (tools/src/providers/); `SetReactionCommand` "
+     "never published as a message (DOMAIN_BOUNDARIES.md § The tool contract crosses as a query).",
+     "`ToolExecutor::execute`; the seven providers (tools/src/providers/); `SetReactionCommand` "
      "(core/events/messaging.hpp); `ChannelQueries` (channel_tg/src/queries/)", "implemented",
      [("queries: list_chats answers titles and metadata, in Telegram's order", None),
       ("queries: history_around reads the triggering chat only, and answers oldest first", None),
       ("queries: search_messages answers the triggering chat, at most 50, and passes the text", None),
-      ("tools: the five v1 tools are the catalog, and their payload fits the prompt's bound", None),
+      ("tools: the seven tools are the catalog, and each states its cap", None),
       ("tools: view_messages_around reads only the chat and message the turn names", None),
       ("tools: search_messages asks the triggering chat for the query", None),
       ("tools: react_with_emoji marks the turn's own message, without the variation selector", None),
       ("tools: a reaction the chat does not offer is result text, and nothing is sent", None),
+      ("tools: search_notes reads the triggering chat's notes alone", None),
       ("channel_tg: a reaction command sends setMessageReactions for that chat and message", None)]),
 ]
 

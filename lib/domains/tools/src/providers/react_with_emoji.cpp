@@ -39,6 +39,10 @@ constexpr std::string_view kVariationSelector = "\xEF\xB8\x8F";
 constexpr std::string_view kDescription =
     "Поставить одну реакцию на текущее сообщение: эмодзи из списка, если этот чат её принимает.";
 
+/* The tags a retrieval lookup embeds — the words a request is likely to use for this action; the model never
+   reads them. */
+constexpr std::string_view kSearchText = "реакция, эмодзи, смайлик";
+
 constexpr std::string_view kParameters =
     R"({"type":"object","properties":{"emoji":{"type":"string","enum":["👍","❤","😂","🔥","🎉","😮","😢","🙏"]}},"required":["emoji"]})";
 
@@ -62,8 +66,8 @@ public:
           queries_(std::move(queries)) {}
 
     [[nodiscard]] std::vector<CatalogEntry> tools() const override {
-        return {{core::ToolName::react_with_emoji,
-                 core::ToolSpec{"react_with_emoji", std::string{kDescription}, std::string{kParameters}}}};
+        return {{core::ToolName::react_with_emoji, core::ToolSpec{"react_with_emoji", std::string{kDescription},
+                                                                  std::string{kParameters}, std::string{kSearchText}}}};
     }
 
     [[nodiscard]] tasks::Task<std::expected<core::ToolResult, core::Error>>

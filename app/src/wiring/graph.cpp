@@ -139,8 +139,9 @@ std::expected<std::unique_ptr<Graph>, int> build_graph(const core::Config& confi
        what the next generation reads rather than a second copy nothing updates. */
     graph->prompt_source = std::make_shared<ConfigPromptSource>(config.llm.system_prompt);
     /* The tool executor: the domain owns the registry, the validation and the execution, the root only hands it the
-       channel's read side and the bus, and the catalog is the five tools that build ships. */
-    graph->tools = tools::create_tool_executor(graph->telemetry, parts.queries, graph->bus);
+       channel's read side, the bus, the store and the client, and the catalog is the tools that build ships. The raw
+       client goes in, not the traced wrapper: a note's embedding is not a generation of a turn. */
+    graph->tools = tools::create_tool_executor(graph->telemetry, parts.queries, graph->bus, graph->memory, llm_client);
     /* Hearing's client, only when an operator named a speech server — an empty endpoint is the documented feature off
        — and with a transport of its own, because the LLM client owns its handle and its worker threads. The same
        transport breakage as the reply's is a configuration fault, not a crash. */

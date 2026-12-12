@@ -3,6 +3,7 @@
 
 #include "tool_runner.hpp"
 
+#include "find_tools.hpp"
 #include "tool_exposure.hpp"
 
 #include "prompt/token_budget.hpp"
@@ -55,13 +56,30 @@ std::string error_content(core::ErrorCode code, std::string message) {
     return error_content(core::Error{code, std::move(message)});
 }
 
+/* The names a lookup found, one line's worth: a lookup names tools the catalog ships, so the line may carry them —
+   the intent and the query text may not. */
+std::string joined(const std::vector<std::string>& names) {
+    std::string text;
+    for (const auto& name : names) {
+        if (!text.empty()) text += ',';
+        text += name;
+    }
+    return text.empty() ? std::string{"-"} : text;
+}
+
+/* Whether the round's exposure names a tool: the only catalog this round's calls may address. */
+bool exposes(const std::vector<core::ToolSpec>& exposed, const std::string& name) {
+    return std::ranges::any_of(exposed, [&name](const core::ToolSpec& spec) { return spec.name == name; });
+}
+
 } // namespace
 
 ToolRunner::ToolRunner(std::shared_ptr<core::llm::ILLMClient> llm, std::shared_ptr<core::IToolExecutor> tools,
-                       std::shared_ptr<core::ITelemetry> telemetry, std::int32_t max_rounds,
-                       std::function<std::chrono::steady_clock::time_point()> clock)
+                       std::shared_ptr<ToolIndex> tool_index, std::shared_ptr<core::ITelemetry> telemetry,
+                       std::int32_t max_rounds, std::function<std::chrono::steady_clock::time_point()> clock)
     : llm_(std::move(llm)),
       tools_(std::move(tools)),
+      tool_index_(std::move(tool_index)),
       telemetry_(std::move(telemetry)),
       max_rounds_(max_rounds),
       clock_(std::move(clock)) {}
@@ -74,7 +92,16 @@ ToolRunner::run(core::TraceId trace_id, core::ChatId chat_id, core::MessageId me
     const auto max_rounds = static_cast<std::size_t>(std::max<std::int32_t>(max_rounds_, 1));
     /* One catalog read per turn: what the model may call is a snapshot, so a registration cannot land between two
        rounds and make the replay disagree with what the first request offered. */
-    auto exposed = tools_ ? exposed_tools(tools_->list_tools(trace_id), trace_id) : std::vector<core::ToolSpec>{};
+    const auto catalog = tools_ ? tools_->list_tools(trace_id) : core::ToolCatalog{};
+    const auto mode = tool_mode(catalog);
+    const bool retrieval = mode == ToolMode::retrieval;
+    /* A catalog that fits is offered whole; one over the bound offers the metatool alone until a lookup replaces it. */
+    auto exposed = retrieval ? std::vector<core::ToolSpec>{find_tools_spec()} : catalog.specs;
+    /* What a lookup changed, applied after the round's calls so it takes effect in the next request and never
+       mid-round. */
+    bool pending_all = false;
+    std::vector<std::string> pending_names;
+    std::size_t lookups = 0;
     const auto started = clock_();
     std::size_t rounds = 0;
     std::size_t calls = 0;
@@ -143,6 +170,8 @@ ToolRunner::run(core::TraceId trace_id, core::ChatId chat_id, core::MessageId me
         /* No generation is left to read this round's results, so the turn ends on what the model wrote. */
         if (rounds == max_rounds) break;
 
+        /* How many lookups this round ran: one, and the second is the reference's duplicate-call lesson. */
+        std::size_t round_lookups = 0;
         auto turn_calls = result->tool_calls;
         for (std::size_t index = 0; index < turn_calls.size(); ++index) {
             auto& call = turn_calls.at(index);
@@ -176,6 +205,53 @@ ToolRunner::run(core::TraceId trace_id, core::ChatId chat_id, core::MessageId me
             } else if (!tools_) {
                 answer = {call.id, error_content(core::ErrorCode::tool_unavailable, "no tool executor is configured"),
                           true};
+            } else if (!exposes(exposed, call.name)) {
+                /* A catalog name outside the round's exposure is not a tool this request offered: the retrieval mode
+                   is never a list the model can address whole. */
+                answer = {call.id,
+                          error_content(core::ErrorCode::tool_unknown, "the tool is not in this round's catalog"),
+                          true};
+            } else if (retrieval && call.name == kFindToolsName) {
+                /* Brain's own metatool: it never reaches the executor, and its two bounds are the loop's. */
+                if (round_lookups >= kMaxLookupsPerRound) {
+                    answer = {call.id, error_content(core::ErrorCode::tool_calls_exceeded, "one lookup runs per round"),
+                              true};
+                } else if (lookups >= kMaxLookupsPerMessage) {
+                    answer = {call.id,
+                              error_content(core::ErrorCode::tool_calls_exceeded, "two lookups run per message"), true};
+                } else {
+                    const auto lookup_started = clock_();
+                    auto outcome = co_await find_tools_call(tool_index_, catalog, trace_id, call.arguments_json);
+                    /* The call is the metatool's own: one counter and one latency under its label, however the
+                       ranking went. */
+                    telemetry_->tool_call(core::ToolName::find_tools,
+                                          outcome.result.is_error ? core::ToolStatus::refused : core::ToolStatus::ok);
+                    telemetry_->observe_tool_execution(core::ToolName::find_tools, clock_() - lookup_started);
+                    if (outcome.status) {
+                        /* A refused argument ran no lookup, so it spends none of the two: only a ranking counts. */
+                        ++lookups;
+                        ++round_lookups;
+                        telemetry_->tool_lookup(*outcome.status);
+                        /* The names are the catalog's own words; the intent, the mood and the query text are not
+                           logged at all. */
+                        tel::Debug("brain: tool lookup trace_id={} tools={} count={} status={}", trace_id,
+                                   joined(outcome.expose), outcome.expose.size(),
+                                   core::tool_lookup_status_name(*outcome.status));
+                        if (*outcome.status != core::ToolLookupStatus::ok) {
+                            tel::Warn("brain: tool lookup trace_id={} status={} — every tool is exposed", trace_id,
+                                      core::tool_lookup_status_name(*outcome.status));
+                        }
+                    }
+                    answer = std::move(outcome.result);
+                    answer.call_id = call.id;
+                    if (outcome.expose_all) {
+                        pending_all = true;
+                        pending_names.clear();
+                    } else if (!outcome.expose.empty()) {
+                        pending_all = false;
+                        pending_names = std::move(outcome.expose);
+                    }
+                }
             } else if (result_tokens >= kResultBudgetTokens) {
                 /* Every call id is answered, and a call with no budget left to report is answered with that. */
                 answer = {
@@ -214,6 +290,16 @@ ToolRunner::run(core::TraceId trace_id, core::ChatId chat_id, core::MessageId me
             tool.content = std::move(answer.content);
             tool.tool_call_id = std::move(answer.call_id);
             messages.push_back(std::move(tool));
+        }
+
+        /* A lookup changed the exposure: it takes effect in the next request, never mid-round. One that could not
+           rank leaves the whole catalog, so the model is never without an action. */
+        if (pending_all) {
+            exposed = catalog.specs;
+            pending_all = false;
+        } else if (!pending_names.empty()) {
+            exposed = lookup_exposure(catalog, pending_names);
+            pending_names.clear();
         }
     }
     /* A bound stopped the loop: the last text the model wrote is the reply, and the fallback is the pipeline's to

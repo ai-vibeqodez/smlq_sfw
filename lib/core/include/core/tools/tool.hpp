@@ -20,11 +20,15 @@ namespace aw::smlq_sfw::core {
 
 /* One tool as the model sees it: the name it calls, the description that tells it when to, and the JSON Schema of the
    arguments. The schema travels serialized because that is the form a request sends; keeping it the provider's text
-   is also what keeps this layer free of a tool's own argument type. */
+   is also what keeps this layer free of a tool's own argument type.
+   `search_text` is the catalog's own Russian context tags, three or four words: Brain embeds them so a large catalog
+   can be retrieved by intent (docs/EVENT_FLOW.md § The tool loop), and they are never serialized into a request, so
+   the model never reads them. */
 struct ToolSpec {
     std::string name;
     std::string description;
     std::string parameters_json;
+    std::string search_text;
 };
 
 /* One call the model asked for: the id its result must carry back, the name, and the arguments exactly as the model

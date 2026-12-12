@@ -56,13 +56,17 @@ inline constexpr std::array<core::ProactiveSuppression, 7> kProactiveSuppression
     core::ProactiveSuppression::cooldown, core::ProactiveSuppression::daily_budget,
     core::ProactiveSuppression::activity, core::ProactiveSuppression::duplicate,
     core::ProactiveSuppression::resource};
-/* Every tool a build ships, plus the label an unregistered name is counted under: the series exist before the first
-   call, so a dashboard does not come alive one tool at a time. */
-inline constexpr std::array<core::ToolName, 6> kToolNames{
+/* Every tool a build ships, Brain's `find_tools` metatool included, plus the label an unregistered name is counted
+   under: the series exist before the first call, so a dashboard does not come alive one tool at a time. */
+inline constexpr std::array<core::ToolName, 9> kToolNames{
     core::ToolName::unknown,         core::ToolName::list_chats,   core::ToolName::view_messages_around,
-    core::ToolName::search_messages, core::ToolName::search_chats, core::ToolName::react_with_emoji};
+    core::ToolName::search_messages, core::ToolName::search_chats, core::ToolName::react_with_emoji,
+    core::ToolName::remember_note,   core::ToolName::search_notes, core::ToolName::find_tools};
 inline constexpr std::array<core::ToolStatus, 3> kToolStatuses{core::ToolStatus::ok, core::ToolStatus::refused,
                                                                core::ToolStatus::error};
+/* What a `find_tools` lookup ranked: the metatool's own family, with the two fallbacks it can end in. */
+inline constexpr std::array<core::ToolLookupStatus, 3> kToolLookupStatuses{
+    core::ToolLookupStatus::ok, core::ToolLookupStatus::empty, core::ToolLookupStatus::fallback};
 /* Every kind a message can carry, `unknown` included, and the two outcomes the inbound filter has. The series exist
    before the first media arrives; `unknown` is an attachment nobody typed, which the filter drops as non-text. */
 inline constexpr std::array<core::channel::MediaKind, 7> kMediaKinds{
@@ -240,6 +244,10 @@ inline const char* label(core::ToolName tool) {
 
 inline const char* label(core::ToolStatus status) {
     return core::tool_status_name(status).data();
+}
+
+inline const char* label(core::ToolLookupStatus status) {
+    return core::tool_lookup_status_name(status).data();
 }
 
 inline const char* label(core::channel::MediaKind kind) {

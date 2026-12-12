@@ -30,14 +30,18 @@ constexpr std::array<std::string_view, 1> kAllowedKeys{"query"};
 
 /* The chat is the turn's own: it travels from the invocation, never from an argument, so a search of another chat is
    not a rule this tool has to enforce — it is a call it cannot express. */
+/* The tags a retrieval lookup embeds — the words a request is likely to use for this action; the model never
+   reads them. */
+constexpr std::string_view kSearchText = "поиск, текст, найти, вспомнить";
+
 class SearchMessages final : public IToolProvider {
 public:
     explicit SearchMessages(std::shared_ptr<channel::IChannelQueries> queries)
         : queries_(std::move(queries)) {}
 
     [[nodiscard]] std::vector<CatalogEntry> tools() const override {
-        return {{core::ToolName::search_messages,
-                 core::ToolSpec{"search_messages", std::string{kDescription}, std::string{kParameters}}}};
+        return {{core::ToolName::search_messages, core::ToolSpec{"search_messages", std::string{kDescription},
+                                                                 std::string{kParameters}, std::string{kSearchText}}}};
     }
 
     [[nodiscard]] tasks::Task<std::expected<core::ToolResult, core::Error>>

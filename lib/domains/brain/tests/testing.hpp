@@ -156,6 +156,20 @@ struct RecordingTelemetry final : core::ITelemetry {
     std::atomic<int> deferred_pending{-1};
     /* The tool loop's one observation: the last round count a turn reported. */
     std::atomic<int> tool_rounds{-1};
+    /* The metatool's own calls and lookups, one slot per bounded label, and every executor call by its label. */
+    std::array<std::atomic<int>, 9> tool_calls{};
+    std::array<std::atomic<int>, 9> tool_latencies{};
+    std::array<std::atomic<int>, 3> tool_lookups{};
+
+    void tool_call(core::ToolName tool, core::ToolStatus) override {
+        tool_calls.at(static_cast<std::size_t>(tool)).fetch_add(1);
+    }
+    void observe_tool_execution(core::ToolName tool, std::chrono::duration<double>) override {
+        tool_latencies.at(static_cast<std::size_t>(tool)).fetch_add(1);
+    }
+    void tool_lookup(core::ToolLookupStatus status) override {
+        tool_lookups.at(static_cast<std::size_t>(status)).fetch_add(1);
+    }
 
     void personality_profile_load(std::int64_t version) override {
         profile_loads.fetch_add(1);
@@ -253,6 +267,22 @@ struct NullMemoryStore : core::IMemoryStore {
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<void, core::Error>>
     save_mood_state(core::TraceId, core::MoodRecord) override {
         co_return std::expected<void, core::Error>{};
+    }
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::int64_t, core::Error>>
+    save_note(core::TraceId, core::ChatId, std::string) override {
+        co_return std::int64_t{0};
+    }
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<void, core::Error>>
+    save_note_embedding(core::TraceId, std::int64_t, std::string, std::vector<float>) override {
+        co_return std::expected<void, core::Error>{};
+    }
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::vector<core::Note>, core::Error>>
+    notes_matching(core::TraceId, core::ChatId, std::string, std::size_t) override {
+        co_return std::vector<core::Note>{};
+    }
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::vector<core::NoteHit>, core::Error>>
+    similar_notes(core::TraceId, core::ChatId, std::string, std::vector<float>, std::size_t) override {
+        co_return std::vector<core::NoteHit>{};
     }
 };
 
