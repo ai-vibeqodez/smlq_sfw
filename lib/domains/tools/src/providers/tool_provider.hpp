@@ -46,6 +46,11 @@ public:
     [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<core::ToolResult, core::Error>>
     execute(core::ToolInvocation invocation, nlohmann::json arguments,
             aw::tpl::threading::CancellationToken cancel) = 0;
+
+    /* Ends the work a call left behind — a tool whose answer comes before its work does — and returns once none is
+       left: the executor's own stop, run at shutdown after the lane that issued the calls has stopped. A provider whose
+       every call ends with `execute` needs nothing here. */
+    virtual void stop() {}
 };
 
 } // namespace aw::smlq_sfw::tools

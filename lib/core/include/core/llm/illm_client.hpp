@@ -39,12 +39,13 @@ struct ChatMessage {
 };
 
 /* Which schema the server is told to decode to, sent as `response_format`. `reply` is a plain text turn — or a
-   tool-call turn — and sends no schema at all; `facts` is the extraction's `{facts: [{key, value, confidence}]}` and
-   `mood` the proposal's `{valence_delta, arousal_delta, energy_delta}`, whose shapes the adapter owns with the
-   reply's. The schema is the request's, not the caller's to write: a caller names one, and the answer shapes stay
+   tool-call turn — and sends no schema at all; `facts` is the extraction's `{facts: [{key, value, confidence}]}`,
+   `mood` the proposal's `{valence_delta, arousal_delta, energy_delta}`, `photo_prompt` the photo tool's engineered
+   `{prompt, negative_prompt}` and `photo_verdict` its judgement `{accepted, fix}`, whose shapes the adapter owns with
+   the reply's. The schema is the request's, not the caller's to write: a caller names one, and the answer shapes stay
    the adapter's contract. A request with `tools` never sends a schema: llama.cpp applies one grammar per request, so
    a tool turn and a JSON object cannot share one. */
-enum class ResponseSchema : std::uint8_t { reply, facts, mood };
+enum class ResponseSchema : std::uint8_t { reply, facts, mood, photo_prompt, photo_verdict };
 
 /* The caller's own bound on one call, retries included: the reply keeps the client's configured 45 s and two
    retries, an extraction is one short extra call. Unset on the request, the configured policy applies — a bound can

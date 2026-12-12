@@ -57,9 +57,9 @@ it.
 
 **`tools`'s private `src/` is a ladder as well.** Its files live in `registry` (the name index and the catalog version a
 registration bumps), `validate` (the argument gate every call passes before a provider sees it), `providers` (a
-provider's `tools`/`execute` seam: the v1 and notes tools, one file each over the seam it reads, and the shared
-answer shapes they compile their JSON with) and `executor` (the one dispatch, with the per-call deadline and the result cap
-every provider inherits), in that dependency order.
+provider's `tools`/`execute` seam: the v1, notes and photo tools, one file each over the seam it reads, and the
+shared answer shapes they compile their JSON with) and `executor` (the one dispatch, with the per-call deadline and the
+result cap every provider inherits, and the stop that ends the work a call leaves behind), in that dependency order.
 
 The same `check_src_ladder.cmake` target in `lib/domains/tools/CMakeLists.txt` checks it. A phase that adds a provider
 family — the channel queries, the notes, the media, MCP — adds files under `providers/` and registers them in the
@@ -71,7 +71,8 @@ factory, never a file beside `src/`; a provider never reaches up into `executor/
 `search_text` tags Brain's retrieval index embeds and a request never carries), `ToolCall` (what the model asked for),
 `ToolResult` (the answer, `is_error` marking a refusal the model should read and recover from), `ToolInvocation` (whose
 turn, which chat and sender, which message the turn answers and which deadline) and `ToolCatalog` — and
-`core/tools/executor.hpp` the two-method query above them, `list_tools` and `execute`.
+`core/tools/executor.hpp` the query above them, `list_tools` and `execute`, and `stop`, the root's shutdown step for
+a tool whose work outlives its call.
 
 The catalog the registry holds is bounded at 32 built-in tools; the MCP phase raises the merged catalog to 64. Above
 the prompt's exposure bound Brain retrieves rather than truncates: `find_tools` is its own metatool and never reaches
@@ -86,7 +87,10 @@ The executor owns what every tool shares — the argument gate (a call whose arg
 `tool_arguments_invalid` before any provider runs), the per-call deadline taken from `ToolInvocation::timeout` and the 8
 KiB result cap, cut at a code point boundary — so a provider owns only its own fields, its own range checks and its
 answer; a call's failure is one stable `ErrorCode` (`tool_unknown`, `tool_arguments_invalid`, `tool_timeout`,
-`tool_unavailable`) and one log line carrying the trace, the tool and the code, never the arguments or the result.
+`tool_unavailable`) and one log line carrying the trace, the tool and the code, never the arguments or the result. A
+provider whose call answers before its work does — `take_photo`, whose picture is minutes of rendering — tracks that work
+and ends it in its `stop()`, which the executor's own forwards once the lane that issued the calls has stopped; a
+provider whose every call ends with `execute` needs nothing there.
 
 ## Adding an interaction
 

@@ -32,7 +32,7 @@ and `PRIVATE_DEPS` into private ones (the include path stops at the domain's own
 | `domains` | `channel_tg` | `core`, `aw::aw_tpl`, `aw::aw_tobus`, `fmt`, `ctre` | `qr`, `telemetry`, `platform`, `Td::TdStatic` |
 | `domains` | `brain` | `core`, `aw::aw_tobus`, `aw::aw_tpl`, `fmt` | `telemetry` |
 | `domains` | `tools` | `core`, `aw::aw_tpl`, `fmt` | `telemetry`, `nlohmann_json` |
-| — | `app` | `core`, `telemetry`, `channel_tg`, `brain`, `http`, `llm`, `fmt`, `aw::aw_tpl`, `aw::aw_tobus` | `platform`, `speech`, `comfy`, `storage`, `tools`, `build_info` |
+| — | `app` | `core`, `telemetry`, `channel_tg`, `brain`, `http`, `llm`, `fmt`, `aw::aw_tpl`, `aw::aw_tobus` | `platform`, `speech`, `comfy`, `character_spec`, `storage`, `tools`, `build_info` |
 
 Every row satisfies the layer rule by inspection: a `shared/` module links no `smlq_sfw::` target, an `infra/` one only
 `core`/`shared`/`infra`, a `domains/` one only `core`/`shared`/`infra`. The third-party columns are outside the rule, as
@@ -63,7 +63,7 @@ speech ─────> core, telemetry, http, sha256                the transcr
 comfy ──────> core, telemetry, http, platform              the image generator: one ComfyUI job from a template to a picture
 character_spec ─> core, telemetry                           the character brief: the specification the build embedded, read into core and scene sections
 http ───────> core, telemetry, libcurl                     the blocking POST and GET every adapter runs on, read whole or as it arrives
-tools ───────> core, telemetry                               implements core::IToolExecutor
+tools ───────> core, telemetry                               implements core::IToolExecutor: the seven read, note and reaction tools and take_photo
 storage ─────> core, telemetry, platform, sha256             implements core::IMemoryStore over SQLite
 telemetry ───> core, platform                                implements core::ITelemetry
 platform ────> nothing                                       links no domain and no library

@@ -120,5 +120,5 @@ server: a reply turn is plain assistant `content` (the mock's is one greeting), 
 `finish_reason` is what tells a complete turn from a cut one. The mock has no tool scenario: it answers no call turn,
 so a mock run never produces a tool call. `__files/t2i` and `__files/tts` hold response bodies for the image and voice
 features and get their mappings with the task that gives the double their protocols: the double answers no ComfyUI
-route, so a mock run starts no image server and nothing asks it for a picture
-([Photos](../todo/mvp_photos.md) and [Voice](../todo/mvp_voice.md)).
+route and no tool turn, so a mock run starts no image server and never asks for a picture; the voice feature gets its
+mappings with [Voice](../todo/mvp_voice.md).

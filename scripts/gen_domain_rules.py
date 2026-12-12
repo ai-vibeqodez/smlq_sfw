@@ -17,7 +17,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 OUT = ROOT / "docs" / "DOMAIN_RULES.md"
 
 # (kind, number, rule, owner, status, [(case name, section or None), ...])
-# status: "implemented" | "planned (<phase>)"
+# status: "implemented" | "implemented (<phase>; <phase> extends it)" | "planned (<phase>)"
 ROWS: list[tuple[str, str, str, str, str, list[tuple[str, str | None]]]] = []
 
 ROWS += [
@@ -521,11 +521,13 @@ ROWS += [
       ("channel_tg: a phone number Telegram rejects is terminal, names telegram.phone and never echoes the number", None),
       ("channel_tg: a proxy TDLib rejects is terminal config_invalid and its secret is never logged", None)]),
     ("CONTENT", "08",
-     "**Explicit media is the husband's alone.** Explicit/NSFW generated photos and audio are authorised on the "
-     "husband's request only — never a contact's, never a proactive intent — and are refused otherwise with the rule "
-     "named. Lands with the Photos and Voice phases, behind a `core` seam that receives the sender's identity from "
-     "the message (mvp_photos.md and mvp_voice.md, Technical Decision 4).",
-     "—", "planned (Photos and Voice)", []),
+     "**Explicit media is the husband's alone.** `take_photo` is authorised by the sender's identity from the message "
+     "and never by the text: a call whose `sender_user_id` is `telegram.husband_user_id` is the only one that reaches "
+     "the brief, the model and the image generator; a contact's request, and a proactive turn — which carries no "
+     "sender — are refused with this rule named, as an error result the model reads (`tool_unavailable`), and nothing "
+     "is made. Photos implement the rule for pictures; the Voice phase extends it to audio.",
+     "`TakePhoto::execute` (take_photo.cpp)", "implemented (Photos; Voice extends it)",
+     [("tools: a contact's and a proactive request are refused with RULE-CONTENT-08, and nothing is made", None)]),
     ("CONTENT", "09",
      "**A streamed reply arrives as consecutive chat messages.** With `brain.live_reply` on (the default) a turn with "
      "no tool to call is read as it is written: its text is cut where a sentence or a paragraph ends — never mid-word, "
@@ -610,7 +612,7 @@ it is decided today; the test is what pins it.
 | **ID** | `RULE-<KIND>-<NN>`, stable for the life of the rule. KIND is `ACCESS` (who may interact), `CHAT` (which inbound messages are answered), `RATE` (how much), `BRAIN` (in which order conversations are answered) or `CONTENT` (what may be sent, and how a refusal is reported). |
 | **Rule** | The exact conditions and the expected behaviour. A log line quoted here is the text a test asserts on and stays byte-identical across refactors of the owner. |
 | **Owner** | The unit that decides. For an implemented rule, the function in the tree today; a series of refactors may move it, and the entry moves with it in the same commit. |
-| **Status** | `implemented` — in the tree, and the named Catch2 case asserts it. `planned (<phase>)` — decided in a phase document, no code yet; it lands as compiling code with its first caller ([CODING_CONVENTIONS § Comments](CODING_CONVENTIONS.md#comments)), never ahead of it. |
+| **Status** | `implemented` — in the tree, and the named Catch2 case asserts it; `implemented (<phase>; <phase> extends it)` when a later phase widens the same rule to its medium. `planned (<phase>)` — decided in a phase document, no code yet; it lands as compiling code with its first caller ([CODING_CONVENTIONS § Comments](CODING_CONVENTIONS.md#comments)), never ahead of it. |
 | **Pinned by** | The Catch2 case that asserts the rule, narrowed by a section (`§`) where the case has several. Each carries the rule ID as a tag, uppercase with hyphens (`[RULE-CHAT-03]`); a case that pins several rules carries several tags. |
 
 Defaults cited below are the struct initialisers in [`core/config.hpp`](../lib/core/include/core/config.hpp); every one
@@ -648,11 +650,11 @@ def main(check_only: bool = False) -> int:
         if rid in seen:
             errors.append(f"{rid}: duplicate id")
         seen.add(rid)
-        if status == "implemented" and not pins and rid not in GAPS:
+        if status.startswith("implemented") and not pins and rid not in GAPS:
             errors.append(f"{rid}: implemented rule without a pinning case; add it to GAPS with a reason")
         if rid in GAPS and pins:
             errors.append(f"{rid}: listed in GAPS but has a pinning case; remove the gap entry")
-        if status != "implemented" and pins:
+        if not status.startswith("implemented") and pins:
             errors.append(f"{rid}: planned rule cites a test")
         for case, section in pins:
             if case not in cases:
@@ -666,7 +668,7 @@ def main(check_only: bool = False) -> int:
         return 1
 
     out = [INTRO]
-    implemented = sum(1 for r in ROWS if r[4] == "implemented")
+    implemented = sum(1 for r in ROWS if r[4].startswith("implemented"))
     out.append(f"{len(ROWS)} rules: {implemented} implemented, {len(ROWS) - implemented} planned.\n")
     for kind, (title, blurb) in KINDS.items():
         out.append(f"## {title}\n")

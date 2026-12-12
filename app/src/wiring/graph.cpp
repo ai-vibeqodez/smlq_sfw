@@ -7,6 +7,7 @@
 #include "core/events/channel.hpp"
 #include "core/trace_id.hpp"
 #include "brain/tracing_llm_client.hpp"
+#include "character_spec/character_spec.hpp"
 #include "comfy/comfy_client.hpp"
 #include "http/http_transport.hpp"
 #include "llm/llama_client.hpp"
@@ -138,10 +139,6 @@ std::expected<std::unique_ptr<Graph>, int> build_graph(const core::Config& confi
     /* The system prompt the reply is built on, behind the holder the reload thread writes: one value, so a swap is
        what the next generation reads rather than a second copy nothing updates. */
     graph->prompt_source = std::make_shared<ConfigPromptSource>(config.llm.system_prompt);
-    /* The tool executor: the domain owns the registry, the validation and the execution, the root only hands it the
-       channel's read side, the bus, the store and the client, and the catalog is the tools that build ships. The raw
-       client goes in, not the traced wrapper: a note's embedding is not a generation of a turn. */
-    graph->tools = tools::create_tool_executor(graph->telemetry, parts.queries, graph->bus, graph->memory, llm_client);
     /* Hearing's client, only when an operator named a speech server — an empty endpoint is the documented feature off
        — and with a transport of its own, because the LLM client owns its handle and its worker threads. The same
        transport breakage as the reply's is a configuration fault, not a crash. */
@@ -189,7 +186,7 @@ std::expected<std::unique_ptr<Graph>, int> build_graph(const core::Config& confi
     /* The image generator, from the `image` section: the ComfyUI server, its workflow templates and the directory
        a finished picture is written to. It has a transport of its own for the same reason as the two above — each
        client owns its handle and its worker threads — and the same transport breakage is the same configuration
-       fault. Nothing asks it for a picture until a tool does. */
+       fault. It is asked for a picture by `take_photo` alone. */
     auto image_transport = infra::http::make_curl_transport([] { return std::chrono::steady_clock::now(); });
     if (!image_transport) {
         tel::Critical("app: libcurl could not be initialised for the image generator");
@@ -207,6 +204,15 @@ std::expected<std::unique_ptr<Graph>, int> build_graph(const core::Config& confi
             co_return co_await aw::tpl::threading::tasks::async_sleep(delay, token);
         },
         infra::comfy::make_random_seed_fn());
+    /* The tool executor: the domain owns the registry, the validation and the execution, the root only hands it the
+     * channel's read side, the bus, the store and the client, and the catalog is the tools that build ships. The raw
+     * client goes in, not the traced wrapper: a note's embedding is not a generation of a turn, and neither is the
+     * prompt a photo is engineered by. The picture family is the three clients above plus the character spec — the
+     * specification the build embedded — and the husband's id, the identity `take_photo` authorises by. The describer
+     * is empty when vision is off, and the tool is then simply not registered. */
+    graph->tools = tools::create_tool_executor(graph->telemetry, parts.queries, graph->bus, graph->memory, llm_client,
+                                               {infra::character_spec::create_character_spec(), graph->image_generator,
+                                                describer, config.telegram.husband_user_id});
     auto created = brain::create_orchestrator(graph->bus, graph->telemetry, std::move(traced_llm), graph->memory,
                                               graph->deferred, graph->tools, graph->prompt_source,
                                               config.telegram.husband_user_id, config.facts, config.brain,

@@ -36,6 +36,7 @@ target_link_libraries(${PROJECT_NAME}_app
         aw::aw_tpl
         aw::aw_tobus
     PRIVATE
+        smlq_sfw::character_spec
         smlq_sfw::comfy
         smlq_sfw::platform
         smlq_sfw::speech

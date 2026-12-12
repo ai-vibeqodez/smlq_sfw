@@ -141,6 +141,10 @@ enum class ErrorCode : std::uint16_t {
     /* A job at an external service outlived its deadline — the image generator's ten minutes, its queue wait included.
        The job is cancelled and purged at the service where it supports that, and nothing is retried. */
     external_timeout = 907,
+    /* A generated picture the photo tool's acceptance check refused on the job's last attempt: the picture was made
+       and described, and no description of it was judged the character. Nothing is sent; the next picture is a new
+       request. The prompt, the description and the verdict's text are never in the message. */
+    photo_rejected = 908,
 };
 
 /* The one failure value of every std::expected-returning contract and of every terminal ChannelErrorEvent: a

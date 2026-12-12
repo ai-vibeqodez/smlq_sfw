@@ -7,6 +7,8 @@ aw_smlq_sfw__add_domain(tools
         src/providers/search_chats.cpp
         src/providers/search_messages.cpp
         src/providers/search_notes.cpp
+        src/providers/photo_prompt.cpp
+        src/providers/take_photo.cpp
         src/providers/tool_json.cpp
         src/providers/view_messages_around.cpp
         src/registry/tool_registry.cpp
@@ -15,6 +17,7 @@ aw_smlq_sfw__add_domain(tools
         tests/test_channel_tools.cpp
         tests/test_executor.cpp
         tests/test_notes_tools.cpp
+        tests/test_take_photo.cpp
     DEPS
         smlq_sfw::core
         aw::aw_tobus

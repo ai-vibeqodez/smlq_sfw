@@ -71,12 +71,26 @@ turn](EVENT_FLOW.md#3-the-intake-turns-a-request-into-a-turn), [MEMORY § Prompt
 [DOMAIN_BOUNDARIES § The tool contract crosses as a query](DOMAIN_BOUNDARIES.md#the-tool-contract-crosses-as-a-query),
 [RUNTIME § Health endpoint](RUNTIME.md#health-endpoint), and the notes in [MEMORY § Notes](MEMORY.md#notes)).
 
+**Photos** — she takes a picture: `take_photo` is the husband's alone (`RULE-CONTENT-08` — authorised by the sender's
+identity from the message and never by the text, so a contact's and a proactive request are refused with the rule named),
+answers the turn at once and runs the job on the pool: `core::ICharacterSpec::assemble(scene)` gives the identity core
+plus the scene modules of the specification the build embedded (`infra::character_spec`), one bounded side call
+engineers the positive and negative prompt from the brief, the conversation and the request, `infra::comfy::ComfyClient`
+renders one job from the `portrait_v1` template under `RULE-RATE-10`'s caps and writes `photo_<trace_id>.png` under
+`image.output_dir`, the describer inventories the picture and a second side call judges it — a rejected picture
+re-engineers the prompt, three attempts per job, and the accepted one leaves as a `SendPhotoCommand` for the channel to
+upload ([LLM § Drawing: the character brief](LLM.md#drawing-the-character-brief),
+[§ Drawing: the image generator](LLM.md#drawing-the-image-generator), [§ Drawing: the photo](LLM.md#drawing-the-photo),
+[Event flow § 4. The channel executes the reply](EVENT_FLOW.md#4-the-channel-executes-the-reply)).
+
 The flow is [Event flow](EVENT_FLOW.md), the reply's request and acceptance are the [LLM reply contract](LLM.md#the-reply-contract), and the rules are cataloged by `RULE-*` ID in [DOMAIN_RULES.md](DOMAIN_RULES.md). A delivered phase's plan is removed once its lasting decisions have a home in `docs/`: the bounded prompt and the conversation store now live in [MEMORY.md](MEMORY.md), Recall's embeddings and semantic section in [MEMORY.md § Recall](MEMORY.md#recall), the facts' store, extraction and prompt section in [MEMORY.md § Facts](MEMORY.md#facts), History import's command and cursor in [MEMORY.md § History import](MEMORY.md#history-import), Personality's profile, engine and typos in [MEMORY.md § Personality](MEMORY.md#personality), Live reload's watcher, reloadable set and thread in [RUNTIME § Live reload](RUNTIME.md#live-reload) and [CONFIGURATION § What a reload applies](CONFIGURATION.md#what-a-reload-applies), Mood's state, engine, proposal and prompt section in [MEMORY.md § Mood](MEMORY.md#mood), Initiative's policy, intent and turn in [Event flow § The proactive turn](EVENT_FLOW.md#the-proactive-turn) and [CONFIGURATION § Keys](CONFIGURATION.md#keys), and Presence's activity state, sleep gate and deferred queue in [Event flow § The deferred turn](EVENT_FLOW.md#the-deferred-turn), [MEMORY § Schema](MEMORY.md#schema) and [CONFIGURATION § Keys](CONFIGURATION.md#keys), Hearing's transcription client, transcript field and fallback in [LLM § Hearing: the speech client](LLM.md#hearing-the-speech-client) and [MEMORY § Prompt](MEMORY.md#prompt), and Seeing's describer, description field and fallback in [LLM § Seeing: the describer](LLM.md#seeing-the-describer), [MEMORY § Prompt](MEMORY.md#prompt) and [RULE-CHAT-14](DOMAIN_RULES.md#chat--which-inbound-messages-are-answered), Live replies' stream, cuts and
 delivery in [LLM § Streaming](LLM.md#streaming) and [Event flow § A reply sent while it is
 written](EVENT_FLOW.md#a-reply-sent-while-it-is-written), and Tools' loop, exposure, retrieval and notes in [Event flow §
 The intake turns a request into a turn](EVENT_FLOW.md#3-the-intake-turns-a-request-into-a-turn), [MEMORY § Prompt
 budget](MEMORY.md#prompt-budget), [MEMORY § Notes](MEMORY.md#notes) and [DOMAIN_BOUNDARIES § The tool contract crosses as a
-query](DOMAIN_BOUNDARIES.md#the-tool-contract-crosses-as-a-query).
+query](DOMAIN_BOUNDARIES.md#the-tool-contract-crosses-as-a-query), and Photos' brief, generator and photo tool in
+[LLM § Drawing: the character brief](LLM.md#drawing-the-character-brief), [§ Drawing: the image generator](LLM.md#drawing-the-image-generator)
+and [§ Drawing: the photo](LLM.md#drawing-the-photo).
 
 ## Planned phases
 
@@ -85,12 +99,11 @@ Each phase is one release: one major feature, its tests, its docs, and the remov
 | # | Phase | Release delivers |
 |---|---|---|
 | 1 | [MCP](../todo/mvp_mcp.md) | configured MCP servers contribute tools without MCP details reaching Brain |
-| 2 | [Photos](../todo/mvp_photos.md) | generated photos through ComfyUI |
-| 3 | [Voice](../todo/mvp_voice.md) | voice messages through Piper |
-| 4 | [Web](../todo/mvp_web.md) | configured public content she can discuss |
-| 5 | [Contacts](../todo/mvp_contacts.md) | contacts, the block list and her profile, owner-confirmed |
-| 6 | [Messages](../todo/mvp_messages.md) | message operations and file transfer, owner-confirmed |
-| 7 | [Groups](../todo/mvp_groups.md) | groups and channels she joins and moderates |
+| 2 | [Voice](../todo/mvp_voice.md) | voice messages through Piper |
+| 3 | [Web](../todo/mvp_web.md) | configured public content she can discuss |
+| 4 | [Contacts](../todo/mvp_contacts.md) | contacts, the block list and her profile, owner-confirmed |
+| 5 | [Messages](../todo/mvp_messages.md) | message operations and file transfer, owner-confirmed |
+| 6 | [Groups](../todo/mvp_groups.md) | groups and channels she joins and moderates |
 | — | [Release](../todo/mvp_release.md) | the production deployment of all of it |
 
 Presence landed before Tools, so the tool loop and the live-reply chunks are stages of the one pipeline the deferred
@@ -113,7 +126,7 @@ to the planned phase that owns them, and the table names where each lands.
 | `128` | A note is stored and found by keyword or meaning | [Tools](MEMORY.md#notes) |
 | `129` | `remember_note` and `search_notes` | [Tools](MEMORY.md#notes) |
 | `130` | A transcript or description is stored and searchable | Hearing, Seeing |
-| `131` | The character spec is an identity core plus scene modules | [Photos](../todo/mvp_photos.md) |
+| `131` | The character spec is an identity core plus scene modules | [Photos](LLM.md#drawing-the-character-brief) |
 | `132` | Web documents are chunked and the turn retrieves the best | [Web](../todo/mvp_web.md) |
 
 ## How the tree grows

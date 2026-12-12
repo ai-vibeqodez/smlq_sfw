@@ -107,6 +107,7 @@ enum class ToolName : std::uint8_t {
     react_with_emoji,
     remember_note,
     search_notes,
+    take_photo,
     find_tools
 };
 /* `ok` = the call answered; `refused` = the tool declined with a result the model reads and corrects from;
@@ -215,6 +216,8 @@ enum class GeneratedMediaKind : std::uint8_t { image };
         return "remember_note";
     case ToolName::search_notes:
         return "search_notes";
+    case ToolName::take_photo:
+        return "take_photo";
     case ToolName::find_tools:
         return "find_tools";
     }

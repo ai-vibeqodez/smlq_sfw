@@ -56,6 +56,12 @@ struct E2eModel final : cllm::ILLMClient {
         case cllm::ResponseSchema::mood:
             response.text = R"({"valence_delta":0.0,"arousal_delta":0.0,"energy_delta":0.0})";
             break;
+        case cllm::ResponseSchema::photo_prompt:
+            response.text = R"({"prompt":"P","negative_prompt":"N"})";
+            break;
+        case cllm::ResponseSchema::photo_verdict:
+            response.text = R"({"accepted":true,"fix":""})";
+            break;
         }
         co_return response;
     }

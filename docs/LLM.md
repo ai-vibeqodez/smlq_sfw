@@ -177,7 +177,10 @@ back in `GenerateResponse::text` for `brain::TurnPipeline` to range-check:
 - `facts` sends `{facts: [{key, value, confidence}]}` — at most three facts, a key of at most 64 characters, a value of
   at most 512, a confidence in 0..1 ([MEMORY.md § Facts](MEMORY.md#facts));
 - `mood` sends the reply's proposal, `{valence_delta, arousal_delta, energy_delta}`, three numbers in −1..1
-  ([MEMORY.md § Mood](MEMORY.md#mood)).
+  ([MEMORY.md § Mood](MEMORY.md#mood));
+- `photo_prompt` sends the photo tool's engineered prompt, `{prompt, negative_prompt}`, each at most 2,000 code points,
+  and `photo_verdict` its judgement of a picture, `{accepted, fix}` with a `fix` of at most 600 characters
+  ([§ Drawing: the photo](#drawing-the-photo)).
 
 A request may also carry its own `bound` — a deadline, a retry count and an output reserve — which narrows the
 configured 45 s, two and 1,024 and never widens them; the extraction's is 10 s and one retry, the proposal's 10 s, no
@@ -237,8 +240,8 @@ of its own and not Hearing's.
 `infra::character_spec::CharacterSpec` answers `core::ICharacterSpec`. The character specification —
 `tools/ComfyUI/character_spec.md`, one file in the tree — is read when CMake configures, into a generated header, and
 compiled into the module: the binary carries the text, no run opens a path and no setting names one, and a checkout
-without the file fails the configure. The composition root injects what `create_character_spec()` returns into the tool
-that engineers a picture's prompt; until that tool arrives, nothing asks for a brief.
+without the file fails the configure. The composition root injects what `create_character_spec()` returns into `take_photo`, which asks
+for a brief for every picture ([§ Drawing: the photo](#drawing-the-photo)).
 
 **The grammar.** Every `## ` section of the file is one block, and its `* **Index:**` line is the machine-readable half:
 `core`, or `scene · tags: …`. A brief is the `# ` title and then its sections in file order, each the heading over its
@@ -313,8 +316,7 @@ only ever this job. Nothing is retried: a second job would be a second picture.
 
 **The picture.** The client writes it to `image.output_dir` as `photo_<trace_id>.png`, in a directory made owner-only
 on first use, and answers its path — for the channel to upload, never for Brain to read — and its bytes, for a check
-made against it. The tool that asks for a picture arrives with the rest of the [Photos](../todo/mvp_photos.md) phase;
-until then the generator is built with the graph and asked by nothing.
+made against it. `take_photo` is its one caller ([§ Drawing: the photo](#drawing-the-photo)).
 
 Each request is one `image_generation_total{status}` increment — `ok`, `job_fail`, `output_invalid` or `timeout` — and
 one `image_job_latency_seconds` observation, its wait included; a request that shutdown cancelled throws and moves
@@ -326,6 +328,50 @@ the byte count and the picture's size; `comfy: job waiting for its turn` at Debu
 the trace and the code; `comfy: job timed out` — in the queue or after its submission — and `comfy: could not give the
 job up` at Warn. A refusal names the rule a template broke, by node and input, and never a value: no line at any level
 carries a prompt, the bytes, the graph or a model file name.
+
+## Drawing: the photo
+
+`take_photo` — `tools::TakePhoto`, one provider of `domains/tools` — is the generator's one caller. A call is
+`{"scene": "…"}` with an optional `style` of `casual`, `portrait` or `romantic`, and it answers at once: the turn is
+told the photo is rendering (`{"ok":true,"status":"rendering"}`) and writes its reply, while the job runs on the pool for
+as long as the picture takes — a render is minutes behind a lane that answers one conversation at a time, so nothing in
+the tool loop waits for it. The job outlives the turn, and the executor's `stop()` is what ends one still running at
+shutdown ([RUNTIME § Startup and shutdown](RUNTIME.md#startup-and-shutdown)).
+
+**The gate.** `RULE-CONTENT-08`: the call is authorised by the sender's identity from the message and never by its text —
+whether a scene is explicit is not the tool's to judge — so only a call whose `sender_user_id` is
+`telegram.husband_user_id` goes on. A contact's request, and a proactive turn (which carries no sender), are refused
+with the rule named, as an error result the model reads (`tool_unavailable`), and nothing is made. The tool is registered
+only when the character spec, the generator and the describer are all present: with vision off there is nothing to judge
+a picture by, and the catalog is the set that can answer.
+
+**The brief and the conversation.** The job asks `ICharacterSpec::assemble(scene + " " + style)` for the brief and the
+store for the chat's newest eight messages, each cut to 160 code points and read oldest first; a store failure is one
+`Warn` and the prompt is engineered without them.
+
+**The engineering.** One side call with the `photo_prompt` schema over an instruction, the brief, the conversation and
+the request: the model writes the two prompts the generator takes — the identity core in every prompt, the scene modules
+the request needs, the mirroring rules applied literally — each cut to the generator's 2,000-code-point bound. The bound
+is the reply's 45 s with one retry and 512 tokens.
+
+**The picture, the description, the verdict.** The picture is generated from `portrait_v1`, the one template this build
+asks for, with a seed of the client's own per attempt; it is described once under the tool's instruction — an inventory
+in the specification's terms, the sides as the viewer sees them, which is what the verdict reads against the mirroring
+rules — and a second side call, the `photo_verdict` schema (20 s, one retry, 64 tokens), judges the description against
+the brief and the request. An accepted picture is the one delivered: one `SendPhotoCommand` with the generator's path and
+no caption
+([EVENT_FLOW § 4. The channel executes the reply](EVENT_FLOW.md#4-the-channel-executes-the-reply)). A rejected one
+re-engineers the prompt — the next engineering call reads the description and the correction — for at most three
+pictures per job; a job that never passes is `photo_rejected` (908), one `Error` line, and nothing is sent. A generator
+failure ends the job at once with its code, and nothing is retried: a second job would be a second picture. A describer
+or a judge that cannot answer is one `Warn`, and the picture is sent as generated — the check is the picture's quality
+gate, not a condition for sending one. Each attempt is a job to the generator, so its caps (`RULE-RATE-10`) count it.
+
+**What the tool logs.** `tools: photo job started`, `prompt engineered`, `photo judged`, `photo attempt` and `photo job
+cancelled` at Debug, `tools: photo ready` at Info with the attempts it took; `photo not described` and `photo not judged`
+at Warn; `photo job failed` at Error with the trace, the attempts and the code, and `photo job ended in an exception`
+at Error. Every line carries the trace and nothing else of the job: never the prompt, the negative prompt, the brief,
+the description, the correction, the path or the bytes.
 
 ## What pins this contract
 
@@ -351,3 +397,11 @@ with `comfy_caps_test.cpp` the client end to end through a scripted transport �
 failure and its code, the cancel, the counters, and that no log line carries the prompt, the picture or the graph.
 `comfy_workflow_fuzz` and `comfy_job_fuzz` drive the template and the server's answers with arbitrary bytes
 ([FUZZING](FUZZING.md#targets)). The double speaks none of it: it answers no ComfyUI route.
+
+`lib/infra/llm/tests/photo_schema_test.cpp` pins the two photo request bodies field by field. `lib/domains/tools/tests/
+test_take_photo.cpp` pins the gate and the job through the production executor over a real bus: the husband's request
+engineered from the brief, the conversation and the request, generated, judged and delivered; the re-engineering against
+what a rejected picture showed, three attempts and no fourth; `photo_rejected`; a generator failure and a model failure
+as one code and no message; a picture the describer cannot answer for sent as generated; the arguments that start no
+job; the family that registers the tool; the stop that ends a job still rendering; and that no prompt, description,
+path or byte reaches a log line.

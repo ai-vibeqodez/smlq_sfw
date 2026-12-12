@@ -1,4 +1,4 @@
-/** @file llama_request.cpp /v1/chat/completions body: the messages, the native `tools` payload or the facts/mood JSON
+/** @file llama_request.cpp /v1/chat/completions body: the messages, the native `tools` payload or a side call's JSON
     Schema, never both; `stream` says whether the server writes the reply as it goes */
 
 #include "llm/llama_client.hpp"
@@ -13,8 +13,9 @@
 
 namespace aw::smlq_sfw::infra::llm {
 
-/* The two schemas a structured side call owns, because they are the wire contract and nobody else writes one: the
-   extraction's facts array (docs/MEMORY.md § Facts) and the mood proposal (§ Mood). The caller names one; the handler
+/* The schemas a structured side call owns, because they are the wire contract and nobody else writes one: the
+   extraction's facts array (docs/MEMORY.md § Facts), the mood proposal (§ Mood) and the photo tool's two — the
+   engineered prompt and the verdict on a picture (docs/LLM.md § Drawing: the photo). The caller names one; the caller
    range-checks the answer against the same bounds. The reply is not one of them — a reply turn is plain text or a tool
    call, and `ResponseSchema::reply` sends no `response_format` at all. */
 namespace {
@@ -48,6 +49,46 @@ nlohmann::json mood_schema() {
             {"additionalProperties", false},
             {"required", json::array({"valence_delta", "arousal_delta", "energy_delta"})},
             {"properties", {{"valence_delta", component}, {"arousal_delta", component}, {"energy_delta", component}}}};
+}
+
+/* The photo tool's engineered prompt: two strings, each within the image generator's own bound on a prompt
+   (docs/LLM.md § Drawing: the image generator), so a server that honours the schema cannot answer a prompt the
+   generator would refuse. The negative prompt may be empty — a template that encodes none ignores it. */
+nlohmann::json photo_prompt_schema() {
+    using nlohmann::json;
+    return {{"type", "object"},
+            {"additionalProperties", false},
+            {"required", json::array({"prompt", "negative_prompt"})},
+            {"properties",
+             {{"prompt", {{"type", "string"}, {"minLength", 1}, {"maxLength", 2000}}},
+              {"negative_prompt", {{"type", "string"}, {"maxLength", 2000}}}}}};
+}
+
+/* A judgement, not prose: whether the picture is the character in the scene, and when it is not, the one instruction
+   that corrects the next prompt. The caller decides what an accepted picture costs; the server only names it. */
+nlohmann::json photo_verdict_schema() {
+    using nlohmann::json;
+    return {{"type", "object"},
+            {"additionalProperties", false},
+            {"required", json::array({"accepted", "fix"})},
+            {"properties", {{"accepted", {{"type", "boolean"}}}, {"fix", {{"type", "string"}, {"maxLength", 600}}}}}};
+}
+
+/* The schema a request names and the name llama.cpp logs it under. */
+[[nodiscard]] std::pair<const char*, nlohmann::json> side_call_schema(core::llm::ResponseSchema schema) {
+    switch (schema) {
+    case core::llm::ResponseSchema::facts:
+        return {"facts", facts_schema()};
+    case core::llm::ResponseSchema::mood:
+        return {"mood", mood_schema()};
+    case core::llm::ResponseSchema::photo_prompt:
+        return {"photo_prompt", photo_prompt_schema()};
+    case core::llm::ResponseSchema::photo_verdict:
+        return {"photo_verdict", photo_verdict_schema()};
+    case core::llm::ResponseSchema::reply:
+        break;
+    }
+    return {"reply", nlohmann::json::object()};
 }
 
 /* One tool as OpenAI's `tools` array describes it. The parameters travel as the JSON Schema the provider wrote; a
@@ -105,9 +146,7 @@ std::string make_chat_completion_body(const core::llm::GenerateRequest& request,
             tools.push_back(tool_spec(spec));
         body.update(json{{"tools", std::move(tools)}, {"tool_choice", "auto"}, {"parallel_tool_calls", true}});
     } else if (request.response_schema != core::llm::ResponseSchema::reply) {
-        const char* name = request.response_schema == core::llm::ResponseSchema::facts ? "facts" : "mood";
-        const json schema =
-            request.response_schema == core::llm::ResponseSchema::facts ? facts_schema() : mood_schema();
+        const auto& [name, schema] = side_call_schema(request.response_schema);
         body.update(
             json{{"response_format", json{{"type", "json_schema"},
                                           {"json_schema", {{"name", name}, {"strict", true}, {"schema", schema}}}}}});

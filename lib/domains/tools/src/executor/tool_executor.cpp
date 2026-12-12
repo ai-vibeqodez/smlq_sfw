@@ -5,6 +5,7 @@
 
 #include "providers/channel_tools.hpp"
 #include "providers/notes_tools.hpp"
+#include "providers/take_photo.hpp"
 #include "validate/arguments.hpp"
 
 #include "telemetry/logger.hpp"
@@ -111,6 +112,11 @@ core::ToolCatalog ToolExecutor::list_tools(core::TraceId) const {
     return registry_.catalog();
 }
 
+void ToolExecutor::stop() {
+    for (const auto& provider : providers_)
+        provider->stop();
+}
+
 tasks::Task<std::expected<core::ToolResult, core::Error>> ToolExecutor::execute(core::ToolInvocation invocation,
                                                                                 threading::CancellationToken cancel) {
     /* The label is read before the call, from the registry: a name the model wrote becomes a series only through the
@@ -193,11 +199,15 @@ std::shared_ptr<core::IToolExecutor> create_tool_executor(std::shared_ptr<core::
                                                           std::shared_ptr<core::channel::IChannelQueries> queries,
                                                           std::shared_ptr<aw::tobus::IEventBus> bus,
                                                           std::shared_ptr<core::IMemoryStore> memory,
-                                                          std::shared_ptr<core::llm::ILLMClient> llm) {
+                                                          std::shared_ptr<core::llm::ILLMClient> llm, PhotoDeps photo) {
     /* The one place a concrete provider may be named: a build's provider set is added here with the phase that ships
        it, and nothing above this factory names one. A family whose seam is absent registers no tool — a state
        `ChannelParts` allows and a real channel never is — so the catalog is the set that can actually answer. */
     auto executor = std::make_shared<ToolExecutor>(std::move(telemetry), std::chrono::steady_clock::now);
+    /* The picture family keeps its own handles to the three the families below move from. */
+    const auto photo_bus = bus;
+    const auto photo_memory = memory;
+    const auto photo_llm = llm;
     if (!queries) {
         tel::Warn("tools: no channel read side — the channel tools are not registered");
     } else {
@@ -216,6 +226,17 @@ std::shared_ptr<core::IToolExecutor> create_tool_executor(std::shared_ptr<core::
     } else {
         executor->add_provider(make_remember_note_tool(memory, llm));
         executor->add_provider(make_search_notes_tool(std::move(memory), std::move(llm)));
+    }
+    /* The photo family: a picture is engineered, generated and judged, so the spec, the generator, the describer, the
+     * store, the client and the bus are all of a piece — any one missing and the tool is not registered rather than
+     * registered to answer a refusal. */
+    if (!photo.spec || !photo.generator || !photo.describer) {
+        tel::Warn("tools: no character spec, image generator or describer — take_photo is not registered");
+    } else if (!photo_bus || !photo_memory || !photo_llm) {
+        tel::Warn("tools: no bus, note store or model client — take_photo is not registered");
+    } else {
+        executor->add_provider(make_take_photo_tool(
+            {photo_bus, photo_memory, photo_llm, photo.spec, photo.generator, photo.describer, photo.husband_user_id}));
     }
     return executor;
 }

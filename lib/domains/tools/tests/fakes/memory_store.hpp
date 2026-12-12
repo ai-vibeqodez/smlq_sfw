@@ -62,6 +62,14 @@ struct FakeMemoryStore final : core::IMemoryStore {
     std::vector<Attached> attachments;
     std::vector<KeywordQuery> keyword_queries;
     std::vector<SemanticQuery> semantic_queries;
+    /* The conversation window a photo is engineered with: what `recent` was asked and what it answered. */
+    struct RecentQuery {
+        core::ChatId chat_id;
+        std::size_t limit;
+    };
+    std::vector<RecentQuery> recent_queries;
+    std::vector<core::MemoryMessage> window;
+    std::optional<core::Error> recent_failure;
 
     /* The calls in the order they ran, shared with the model fake: that is how a case pins store-then-embed. */
     std::vector<std::string>* steps = nullptr;
@@ -113,8 +121,10 @@ struct FakeMemoryStore final : core::IMemoryStore {
         co_return std::expected<void, core::Error>{};
     }
     [[nodiscard]] tasks::Task<std::expected<std::vector<core::MemoryMessage>, core::Error>>
-    recent(core::TraceId, core::ChatId, std::size_t) override {
-        co_return std::vector<core::MemoryMessage>{};
+    recent(core::TraceId, core::ChatId chat_id, std::size_t limit) override {
+        recent_queries.push_back(RecentQuery{chat_id, limit});
+        if (recent_failure) co_return std::unexpected(*recent_failure);
+        co_return window;
     }
     [[nodiscard]] tasks::Task<std::expected<std::vector<core::SearchHit>, core::Error>>
     similar_messages(core::TraceId, core::ChatId, std::string, std::vector<float>, std::size_t) override {

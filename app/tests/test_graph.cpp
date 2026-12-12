@@ -62,18 +62,21 @@ TEST_CASE("app: the graph builds with the tool executor injected", "[app]") {
 
     /* The executor is the tools domain's own product, held as `core`'s query so the root links no provider and Brain
        the domain not at all. This channel has no read side, so the channel family registers nothing — and the notes
-       tools still do, because they need only the store and the client the graph already built. */
+       tools still do, because they need only the store and the client the graph already built. The picture family
+       registers too: the graph built the character spec, the generator and — vision being on by default — the
+       describer, and injected all three with the husband's id. */
     REQUIRE((*graph)->tools != nullptr);
     const auto catalog = (*graph)->tools->list_tools("0123456789abcdef");
-    REQUIRE(catalog.version == 2);
-    REQUIRE(catalog.specs.size() == 2);
+    REQUIRE(catalog.version == 3);
+    REQUIRE(catalog.specs.size() == 3);
     REQUIRE(catalog.specs.at(0).name == "remember_note");
     REQUIRE(catalog.specs.at(1).name == "search_notes");
+    REQUIRE(catalog.specs.at(2).name == "take_photo");
     /* And it reached Brain: the graph's factory built the orchestrator over the pipeline that holds it. */
     REQUIRE((*graph)->orchestrator != nullptr);
 
     /* The image generator is the ComfyUI client the `image` section configures — `infra::comfy`'s own product behind
-       `core`'s query — present in every graph, asked only when a tool requests a picture. */
+       `core`'s query — present in every graph, asked by `take_photo` alone. */
     const auto& image = (*graph)->image_generator;
     REQUIRE(image != nullptr);
     REQUIRE(dynamic_cast<const aw::smlq_sfw::infra::comfy::ComfyClient*>(image.get()) != nullptr);

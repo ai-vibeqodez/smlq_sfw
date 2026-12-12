@@ -168,7 +168,7 @@ Every label value is a fixed enum:
 - `llm_requests_total{status="ok|unavailable|timeout|rate_limited|invalid_response"}`;
 - `media_received_total{kind="voice|photo|sticker|video_note|video|document|unknown",status="accepted|dropped"}` and
   `transcription_requests_total{status="ok|error|timeout"}` and `vision_requests_total{status="ok|error|timeout"}`;
-- `tool_calls_total{tool="list_chats|view_messages_around|search_messages|search_chats|react_with_emoji|remember_note|search_notes|find_tools|unknown",status="ok|refused|error"}`
+- `tool_calls_total{tool="list_chats|view_messages_around|search_messages|search_chats|react_with_emoji|remember_note|search_notes|take_photo|find_tools|unknown",status="ok|refused|error"}`
   — the tool label is the registry's own enum, plus Brain's `find_tools` metatool, never a name, an argument or a result
   the model wrote;
 - `tool_lookup_total{status="ok|empty|fallback"}` — one retrieval lookup by what its ranking produced; the intent, the
@@ -379,10 +379,11 @@ Shutdown is the order [runtime.cpp](../app/src/runtime.cpp) encodes and
 `channel->stop_accepting()` → the deferred tick's cancellation, joined, so
 the turn its last pass published is served by a lane that still runs → the proactive tick's cancellation, joined →
 the **turn intake's `stop()`**, so no request is published after the turn handler's subscription is gone → Brain's
-`stop()` (which joins its lane and delivers what it published on the way out) → the trace writer → the reload thread →
-the bus's `drain()` → `channel->stop()` → the writer's subscriptions → the retention coroutine → the start guard →
-one last `drain()` and the channel-error subscription. A stop that ran in another order would leave a publisher
-working after its consumer was gone.
+`stop()` (which joins its lane and delivers what it published on the way out) → the tool executor's `stop()`, which
+cancels and joins every photo job a turn left running, the last publisher of a photo command → the trace writer → the
+reload thread → the bus's `drain()` → `channel->stop()` → the writer's subscriptions → the retention coroutine → the
+start guard → one last `drain()` and the channel-error subscription. A stop that ran in another order would leave a
+publisher working after its consumer was gone.
 
 ## Live reload
 

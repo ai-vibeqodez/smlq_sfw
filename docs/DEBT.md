@@ -9,7 +9,7 @@ deleting the marker and regenerating this page in the same commit, so the row go
 
 | Marker | File:line | Ceiling | Upgrade path |
 |---|---|---|---|
-| `illm_client.hpp` | `lib/core/include/core/llm/illm_client.hpp:89` | raw message text, no `search_document:`/`search_query:` prefix | a per-model prefix pair if recall quality binds. |
+| `illm_client.hpp` | `lib/core/include/core/llm/illm_client.hpp:90` | raw message text, no `search_document:`/`search_query:` prefix | a per-model prefix pair if recall quality binds. |
 | `config.cpp` | `lib/core/src/config/config.cpp:181` | the DOM and the file text keep unwiped secret copies | read the file in app or grant the edge |
 | `handler.hpp` | `lib/domains/brain/include/brain/handler.hpp:275` | a throw inside co_spawn strands its group count | make add transactional in aw::tpl. |
 | `mood_engine.cpp` | `lib/domains/brain/src/character/mood_engine.cpp:61` | the load and the write are two store calls, so two updates of one chat at the same instant lose one | Brain's one lane serialises a chat's turns; an update-and-return in the store when a second writer appears. |
@@ -23,7 +23,7 @@ deleting the marker and regenerating this page in the same commit, so the row go
 | `tg_channel_photo.cpp` | `lib/domains/channel_tg/src/channel/tg_channel_photo.cpp:52` | any file a command names is sent | confine the path to image.output_dir when a second producer appears. |
 | `channel_queries.hpp` | `lib/domains/channel_tg/src/queries/channel_queries.hpp:36` | 5 s is a fixed value | a telegram.* setting only if an operator must tune it. |
 | `channel_queries.hpp` | `lib/domains/channel_tg/src/queries/channel_queries.hpp:41` | 30 s is a fixed value | a media.* setting only if an operator must tune it. |
-| `tool_executor.cpp` | `lib/domains/tools/src/executor/tool_executor.cpp:153` | a hung provider outlives its call | a timer-only token cancelling the loser is the thorough form. |
+| `tool_executor.cpp` | `lib/domains/tools/src/executor/tool_executor.cpp:159` | a hung provider outlives its call | a timer-only token cancelling the loser is the thorough form. |
 | `job_gate.hpp` | `lib/infra/comfy/src/job_gate.hpp:26` | a waiter polls the gate every 250 ms | a condition-variable awaiter in tpl would wake it at once. |
 | `speech_transcriber.cpp` | `lib/infra/speech/src/speech_transcriber.cpp:63` | the multipart body copies the note | upgrade path: a curl_mime file part that streams the bytes. |
 | `history_importer.hpp` | `lib/infra/storage/include/storage/history_importer.hpp:45` | one serial embedding call per message | a batched request if a long import binds on latency. |

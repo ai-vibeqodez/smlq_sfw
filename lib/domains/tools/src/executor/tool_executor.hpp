@@ -45,6 +45,10 @@ public:
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<core::ToolResult, core::Error>>
     execute(core::ToolInvocation invocation, aw::tpl::threading::CancellationToken cancel) override;
 
+    /* Every provider's stop, in registration order: the one path's answer is the last thing a call does, so only a
+       provider that left work behind does anything here. */
+    void stop() override;
+
 private:
     /* The body, before the call is measured and counted: one `ToolStatus` comes out of what it answered. */
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<core::ToolResult, core::Error>>

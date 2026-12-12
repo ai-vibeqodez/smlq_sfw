@@ -4,12 +4,14 @@ What a picture request becomes: one ComfyUI job from the template on the shared 
 under `data/user`, then one photo in the chat. E2E-PHOTO-01..06 are `drive=graph` runs of the production
 `infra::comfy::ComfyClient` — the real template contract, job gate, wire reading and file writing — over a scripted
 transport, a clock that moves only when it is asked and a scratch tree, so a job's conversation with ComfyUI is two
-lists of answers and never a timer. E2E-PHOTO-07..10 are graph runs of the delivery: the production `channel_tg` over
-its fake `ITdClient`, with the in-process bus, the log capture and the recording `ITelemetry`. The section's refusals
-and the served families are a real process's to show: [Configuration](configuration.md) and
-[Observability](observability.md) hold those two cases.
+lists of answers and never a timer; the caller in them is the test, in production `take_photo` is (E2E-PHOTO-11..12).
+E2E-PHOTO-07..10 are graph runs of the delivery: the production `channel_tg` over its fake `ITdClient`, with the
+in-process bus, the log capture and the recording `ITelemetry`, the test the publisher of the photo command to the chat
+`500` under the trace `0123456789abcd00`, for a file of sixteen bytes; the delivered photo's message id is `4242`.
+[Configuration](configuration.md) and [Observability](observability.md) hold the refusals and the served families.
 
 **Sources:** [RULE-RATE-10](../DOMAIN_RULES.md#rate--how-much),
+[RULE-CONTENT-08](../DOMAIN_RULES.md#content--what-may-be-sent-and-how-a-refusal-is-reported),
 [RULE-CONTENT-04](../DOMAIN_RULES.md#content--what-may-be-sent-and-how-a-refusal-is-reported),
 [RULE-CONTENT-06](../DOMAIN_RULES.md#content--what-may-be-sent-and-how-a-refusal-is-reported),
 [LLM § Drawing: the image generator](../LLM.md#drawing-the-image-generator),
@@ -18,10 +20,7 @@ and the served families are a real process's to show: [Configuration](configurat
 [CONFIGURATION § Keys](../CONFIGURATION.md#keys), [DOCKER § Profiles](../DOCKER.md#profiles).
 
 Fixed ids: the chat `7`, the trace `0000000000000001`, the template `portrait_v1`, the prompt id ComfyUI answers
-`3f5a1c8e-0000-4000-8000-000000000001` (written `3f5a…` below), the saver node `9` and its file
-`smlq_sfw_00001_.png`. No tool asks the generator for a picture in this build: the test is the caller — and, in the
-delivery cases, the publisher of the photo command, to the chat `500` under the trace `0123456789abcd00`, for a file of
-sixteen bytes; the delivered photo's message id is `4242`.
+`3f5a1c8e-0000-4000-8000-000000000001` (written `3f5a…` below), the saver node `9` and its file `smlq_sfw_00001_.png`.
 
 ### E2E-PHOTO-01 — A job yields a validated picture
 - **Tag:** [auto-e2e] · drive=graph · source: RULE-RATE-10,
@@ -174,3 +173,27 @@ sixteen bytes; the delivered photo's message id is `4242`.
   - log: one `Error` line `channel_tg: sendPhoto rejected` with its `trace_id`, `chat_id=500` and
     `error_code=100 (channel_auth_fail)`
   - metrics: `tg_messages_sent_total{status="dropped"} += 1`
+
+### E2E-PHOTO-11 — The husband's picture request is answered at once, and the photo follows when it is ready
+- **Tag:** [auto-e2e] · drive=graph · source:
+  [LLM § Drawing: the photo](../LLM.md#drawing-the-photo)
+- **Setup:** vision on; the model scripted to answer the `photo_prompt` call with `{"prompt":"P","negative_prompt":"N"}`
+  and the `photo_verdict` call with `{"accepted":true,"fix":""}`; ComfyUI as in E2E-PHOTO-01
+- **Action:** the husband, the sender `5151`, sends `сделай фото в парке`
+- **Assert:**
+  - reply: the tool result `{"ok":true,"status":"rendering"}` reaches the model before any `/prompt`; one photo command
+    `SendPhotoCommand{trace_id, chat_id, path="…/user/photo_0000000000000001.png"}` with no caption follows it
+  - action: node `107`'s text is `P`; one description request under the tool's instruction; the `photo_prompt` request's
+    text carries the brief and the chat's newest messages, oldest first
+  - metrics: `tool_calls_total{tool="take_photo",status="ok"} += 1`; `image_generation_total{status="ok"} += 1`
+  - log: one `Info` line `tools: photo ready trace_id=0000000000000001 attempts=1`; no line at any level carries `P`, `N`, the description or the path
+
+### E2E-PHOTO-12 — A contact's picture request, or a proactive one, is refused with the rule and nothing is made
+- **Tag:** [auto-e2e] · drive=graph · source:
+  [RULE-CONTENT-08](../DOMAIN_RULES.md#content--what-may-be-sent-and-how-a-refusal-is-reported)
+- **Setup:** the model calls `take_photo`; the spec, the generator and the describer scripted as in E2E-PHOTO-11
+- **Action:** a contact the allowlist names asks `сделай фото`, then a proactive turn makes the same call with no sender
+- **Assert:**
+  - reply: the tool result is an error object whose `error` names `RULE-CONTENT-08`, its `code` `tool_unavailable`; no photo command
+  - action: no completion, no `/prompt` and no description request was made; the character spec was not asked
+  - metrics: `tool_calls_total{tool="take_photo",status="refused"} += 2`; `image_generation_total` unchanged

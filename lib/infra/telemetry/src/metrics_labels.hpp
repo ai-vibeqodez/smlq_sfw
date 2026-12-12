@@ -58,10 +58,11 @@ inline constexpr std::array<core::ProactiveSuppression, 7> kProactiveSuppression
     core::ProactiveSuppression::resource};
 /* Every tool a build ships, Brain's `find_tools` metatool included, plus the label an unregistered name is counted
    under: the series exist before the first call, so a dashboard does not come alive one tool at a time. */
-inline constexpr std::array<core::ToolName, 9> kToolNames{
+inline constexpr std::array<core::ToolName, 10> kToolNames{
     core::ToolName::unknown,         core::ToolName::list_chats,   core::ToolName::view_messages_around,
     core::ToolName::search_messages, core::ToolName::search_chats, core::ToolName::react_with_emoji,
-    core::ToolName::remember_note,   core::ToolName::search_notes, core::ToolName::find_tools};
+    core::ToolName::remember_note,   core::ToolName::search_notes, core::ToolName::take_photo,
+    core::ToolName::find_tools};
 inline constexpr std::array<core::ToolStatus, 3> kToolStatuses{core::ToolStatus::ok, core::ToolStatus::refused,
                                                                core::ToolStatus::error};
 /* What a `find_tools` lookup ranked: the metatool's own family, with the two fallbacks it can end in. */

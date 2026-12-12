@@ -13,6 +13,7 @@ aw_smlq_sfw__add_domain(llm
         tests/embedding_test.cpp
         tests/facts_schema_test.cpp
         tests/llm_test.cpp
+        tests/photo_schema_test.cpp
         tests/stream_test.cpp
         tests/validator_test.cpp
     DEPS

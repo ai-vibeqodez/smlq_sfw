@@ -39,6 +39,12 @@ public:
        `Error` rather than a result: the turn it belonged to is gone, so there is no model left to read one. */
     [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<ToolResult, Error>>
     execute(ToolInvocation invocation, aw::tpl::threading::CancellationToken cancel) = 0;
+
+    /* Ends the work a call left behind — a tool whose answer comes before its work does, so its job outlives the
+       turn — and returns once none is left. The composition root's shutdown step, called once the lane that issued
+       the calls has stopped and before the bus is drained; an executor whose every call ends with `execute` needs
+       nothing here. A call still inside `execute` is the caller's to end, through its token. */
+    virtual void stop() {}
 };
 
 } // namespace aw::smlq_sfw::core

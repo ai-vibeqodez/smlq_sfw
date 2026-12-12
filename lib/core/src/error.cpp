@@ -107,6 +107,8 @@ std::string_view Error::code_name() const noexcept {
         return "comfy_output_invalid";
     case ErrorCode::external_timeout:
         return "external_timeout";
+    case ErrorCode::photo_rejected:
+        return "photo_rejected";
     }
     return "unknown";
 }

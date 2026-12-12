@@ -139,9 +139,9 @@ response never ride the bus. One generation is a plain reply; every generation t
 per call through the executor, one `role: "tool"` message per call id and one more generation, bounded by
 `llm.tools.max_rounds` (4) rounds, 4 calls a round, 1,000 tokens of results in total, 10 s a tool and 90 s a message,
 with cancellation checked between rounds and between executions. The catalog is the tools the build registers —
-`list_chats`, `view_messages_around`, `search_messages`, `search_chats`, `react_with_emoji`, `remember_note` and
-`search_notes` — and the mode is the catalog's size against the prompt's exposure bound of eight tools and 1,200
-characters: a catalog that fits is offered whole, so the model calls a tool directly.
+`list_chats`, `view_messages_around`, `search_messages`, `search_chats`, `react_with_emoji`, `remember_note`,
+`search_notes` and `take_photo` — and the mode is the catalog's size against the prompt's exposure bound of eight tools
+and 1,200 characters: a catalog that fits is offered whole, so the model calls a tool directly.
 Above it the registry is **retrieved, never truncated**: round 1 offers the one metatool, `find_tools` (`intent`
 required, `mood` optional), and `brain::ToolIndex` embeds the catalog's own retrieval text — the name, the description
 and its Russian context tags — through the same `ILLMClient::embed` recall uses, lazily and all or nothing, so a lookup
@@ -156,6 +156,16 @@ Every generation is also one `llm_requests_total{status}` increment and one `llm
 observation, the turn's round count is one `llm_tool_rounds` observation, every call is one
 `tool_calls_total{tool,status}` and one `tool_latency_seconds{tool}`, and a lookup is one
 `tool_lookup_total{status}` ([RUNTIME § Health endpoint](RUNTIME.md#health-endpoint)).
+
+**A photo outlives its turn.** `take_photo` is the one tool whose work is not done when its call answers: a picture is
+minutes of rendering, and the lane answers one conversation at a time, so the call is authorised, validated and answered
+at once (`{"ok":true,"status":"rendering"}`) and the job — the brief, the engineered prompt, the generation, the
+description, the verdict, up to three attempts, the photo command — runs on the pool under the tool's own stop token,
+not the call's deadline ([LLM § Drawing: the photo](LLM.md#drawing-the-photo)). The turn writes its reply on that
+answer and ends; the photo arrives in the chat as its own command when it is ready; a job that fails is a code in the
+log and no message. At shutdown the lane is joined first, and the executor's `stop()` then cancels and waits for every
+job still running, before the bus is drained
+([RUNTIME § Startup and shutdown](RUNTIME.md#startup-and-shutdown)).
 
 **The reply.** Publish `SendMessageCommand{trace_id, chat_id, text = reply}` under the last message's `trace_id`, after
 the reply has gone through `brain::ReplyStyle` — the character's typos
@@ -172,7 +182,8 @@ extraction is one `Warn` and one `facts_rejected_total` increment ([MEMORY.md §
 
 **TgChannel** subscribes to `SendMessageCommand`, `SendTypingCommand`, `SetReactionCommand` and `SendPhotoCommand` in
 `start()` and turns them into TDLib `sendMessage` / `sendChatAction` / `setMessageReactions` / a photo's `sendMessage` —
-the reaction is one emoji on one message, the only Telegram state a tool changes in this phase.
+the reaction is one emoji on one message and the photo one file of the process's own disk, the two Telegram states a
+tool changes, each through its own command and never through a channel handle a tool could drive.
 
 A command with empty text or with attachments is rejected whole with an `Error` line (`channel_send_fail`), and a text
 over Telegram's 4096-character limit is sent as consecutive messages cut on a character boundary, the first of them the
