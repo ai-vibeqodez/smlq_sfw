@@ -18,7 +18,7 @@ lib/shared/       leaf utilities, link nothing smlq_sfw::: platform (OS primitiv
                   caches and the history import key by)
 lib/infra/        implementations behind a core interface, never on the bus: telemetry (logging, metrics,
                   health), llm (the llama.cpp HTTP adapter), speech, comfy (the ComfyUI job client), storage (the one SQLite
-                   conversation store). A module
+                   conversation store), character_spec (the character brief, embedded at build time). A module
                   arrives with the phase that first calls it, never ahead of it as a stub
 lib/domains/      isolated from one another, each reached only through core contracts: channel_tg (TDLib ↔ IChannel),
                   brain (business logic orchestrator), tools (the tool registry, validation and execution behind
@@ -32,8 +32,9 @@ mk/               the Makefile's modules, one per zone: build.mk, quality.mk, lo
                   and includes them (DEVELOPMENT § Build loop)
 docker/           the Compose graph: compose.yml (the base), the scenario overlays (local, local-wiremock, prod),
                   profiles/ (the depends_on fragments), the dev and CI Dockerfiles (DOCKER § Compose services)
-tools/            outside the build: the agent and ComfyUI specs, wiremock/ (mappings + __files for the http-mock
-                  test double, LOCAL § Test double for HTTP services) and evals/ (the AI eval datasets, EVALS)
+tools/            outside the build, but for ComfyUI/character_spec.md, which CMake embeds into infra/character_spec:
+                  the agent and ComfyUI specs, wiremock/ (mappings + __files for the http-mock test double, LOCAL
+                  § Test double for HTTP services) and evals/ (the AI eval datasets, EVALS)
 ```
 
 ## Layers

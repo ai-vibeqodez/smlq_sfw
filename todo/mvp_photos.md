@@ -22,7 +22,7 @@ The bot sends photos: on a request she generates an image through ComfyUI, check
 ### Prompt and acceptance
 
 - Engineering builds a positive/negative prompt from the character specification, the current conversation and the request; the same bounded generation call as the reply path keeps it in budget.
-- The specification is assembled from its identity core and the scene modules the request touches (task 131), never pasted whole: the face, freckles, piercing sides and mirroring rule are in every prompt, and the body, hair style and wardrobe follow the scene.
+- The specification is never pasted whole: the tool asks the injected query `core::ICharacterSpec::assemble(scene)` (task 131, [LLM § Drawing: the character brief](../docs/LLM.md#drawing-the-character-brief)) for its identity core plus the scene modules the request touches, and engineers the prompt from that brief — the face, freckles, piercing sides and mirroring rule are in every prompt, and the body, hair style and wardrobe follow the scene.
 - An accepted image is assessed with the delivered `IImageDescriber` ([LLM § Seeing: the describer](../docs/LLM.md#seeing-the-describer)) (downscaled, one description); a rejected image re-engineers the prompt, at most three attempts per job.
 - Generated files land under `data/user` and are sent through the channel's media command; explicit content is the husband's alone — `RULE-CONTENT-08`, behind a `core` seam that receives the sender's identity from the message.
 
@@ -42,8 +42,9 @@ The bot sends photos: on a request she generates an image through ComfyUI, check
 ## Target Modules & Interfaces
 
 - **Image**: `IImageGenerator`, `ImageGenerationRequest`, `ImageGenerationResponse`; the adapter in `lib/infra/comfy/`.
-- **Tools**: the `take_photo` tool in `domains/tools`, with the injected `core::ICharacterSpec` of task 131 and the
-  `IImageGenerator`/`IImageDescriber` queries of this phase.
+- **Tools**: the `take_photo` tool in `domains/tools`, with the injected query `core::ICharacterSpec::assemble(scene)`
+  of task 131 (`infra::character_spec::create_character_spec`) and the `IImageGenerator`/`IImageDescriber` queries of
+  this phase.
 - **Channel**: photo upload and send through the media command.
 - **Tables/files**: workflow templates under `ComfyUI-Shared/workflows/`; outputs under `data/user`.
 - **Metrics/tests**: workflow validation, job caps, deadline, acceptance retry bound, explicit-media refusal.

@@ -3,7 +3,8 @@
 `infra::llm::LlamaClient` answers `core::llm::ILLMClient`, `infra::speech::SpeechTranscriber` answers
 `core::media::ITranscriber` and `infra::comfy::ComfyClient` answers `core::image::IImageGenerator`. All three leave
 the process through `infra/http`; this page is the protocol each speaks and the failures each answers with — and, for
-the reply, the second protocol it can be asked in: read as it is written.
+the reply, the second protocol it can be asked in: read as it is written. `infra::character_spec` answers
+`core::ICharacterSpec` and leaves the process for nothing: the brief it assembles is text the build embedded.
 
 ## The reply contract
 
@@ -230,6 +231,42 @@ Each request is one `vision_requests_total{status}` increment and one `vision_la
 `error` or `timeout`; a cache hit and a refused empty image move neither. Descriptions are cached by the SHA-256 of the
 model, the prompt and the bytes, 1,000 entries or 64 MiB of the images they stand for, oldest evicted first, in a store
 of its own and not Hearing's.
+
+## Drawing: the character brief
+
+`infra::character_spec::CharacterSpec` answers `core::ICharacterSpec`. The character specification —
+`tools/ComfyUI/character_spec.md`, one file in the tree — is read when CMake configures, into a generated header, and
+compiled into the module: the binary carries the text, no run opens a path and no setting names one, and a checkout
+without the file fails the configure. The composition root injects what `create_character_spec()` returns into the tool
+that engineers a picture's prompt; until that tool arrives, nothing asks for a brief.
+
+**The grammar.** Every `## ` section of the file is one block, and its `* **Index:**` line is the machine-readable half:
+`core`, or `scene · tags: …`. A brief is the `# ` title and then its sections in file order, each the heading over its
+prose — the Index line is for the parser, and so is everything before the first heading but the title, the comment
+addressed to whoever edits the file.
+
+**The selection.** `assemble(scene)` takes the request's wording and the conversation around it, and answers the core
+sections plus the scene sections whose tags the wording contains — lowercased on both sides, the Cyrillic block
+included, and matched as substrings, so the file lists the word forms a request uses. When no tag matches, every scene
+section is in the brief: which modules the scene needs is not known, and none is left out.
+
+**The bound.** A brief is at most 2,000 tokens, by the prompt budget's estimate of one token per three UTF-8 bytes
+([MEMORY § Prompt budget](MEMORY.md#prompt-budget)). Over it a scene section goes, the last in the file first, and a
+core one never does — the core alone may exceed the bound, and still names the face. The shipped specification is under
+the bound whole, so it is for one that grows.
+
+**What it logs.** `character_spec: read N sections` at Debug when the text is read, and `character_spec: brief
+assembled` at Debug for every brief, with its core, scene and dropped counts and its token estimate. A text the module
+cannot read — a section with no Index line or two, a line that names neither role, a `scene` line with no tag, no
+`## ` heading — is one `Warn`, naming the section when there is one, and the whole text from then on: the brief loses
+its focus and a picture is still made. An identity core over the bound on its own is one `Warn` the same way. No line
+at any level carries the wording or the brief — nothing of the text but a heading the module could not read.
+
+**What pins this contract.** `lib/infra/character_spec/tests/character_spec_brief_test.cpp` pins the shape of a brief
+against the whole string, the embedded file read with every section in a role, the core in every brief, a wardrobe
+scene, a no-match scene and the case fold of each Cyrillic run; `character_spec_read_test.cpp` the bound against the
+literal, its drop order, a core over the bound, every unreadable Index line and the one `Warn` it costs, and a file
+saved with CRLF line endings or a byte order mark.
 
 ## Drawing: the image generator
 

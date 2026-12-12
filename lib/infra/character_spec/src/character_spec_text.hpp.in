@@ -1,0 +1,17 @@
+/* Generated when CMake configures, by lib/infra/character_spec/CMakeLists.txt: tools/ComfyUI/character_spec.md as the
+   build read it, so the binary carries the text and no run opens a path. Edit the specification, or the template this
+   was generated from — never this file. */
+#ifndef INFRA_CHARACTER_SPEC_SRC_CHARACTER_SPEC_TEXT_HPP
+#define INFRA_CHARACTER_SPEC_SRC_CHARACTER_SPEC_TEXT_HPP
+
+#include <string_view>
+
+namespace aw::smlq_sfw::infra::character_spec {
+
+inline constexpr std::string_view kCharacterSpecText = R"smlq_spec(
+@SMLQ_SFW_CHARACTER_SPEC_TEXT@
+)smlq_spec";
+
+} // namespace aw::smlq_sfw::infra::character_spec
+
+#endif // INFRA_CHARACTER_SPEC_SRC_CHARACTER_SPEC_TEXT_HPP

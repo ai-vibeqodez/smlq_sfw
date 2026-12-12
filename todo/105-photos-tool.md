@@ -44,7 +44,10 @@ not the husband's. [MVP Photos](mvp_photos.md) § Prompt and acceptance, and
 
 ## Dependencies
 
-- After 104 and 131 (131 runs after 104 and before this task).
+- After 104 and 131. Both are delivered: the photo command of 104 (`SendPhotoCommand`, one `sendMessage` with an
+  `inputMessagePhoto`) and the query of 131, `core::ICharacterSpec::assemble(scene)`, implemented by
+  `infra::character_spec::create_character_spec()` ([LLM § Drawing: the character brief](../docs/LLM.md#drawing-the-character-brief))
+  and not yet linked by `app` — this task injects it.
 
 ## Out of scope
 
