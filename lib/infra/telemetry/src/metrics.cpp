@@ -128,6 +128,17 @@ std::expected<std::unique_ptr<Telemetry>, core::Error> Telemetry::create(std::st
              .Help("Time of one synthesis, connection, speech and encoding included, and a cache hit excluded")
              .Register(*impl->registry)
              .Add({}, std::vector<double>(kTtsBuckets.begin(), kTtsBuckets.end()));
+    /* The speech cache's pair: the notes answered without a synthesis, and how much is kept on disk for that. */
+    impl->tts_cache_hits = &prometheus::BuildCounter()
+                                .Name("tts_cache_hits_total")
+                                .Help("Voice notes answered from the speech cache; a hit is no synthesis request")
+                                .Register(*impl->registry)
+                                .Add({});
+    impl->tts_cache_bytes = &prometheus::BuildGauge()
+                                 .Name("tts_cache_bytes")
+                                 .Help("Bytes of voice notes the speech cache holds on disk")
+                                 .Register(*impl->registry)
+                                 .Add({});
     impl->processing = &prometheus::BuildHistogram()
                             .Name("tg_message_processing_seconds")
                             .Help("Brain handling time: message received to reply published")

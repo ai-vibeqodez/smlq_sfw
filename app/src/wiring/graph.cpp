@@ -208,11 +208,17 @@ std::expected<std::unique_ptr<Graph>, int> build_graph(const core::Config& confi
     /* Speech's client, only while voice is on — `voice.enabled` false is the documented "no voice", so nothing is
        built that could be asked. It speaks Wyoming over TCP and owns a worker thread and no libcurl handle: a
        connection is made per request, to the `voice.endpoint` address, and the request is cut off by the section's
-       text bound before one is opened. The voice phase's tool is its caller; the graph holds it for that tool. */
+       text bound before one is opened. A note is kept in `voice.cache_dir` under what it is — the engine and the
+       version the service names, the voice, the speed and the text — within the section's two bounds, when a
+       directory is named at all. The voice phase's tool is its caller; the graph holds it for that tool. */
     if (config.voice.enabled) {
         infra::speech::WyomingTtsOptions voice;
+        voice.engine = config.voice.engine;
         voice.endpoint = config.voice.endpoint;
         voice.max_chars = config.voice.max_chars;
+        voice.cache_dir = config.voice.cache_dir;
+        voice.cache_max_entries = config.voice.cache_max_entries;
+        voice.cache_max_bytes = config.voice.cache_max_bytes;
         graph->tts = std::make_shared<infra::speech::WyomingTtsClient>(
             infra::speech::tcp_connections(voice.connect_timeout), std::move(voice), graph->telemetry,
             [] { return std::chrono::steady_clock::now(); });

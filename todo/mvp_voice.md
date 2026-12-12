@@ -48,7 +48,7 @@ The bot sends voice messages in Russian: on a request she synthesizes speech wit
 - **Voice**: `ITTSClient`, `SpeechRequest`, `SpeechResponse`; the adapter in `lib/infra/speech/`.
 - **Tools**: the `record_audio` tool in `domains/tools`, with the injected `ITTSClient` of this phase.
 - **Channel**: voice-note upload and send through the media command.
-- **Config**: `voice.enabled`, `voice.engine`, `voice.max_chars`, `voice.cache_max_entries`, `voice.cache_max_bytes`.
+- **Config**: `voice.enabled`, `voice.engine`, `voice.endpoint`, `voice.max_chars`, `voice.cache_dir`, `voice.cache_max_entries`, `voice.cache_max_bytes`.
 - **Dependencies**: libopus, libogg.
 - **Metrics/tests**: protocol frames, speed bounds, encoding container check, cache eviction, atomic write, fallback when the cache fails.
 

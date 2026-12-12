@@ -11,7 +11,6 @@
 #include <nlohmann/json.hpp>
 
 #include <array>
-#include <cctype>
 #include <expected>
 #include <string>
 #include <string_view>
@@ -24,15 +23,6 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ImageConfig, endpoint, workflow_
 namespace {
 
 constexpr auto kImageKeys = std::to_array<std::string_view>({"endpoint", "workflow_dir", "output_dir"});
-
-/* The two directories are logged in the start-up record, so a control byte in one would forge a log line; a space is
-   a legal character of a path and is left alone. */
-bool has_control_byte(std::string_view text) {
-    return std::ranges::any_of(text, [](char c) {
-        const auto byte = static_cast<unsigned char>(c);
-        return std::iscntrl(byte) != 0;
-    });
-}
 
 } // namespace
 

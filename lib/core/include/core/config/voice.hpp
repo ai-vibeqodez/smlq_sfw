@@ -1,5 +1,5 @@
 /** @file voice.hpp VoiceConfig — whether she speaks at all, the one engine that synthesizes, where it listens inside
-    Compose, and the most text one voice note may carry */
+    Compose, the most text one voice note may carry, and where the notes are cached and within what bounds */
 
 #ifndef CORE_CONFIG_VOICE_HPP
 #define CORE_CONFIG_VOICE_HPP
@@ -29,6 +29,16 @@ struct VoiceConfig {
        about a minute of speech, the length a messenger voice note is meant to be — and the bound on what one
        request makes the service say. A whole number >= 1; voice's off switch is `enabled`, not a zero here. */
     std::uint32_t max_chars = 1000;
+    /* Where synthesized notes are kept between requests and across restarts, default `/var/lib/smlq/tts-cache` on
+       the state volume; a bot run on the host writes `data/tts-cache`. One file per note, named by the SHA-256 of
+       what it is. Empty is the documented "no cache": every request is synthesized, and nothing is read or written.
+       A non-empty value must carry no control byte, because it is logged. Checked whether or not voice is enabled. */
+    std::string cache_dir = "/var/lib/smlq/tts-cache";
+    /* The two bounds of that directory: at most this many notes, and at most this many bytes of them, the oldest
+       written evicted first. A note bigger than the whole bound is not kept. Both whole numbers >= 1; the cache's off
+       switch is the empty `cache_dir`, not a zero here. */
+    std::uint32_t cache_max_entries = 2000;
+    std::uint64_t cache_max_bytes = std::uint64_t{2} << 30U;
 };
 
 } // namespace aw::smlq_sfw::core

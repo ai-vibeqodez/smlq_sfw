@@ -59,7 +59,7 @@ app ─────────> channel_tg, brain, tools, telemetry, core, plat
 channel_tg ──> core, telemetry, platform, qr                 telemetry for telemetry/logger.hpp only; qr for the login QR
 brain ───────> core, telemetry                               telemetry for telemetry/logger.hpp only
 llm ─────────> core, telemetry, http, sha256               the reply client and the image describer
-speech ─────> core, telemetry, http, platform, sha256     the transcriber; the Wyoming synthesizer and its OGG/Opus encoder
+speech ─────> core, telemetry, http, platform, sha256     the transcriber; the Wyoming synthesizer, its OGG/Opus encoder and its note cache
 comfy ──────> core, telemetry, http, platform              the image generator: one ComfyUI job from a template to a picture
 character_spec ─> core, telemetry                           the character brief: the specification the build embedded, read into core and scene sections
 http ───────> core, telemetry, libcurl                     the blocking POST and GET every adapter runs on, read whole or as it arrives

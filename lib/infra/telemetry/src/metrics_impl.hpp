@@ -54,6 +54,9 @@ struct Telemetry::Impl {
     /* The speech path, the same pair: one outcome per request, and the latency of the call a cache hit skips. */
     std::array<prometheus::Counter*, kTtsStatuses.size()> tts{};
     prometheus::Histogram* tts_latency = nullptr;
+    /* The speech cache's two: the notes read back instead of synthesized, and the bytes its directory holds. */
+    prometheus::Counter* tts_cache_hits = nullptr;
+    prometheus::Gauge* tts_cache_bytes = nullptr;
     /* The image generator's four: one request's outcome, a job's time, the waiting requests and the media sent. */
     std::array<prometheus::Counter*, kImageGenerationStatuses.size()> image_generations{};
     prometheus::Histogram* image_job_latency = nullptr;

@@ -48,6 +48,9 @@ TEST_CASE("telemetry: media, hearing, seeing and speech are counted by kind and 
         REQUIRE(has(text, R"(tts_requests_total{status="error"} 0)"));
         REQUIRE(has(text, R"(tts_requests_total{status="timeout"} 0)"));
         REQUIRE(has(text, "tts_latency_seconds_count 0"));
+        /* The speech cache's pair: the hits before the first one, and the bytes before the first note is kept. */
+        REQUIRE(has(text, "tts_cache_hits_total 0\n"));
+        REQUIRE(has(text, "tts_cache_bytes 0\n"));
         /* The image generator's four exist before the first picture is asked for: one series per outcome, the job's
            time, the queue's depth and the one kind of generated media this build can send. */
         REQUIRE(has(text, R"(image_generation_total{status="ok"} 0)"));
@@ -126,6 +129,15 @@ TEST_CASE("telemetry: media, hearing, seeing and speech are counted by kind and 
         /* The histogram resolves the adapter's 120-second deadline, so a cut call is the last bucket and not +Inf. */
         REQUIRE(has(text, R"(tts_latency_seconds_bucket{le="120"} 1)"));
         REQUIRE(has(text, R"(tts_latency_seconds_bucket{le="5"} 0)"));
+        /* A cache hit is no synthesis: it moves its own counter and leaves both of these alone — and the store's
+           bytes are a gauge, set to what the directory holds rather than counted up. */
+        REQUIRE(has(text, "tts_cache_hits_total 0\n"));
+        telemetry.tts_cache_hit();
+        telemetry.set_tts_cache_bytes(4096);
+        REQUIRE(has(telemetry.render(), "tts_cache_hits_total 1\n"));
+        REQUIRE(has(telemetry.render(), "tts_cache_bytes 4096\n"));
+        REQUIRE(has(telemetry.render(), "tts_requests_total{status=\"ok\"} 1"));
+        REQUIRE(has(telemetry.render(), "tts_latency_seconds_count 1"));
     }
 
     /* An image job is bounded by the generator's ten-minute deadline, queue wait included, so the histogram resolves

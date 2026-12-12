@@ -1,6 +1,6 @@
 # Observability
 
-Thirteen cases pin what the running bot says about itself: the `/health` gauge set and the deployment check built on it,
+Fourteen cases pin what the running bot says about itself: the `/health` gauge set and the deployment check built on it,
 the `/metrics` label enums and histogram bounds, the log sinks, and the two rules that keep content out of the journal
 and out of the records. `/health`, `/metrics`, the file sink and the trace commands are only visible from a real
 process, so every case is `drive=process` except the one pass state no double can reach.
@@ -169,6 +169,17 @@ process, so every case is `drive=process` except the one pass state no double ca
 - **Assert:**
   - metrics: `tts_requests_total{status="ok"} 0`, and `0` as well for `status="error"` and `status="timeout"`
   - metrics: `tts_latency_seconds_count 0`, its top bucket `le="120"`
+
+### E2E-OBS-14 — The speech cache's two series are served: no hit yet, and the bytes a previous run left
+- **Tag:** [auto-e2e] · drive=process · source: [RUNTIME § Health endpoint](../RUNTIME.md#health-endpoint)
+- **Setup:** `app/config.local-wiremock.json` (`llm.use_mock=true`, the double at `http://127.0.0.1:8080`); a fresh DB;
+  `metrics_bind=127.0.0.1:9090`; `voice.cache_dir` a directory holding one 4 KiB file named as an entry is, as a
+  previous run left it; no message is sent and no voice note is asked for
+- **Action:** the runner starts the binary and scrapes `GET http://127.0.0.1:9090/metrics` once the run is up
+- **Assert:**
+  - metrics: `tts_cache_hits_total 0`
+  - metrics: `tts_cache_bytes 4096` — the directory is read on start, so what a previous run kept is counted before the
+    first request
 
 ## Notes
 

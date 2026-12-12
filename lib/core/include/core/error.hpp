@@ -153,6 +153,10 @@ enum class ErrorCode : std::uint16_t {
        the client refuses before any connection — empty, too long, an unknown voice, a speed outside 0.5-2.0 — is
        `media_unsupported`. */
     tts_synthesis_fail = 909,
+    /* The speech cache could not do its part: the service's version was not had, an entry could not be read or was
+        not a container, or a note could not be written. It is the code of one `Warn` and never of a returned error —
+        the note is then synthesized or sent uncached. The text and the audio are never in the message. */
+    tts_cache_error = 910,
 };
 
 /* The one failure value of every std::expected-returning contract and of every terminal ChannelErrorEvent: a

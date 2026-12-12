@@ -1,4 +1,5 @@
-/** @file wyoming_fake.hpp ScriptedConnection and a recorder — the two collaborators the synthesis tests script */
+/** @file wyoming_fake.hpp ScriptedConnection, the service's answers and a recorder — the collaborators the synthesis
+    tests script */
 
 #ifndef INFRA_SPEECH_TESTS_WYOMING_FAKE_HPP
 #define INFRA_SPEECH_TESTS_WYOMING_FAKE_HPP
@@ -78,6 +79,20 @@ private:
     return header.dump() + "\n" + (body == "null" ? std::string{} : body) + std::string{payload};
 }
 
+/* The service's whole answer to describe: one info event naming its one TTS program and the version of it. The
+   reference Piper's also lists every voice it could download — some 90 KiB of JSON — which the client skips as data;
+   the program's version is its package version, and the voices carry none of their own. */
+[[nodiscard]] inline std::string describe_answer(std::string_view version) {
+    const nlohmann::json program{
+        {"name", "piper"}, {"installed", true}, {"version", version}, {"voices", nlohmann::json::array()}};
+    return frame("info", {{"tts", nlohmann::json::array({program})}});
+}
+
+/* The describe event as the reference client writes it: a header line and no data. */
+[[nodiscard]] inline std::string describe_frame() {
+    return nlohmann::json{{"type", "describe"}}.dump() + "\n";
+}
+
 /* A sine wave as 16-bit mono PCM, least significant byte first, the way the service's chunks carry it. */
 [[nodiscard]] inline std::string pcm_of_sine(double frequency, std::int32_t rate, std::size_t samples,
                                              double amplitude) {
@@ -108,9 +123,14 @@ class Recorder final : public core::ITelemetry {
 public:
     std::vector<core::TtsStatus> requests;
     std::size_t latencies = 0;
+    std::size_t cache_hits = 0;
+    /* Every value the bytes gauge was set to, in order: the last is what it reads now. */
+    std::vector<std::size_t> cache_bytes;
 
     void tts_request(core::TtsStatus status) override { requests.push_back(status); }
     void observe_tts_latency(std::chrono::duration<double>) override { ++latencies; }
+    void tts_cache_hit() override { ++cache_hits; }
+    void set_tts_cache_bytes(std::size_t bytes) override { cache_bytes.push_back(bytes); }
 };
 
 } // namespace aw::smlq_sfw::infra::speech::testing

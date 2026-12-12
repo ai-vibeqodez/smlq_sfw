@@ -82,8 +82,9 @@ inline constexpr double kMinSpeechSpeed = 0.5;
 inline constexpr double kMaxSpeechSpeed = 2.0;
 
 /* One text to turn into a voice note. `text` is what the service is told to say — the model's words, cut at
-   `voice.max_chars` code points — a longer one is refused, never cut — and never logged; `voice` is the service's name for the voice
-   to use, and empty means the one it started with; `speed` is the multiple of the voice's recorded pace. */
+   `voice.max_chars` code points — a longer one is refused, never cut — and never logged; `voice` is the service's
+   name for the voice to use, and empty means the one it started with; `speed` is the multiple of the voice's
+   recorded pace. Nothing names the caller: two requests with the same three are the same note to whoever answers. */
 struct SpeechRequest {
     TraceId trace_id;
     std::string text;
@@ -107,8 +108,9 @@ public:
        voice or one with a control byte, a speed outside 0.5-2.0 — is refused before any connection
        (`media_unsupported`), and everything after that fails as `tts_synthesis_fail`: no connection, a frame this
        client could not read, the service's error event, audio of a shape it does not take, a read that outlived the
-       deadline, or a container that failed its own check. Throws OperationCanceledException when `cancel` fires
-       before the note is ready — a shutdown must not wait out a synthesis. */
+       deadline, or a container that failed its own check. A note the adapter synthesized before — the same engine,
+       voice, speed and text — may come back from its cache rather than the service. Throws OperationCanceledException
+       when `cancel` fires before the note is ready — a shutdown must not wait out a synthesis. */
     [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<SpeechResponse, Error>>
     synthesize(SpeechRequest request, aw::tpl::threading::CancellationToken cancel) = 0;
 };

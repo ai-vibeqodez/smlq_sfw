@@ -1,9 +1,11 @@
-/** @file wyoming_tts_client.cpp The request's frame, the frame reader over one connection, the audio-start/chunk/stop
-    exchange, the encoding — and the counters, with the synthesized text in none of it */
+/** @file wyoming_tts_client.cpp The request's frames, the frame reader over one connection, the describe round trip
+    behind the cache key, the audio-start/chunk/stop exchange, the encoding — and the counters, with the synthesized
+    text in none of it */
 
 #include "speech/wyoming_tts_client.hpp"
 
 #include "opus_encoder.hpp"
+#include "speech_cache.hpp"
 
 #include "telemetry/logger.hpp"
 
@@ -21,6 +23,7 @@
 #include <cstdint>
 #include <cstring>
 #include <expected>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -74,6 +77,11 @@ std::string synthesize_frame(std::string_view text, std::string_view voice) {
     }
     const std::string body = data.dump();
     return nlohmann::json{{"type", "synthesize"}, {"data_length", body.size()}}.dump() + "\n" + body;
+}
+
+/* The reference client's describe event: a header line and no data, since the request carries none. */
+std::string describe_frame() {
+    return nlohmann::json{{"type", "describe"}}.dump() + "\n";
 }
 
 /* The frames of one connection, read through a buffer: a header line, then `data_length` bytes of data and
@@ -208,6 +216,46 @@ private:
     bool timed_out_ = false;
 };
 
+/* The version the service names for its TTS program — the one line of its info that changes when the engine is
+   replaced. The reference Piper's is its package version ("2.5.5"); the voices it lists carry none of their own. */
+[[nodiscard]] std::expected<std::string, std::string> engine_version_of(const Event& info) {
+    if (info.type != "info") return std::unexpected("it answered a '" + info.type + "' event, not its info");
+    const auto programs = info.data.find("tts");
+    if (programs == info.data.end() || !programs->is_array() || programs->empty()) {
+        return std::unexpected("its info names no TTS program");
+    }
+    const auto& program = programs->front();
+    const auto version = program.is_object() ? program.find("version") : program.end();
+    if (version == program.end() || !version->is_string() || version->get_ref<const std::string&>().empty()) {
+        return std::unexpected("its info names no version for its TTS program");
+    }
+    return version->get<std::string>();
+}
+
+/* The cache's part of a connection: one describe event, one info event back, and the key over the version the
+   service named. The reader is the connection's own and goes on to the synthesis, so a byte that arrived with the
+   info is not lost. Empty when any of that failed — one `Warn` — and the request goes on uncached: the cache never
+   fails a note. */
+std::string cache_key_over(WyomingConnection& connection, FrameReader& reader, const media::SpeechRequest& request,
+                           std::string_view engine) {
+    const auto skipped = [&request](std::string what) {
+        tel::Warn("speech: the cache is skipped trace_id={} code={}: {}", request.trace_id,
+                  core::Error{core::ErrorCode::tts_cache_error, what}.code_name(), what);
+        return std::string{};
+    };
+    /* The reference client's describe is one header line and no data. The service answers one info event and then
+       keeps the connection open: it is read as a frame, not to the end. */
+    if (auto written = connection.write(describe_frame()); !written) {
+        return skipped("the describe event could not be written: " + written.error().message);
+    }
+    auto event = reader.next();
+    if (!event) return skipped("the service did not answer describe: " + std::move(event.error()));
+    if (!*event) return skipped("the service closed the connection before its info");
+    auto version = engine_version_of(**event);
+    if (!version) return skipped(std::move(version.error()));
+    return speech_cache_key(engine, *version, request.voice, request.speed, request.text);
+}
+
 /* The audio's shape as the service announces it in audio-start and repeats in every chunk. */
 struct AudioFormat {
     std::int32_t rate = 0;
@@ -262,7 +310,14 @@ WyomingTtsClient::WyomingTtsClient(WyomingConnectionFactory connections, Wyoming
     : connections_(std::move(connections)),
       options_(std::move(options)),
       telemetry_(std::move(telemetry)),
-      clock_(std::move(clock)) {}
+      clock_(std::move(clock)) {
+    if (!options_.cache_dir.empty()) {
+        cache_ = std::make_unique<SpeechCache>(options_.cache_dir, options_.cache_max_entries, options_.cache_max_bytes,
+                                               telemetry_);
+    }
+}
+
+WyomingTtsClient::~WyomingTtsClient() = default;
 
 aw::tpl::threading::tasks::Task<std::expected<media::SpeechResponse, core::Error>>
 WyomingTtsClient::synthesize(media::SpeechRequest request, Cancel cancel) {
@@ -293,6 +348,12 @@ WyomingTtsClient::synthesize(media::SpeechRequest request, Cancel cancel) {
     } else if (outcome.timed_out) {
         status = core::TtsStatus::timeout;
     }
+    if (outcome.from_cache) {
+        /* A hit is no request: its one counter moves, and neither the request count nor the latency — there was no
+           call to time. */
+        telemetry_->tts_cache_hit();
+        co_return std::move(*outcome.result);
+    }
     telemetry_->tts_request(status);
     telemetry_->observe_tts_latency(clock_() - started);
     if (!outcome.result) co_return std::unexpected(std::move(outcome.result.error()));
@@ -307,14 +368,35 @@ WyomingTtsClient::Outcome WyomingTtsClient::speak(const media::SpeechRequest& re
                            core::Error{core::ErrorCode::tts_synthesis_fail, std::move(what), request.trace_id})};
     };
 
+    /* One deadline for the whole exchange, the cache's describe round trip included. */
+    const auto deadline = std::chrono::steady_clock::now() + options_.deadline;
     auto connection = connections_(options_.endpoint.host(), options_.endpoint.port());
     if (!connection) return fail(fmt::format("no connection to the speech service: {}", connection.error()));
+
+    /* One reader for the whole connection: the cache's describe round trip and the synthesis read the same stream. */
+    FrameReader reader(**connection, cancel, deadline);
+
+    /* The cache takes its part first, on the connection that is already open: a hit is the note, and the service is
+       asked for nothing more. An empty key is a cache that could not take part — said in one Warn by the lookup — and
+       the request goes on exactly as it would without one. */
+    std::string key;
+    if (cache_) {
+        key = cache_key_over(**connection, reader, request, options_.engine);
+        if (!key.empty()) {
+            if (auto cached = cache_->find(key, request.trace_id)) {
+                tel::Debug("speech: a note from the cache trace_id={} bytes={}", request.trace_id, cached->size());
+                return Outcome{
+                    .result = media::SpeechResponse{.audio = std::move(*cached), .container = std::string{kContainer}},
+                    .from_cache = true};
+            }
+        }
+    }
+
     if (auto written = (*connection)->write(synthesize_frame(request.text, request.voice)); !written) {
         return fail("the connection failed while the request was written: " + written.error().message);
     }
 
     /* Until the service's audio-stop: one audio-start announcing the shape, then every chunk in that shape. */
-    FrameReader reader(**connection, cancel, std::chrono::steady_clock::now() + options_.deadline);
     std::string pcm;
     AudioFormat format;
     while (true) {
@@ -375,6 +457,9 @@ WyomingTtsClient::Outcome WyomingTtsClient::speak(const media::SpeechRequest& re
     /* The sizes are what a log line may say: never the text, never a byte of the audio. */
     tel::Debug("speech: synthesized trace_id={} chars={} rate={} bytes={}", request.trace_id, code_points(request.text),
                format.rate, ogg->size());
+    /* Kept for the next request of the same words — unless the cache could not key it, in which case there is
+       nothing to keep it under. */
+    if (!key.empty()) cache_->put(key, *ogg, request.trace_id);
     return Outcome{.result = media::SpeechResponse{.audio = std::move(*ogg), .container = std::string{kContainer}}};
 }
 

@@ -76,6 +76,8 @@ public:
     void observe_vision_latency(std::chrono::duration<double> elapsed) override;
     void tts_request(core::TtsStatus status) override;
     void observe_tts_latency(std::chrono::duration<double> elapsed) override;
+    void tts_cache_hit() override;
+    void set_tts_cache_bytes(std::size_t bytes) override;
     void image_generation(core::ImageGenerationStatus status) override;
     void observe_image_job(std::chrono::duration<double> elapsed) override;
     void set_image_queue_depth(std::size_t waiting) override;

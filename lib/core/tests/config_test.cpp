@@ -9,6 +9,7 @@
 #include <nlohmann/json.hpp>
 
 #include <array>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -150,12 +151,16 @@ TEST_CASE("config: omitted keys keep the documented defaults", "[core][config]")
     REQUIRE(cfg->image.endpoint == "http://comfyui:8188");
     REQUIRE(cfg->image.workflow_dir == "/var/lib/smlq/comfyui/workflows");
     REQUIRE(cfg->image.output_dir == "/var/lib/smlq/user");
-    /* Speech is on, speaks to Piper where the Compose service listens, and cuts a request at 1,000 characters
-       (docs/CONFIGURATION.md § Keys, the voice rows). */
+    /* Speech is on, speaks to Piper where the Compose service listens, cuts a request at 1,000 characters and keeps
+       what it synthesized in a directory of at most 2,000 notes and 2 GiB (docs/CONFIGURATION.md § Keys, the voice
+       rows). */
     REQUIRE(cfg->voice.enabled);
     REQUIRE(cfg->voice.engine == "piper");
     REQUIRE(cfg->voice.endpoint == "tcp://tts:10200");
     REQUIRE(cfg->voice.max_chars == 1000);
+    REQUIRE(cfg->voice.cache_dir == "/var/lib/smlq/tts-cache");
+    REQUIRE(cfg->voice.cache_max_entries == 2000);
+    REQUIRE(cfg->voice.cache_max_bytes == std::uint64_t{2} << 30U);
     REQUIRE(cfg->logging.level == "INFO");
     REQUIRE(cfg->logging.file == "smlq_sfw.log"); /* the working directory; the example moves it to the state volume */
     REQUIRE(cfg->logging.max_size_mb == 16);
@@ -274,6 +279,9 @@ TEST_CASE("config: config.base.json carries the defaults", "[core][config]") {
     REQUIRE(cfg->voice.engine == filled.voice.engine);
     REQUIRE(cfg->voice.endpoint == filled.voice.endpoint);
     REQUIRE(cfg->voice.max_chars == filled.voice.max_chars);
+    REQUIRE(cfg->voice.cache_dir == filled.voice.cache_dir);
+    REQUIRE(cfg->voice.cache_max_entries == filled.voice.cache_max_entries);
+    REQUIRE(cfg->voice.cache_max_bytes == filled.voice.cache_max_bytes);
     REQUIRE(cfg->logging.level == filled.logging.level);
     REQUIRE(cfg->logging.max_size_mb == filled.logging.max_size_mb);
     REQUIRE(cfg->logging.max_files == filled.logging.max_files);

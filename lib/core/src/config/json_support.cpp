@@ -4,6 +4,7 @@
 #include "config/json_support.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <limits>
 #include <span>
 #include <string>
@@ -51,6 +52,10 @@ std::string first_bad_integer(const nlohmann::json& object, std::string_view pre
         if (outside) return fmt::format("{} must be between {} and {}", name, field.min, field.max);
     }
     return {};
+}
+
+bool has_control_byte(std::string_view text) {
+    return std::ranges::any_of(text, [](char c) { return std::iscntrl(static_cast<unsigned char>(c)) != 0; });
 }
 
 } // namespace aw::smlq_sfw::core::config_detail

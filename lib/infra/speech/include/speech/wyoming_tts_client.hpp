@@ -1,5 +1,6 @@
 /** @file wyoming_tts_client.hpp WyomingTtsClient — core::media::ITTSClient over the Wyoming protocol: one TCP
-    connection per request, a synthesize event in, audio-chunk frames out, and the OGG/Opus note encoded in process */
+    connection per request, a synthesize event in, audio-chunk frames out, the OGG/Opus note encoded in process — and
+    kept on disk under what it is, so the same words are not synthesized twice */
 
 #ifndef INFRA_SPEECH_WYOMING_TTS_CLIENT_HPP
 #define INFRA_SPEECH_WYOMING_TTS_CLIENT_HPP
@@ -8,8 +9,10 @@
    graph pins speaks Wyoming over TCP, not HTTP, so the client opens a connection per request, writes one synthesize
    event, reads the audio-start, the audio-chunk frames and the audio-stop, and hands the PCM to the in-process
    encoder. The engine stays behind core::media::ITTSClient: another local voice that speaks Wyoming needs a new
-   service container and none of the callers to change. The client owns one worker thread, the connection runs on it,
-   and the composition root is the only place that names it. */
+   service container and none of the callers to change. With a cache directory configured, the connection first asks
+   the service for its version — the cache key's one part the client cannot know by itself — and looks the note up
+   before it asks for it; a miss is synthesized as before and kept. The client owns one worker thread, the connection
+   and the cache run on it, and the composition root is the only place that names it. */
 
 #include "core/config/address.hpp"
 #include "core/media/imedia.hpp"
@@ -20,8 +23,10 @@
 #include <aw/tpl/threading/tasks/task.hpp>
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -30,7 +35,12 @@
 
 namespace aw::smlq_sfw::infra::speech {
 
+class SpeechCache;
+
 struct WyomingTtsOptions {
+    /* The engine's name, `voice.engine`: hashed into every cached note's key, so another engine's notes are never
+       found. */
+    std::string engine = "piper";
     /* Where the service listens: `voice.endpoint`. */
     core::TcpEndpoint endpoint = core::TcpEndpoint::parse("tcp://tts:10200").value();
     /* The most text one request carries, in code points: `voice.max_chars`. A longer one is refused, never cut. */
@@ -40,6 +50,12 @@ struct WyomingTtsOptions {
        real-time factor on one core, so a note of a minute of speech is a minute of waiting (docs/LLM.md § Speech:
        the synthesizer); past it the note is late whether or not it would have come. Nothing is retried. */
     std::chrono::milliseconds deadline{120000};
+    /* Where notes are kept between requests and restarts — `voice.cache_dir` — under the two bounds of
+       `voice.cache_max_entries` and `voice.cache_max_bytes`. Empty, the default here, is no cache: every request is
+       synthesized, and the service is not asked for its version. */
+    std::filesystem::path cache_dir;
+    std::size_t cache_max_entries = 2000;
+    std::size_t cache_max_bytes = std::size_t{2} << 30U;
 };
 
 /* The byte stream one request speaks over: the client's own picture of a connection, so the protocol is written and
@@ -73,15 +89,19 @@ public:
     WyomingTtsClient(WyomingConnectionFactory connections, WyomingTtsOptions options,
                      std::shared_ptr<core::ITelemetry> telemetry,
                      std::function<std::chrono::steady_clock::time_point()> clock);
+    /* Out of line: the cache is this module's private type, complete only where this file's twin is. */
+    ~WyomingTtsClient() override;
 
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<core::media::SpeechResponse, core::Error>>
     synthesize(core::media::SpeechRequest request, aw::tpl::threading::CancellationToken cancel) override;
 
 private:
-    /* What the worker thread answers: the note or the error, and whether the deadline is what ended it. */
+    /* What the worker thread answers: the note or the error, whether the deadline is what ended it, and whether the
+       note came from the cache rather than the service. */
     struct Outcome {
         std::expected<core::media::SpeechResponse, core::Error> result;
         bool timed_out = false;
+        bool from_cache = false;
     };
 
     /* The whole exchange and the encoding, on the worker thread. */
@@ -92,6 +112,9 @@ private:
     WyomingTtsOptions options_;
     std::shared_ptr<core::ITelemetry> telemetry_;
     std::function<std::chrono::steady_clock::time_point()> clock_;
+    /* Null when no directory is configured: then nothing is looked up, kept or reported. Declared after the options
+       it is built from and before the worker that is its only caller. */
+    std::unique_ptr<SpeechCache> cache_;
     http::HttpWorker worker_{1};
 };
 

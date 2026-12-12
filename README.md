@@ -51,7 +51,7 @@ The design behind this picture: [Architecture](docs/ARCHITECTURE.md).
 - **Telegram:** TDLib (userbot, QR or phone-code auth)
 - **LLM:** Gemma 3 12B IT abliterated via llama.cpp for replies (port 6969; local GGUF + mmproj files) and nomic-embed-text-v1.5 for embeddings (a second server, 768 dimensions)
 - **Photos:** ComfyUI (Flux 2 Klein, Krea2)
-- **Voice:** Piper over Wyoming (TCP 10200); OGG/Opus encoded in process with libopus and libogg
+- **Voice:** Piper over Wyoming (TCP 10200); OGG/Opus encoded in process with libopus and libogg; notes cached on disk by content
 - **Memory:** SQLite (future: PostgreSQL)
 - **Containerization:** Docker
 

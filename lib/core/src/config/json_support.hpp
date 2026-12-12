@@ -40,6 +40,10 @@ struct IntegralField {
 [[nodiscard]] std::string first_bad_integer(const nlohmann::json& object, std::string_view prefix,
                                             std::span<const IntegralField> fields);
 
+/* Whether `text` carries a control byte. A path the start-up record or a failure line names is refused with one, since
+   it would forge a log line; a space is a legal character of a path and is left alone. */
+[[nodiscard]] bool has_control_byte(std::string_view text);
+
 /* One nlohmann decode with the failure the parser reports: a field of the wrong type names the type error, never a
    throw. The section's own macro must be visible in this translation unit, which is why this is a header template. */
 template <typename T>

@@ -15,6 +15,7 @@
 #include <aw/tpl/threading/tasks/task.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <utility>
@@ -51,6 +52,8 @@ TEST_CASE("app: the graph builds with the tool executor, the image generator and
     /* No /metrics endpoint: a case must not bind a port the other tests or a parallel binary may hold. */
     config.telemetry_enabled = false;
     config.storage.path = db.path();
+    /* The synthesizer reads its cache directory when it is built: a case must not look at a real one. */
+    config.voice.cache_dir = (std::filesystem::path{db.path()}.parent_path() / "tts-cache").string();
 
     NoStop stop;
     const auto graph = app::wiring::build_graph(

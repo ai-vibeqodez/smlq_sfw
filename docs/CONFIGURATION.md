@@ -55,6 +55,9 @@ are read-only.
 | `voice.engine` | The engine this build speaks to, default `piper` — the one there is, the Wyoming Piper service of the Compose graph, which the composition root picks the client by. Another name is a typo and fails the start. Part of the speech cache's key, so a new engine invalidates what was synthesized before. |
 | `voice.endpoint` | Where the speech service listens, default `tcp://tts:10200` (the Compose service name): `tcp://` with a DNS name or an IPv4 host and a port in 1–65535, and nothing else — a path, a userinfo or a query has nowhere to go in a TCP connection. A bot run on the host uses `tcp://127.0.0.1:10200` ([DOCKER § Profiles](DOCKER.md#profiles)). Validated whether or not voice is enabled. |
 | `voice.max_chars` | The most text one request carries, default `1000` code points — about a minute of speech. A longer request is refused before any connection is opened, never cut. A whole number `>= 1`; voice's off switch is `voice.enabled`, not a zero here. |
+| `voice.cache_dir` | Where the notes the synthesizer made are kept between requests and across restarts, default `/var/lib/smlq/tts-cache` on the state volume; a bot run on the host writes `data/tts-cache`. One file per note, named by the SHA-256 of the engine, the engine's version as the service names it, the voice, the speed and the text — never by who asked ([LLM § Speech](LLM.md#speech-the-synthesizer)). Empty is the documented "no cache": every request is synthesized. A non-empty value must carry no control byte, because it is logged. Checked whether or not voice is enabled. |
+| `voice.cache_max_entries` | The most notes the cache keeps, default `2000`; past it, the oldest written is evicted first. A whole number `>= 1`; the cache's off switch is the empty `voice.cache_dir`, not a zero here. |
+| `voice.cache_max_bytes` | The most bytes of notes the cache keeps, default `2147483648` (2 GiB), evicting oldest-first past it; a note bigger than the whole bound is not kept rather than evicting everything for it. A whole number `>= 1`. |
 | `llm.model` | The model name sent as `model` in `/v1/chat/completions`, default `gemma-3-12b-it-abliterated.q4_k_m.gguf` (the file the Compose servers load). Non-empty. llama.cpp serves its one loaded model whatever the name, so this is what the request and the log say, not a lookup. |
 | `llm.system_prompt` | The persona every reply is built on, sent as the `system` message before the husband's. The default is Samantha's character (Russian, messenger-short, never out of role) and `config.base.json` carries it verbatim; non-empty. ~1,100 characters, inside the 1,200-token system budget of the 8,192-token context ([LLM § The reply contract](LLM.md#the-reply-contract)) — a longer replacement is paid on every turn. |
 | `llm.embedding_endpoint` | Base URL of the embedding model server, default `http://llama-embed-cpu:6969` (the Compose service name). Under the `gpu` profile set `http://llama-embed-gpu:6969`; a bot run on the host uses `http://127.0.0.1:6970` ([DOCKER § Profiles](DOCKER.md#profiles)). Same URL rule as `llm.endpoint`. |
@@ -116,8 +119,9 @@ numbers `>= 1`, and a non-empty
 has no shape to check, and it is the only state in which `media.transcription.model` may be empty. `image.endpoint` is
 the same base URL rule as `llm.endpoint`, and `image.workflow_dir` and `image.output_dir` must be non-empty and carry
 no control byte, because both are logged. `voice.endpoint` must be `tcp://host:port` with a DNS name or IPv4 host and a
-port in 1–65535, `voice.engine` must be `piper`, and `voice.max_chars` a whole number `>= 1`. Each file is capped
-at 1 MiB: a larger one is a `config_read_fail` before it is read, as is one the process cannot allocate. Validation
+port in 1–65535, `voice.engine` must be `piper`, `voice.max_chars`, `voice.cache_max_entries` and
+`voice.cache_max_bytes` whole numbers `>= 1`, and a non-empty `voice.cache_dir` free of control bytes, because it is
+logged. Each file is capped at 1 MiB: a larger one is a `config_read_fail` before it is read, as is one the process cannot allocate. Validation
 messages name the setting and never the value — `telegram.phone` is checked for its shape (`+` then 5–15 digits, the
 first not zero) and is never echoed.
 

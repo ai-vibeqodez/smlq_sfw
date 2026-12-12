@@ -153,7 +153,7 @@ The service exposes HTTP on `metrics_bind`.
 |---|---|
 | `/health` | `tg_health_authorized`, `tg_health_connected`, `tg_health_uptime_seconds`, `tg_health_last_received_timestamp_seconds`, `tg_health_last_sent_timestamp_seconds`, and `llm_health_last_ok_timestamp_seconds` |
 | `/metrics` | Health gauges, the received and sent counters, the `tg_message_processing_seconds`, `llm_generation_latency_seconds` and `llm_tool_rounds` histograms, `llm_requests_total` by outcome, the brain lane's `brain_waiting_chats` gauge and `brain_messages_dropped_total` counter, the conversation store's `memory_save_total` / `memory_read_total` / `memory_delete_total` counters with `sqlite_errors_total{kind}`, Recall's `embedding_requests_total` counter with the `memory_search_latency_seconds` and `memory_search_hits` histograms, the facts' `facts_written_total`, `facts_rejected_total` and `facts_used_total` counters, History import's `history_import_records_total{status}` and `history_import_batches_total` counters, the personality's `personality_profile_load_total{version}` and `personality_redaction_total` counters with the `personality_version`, `personality_examples` and `personality_approved_timestamp_seconds` gauges, the reload's `config_reload_total{result}` counter with `config_watch_ready`, `config_watch_changes_total` and `config_watch_last_change_timestamp_seconds`, the mood's `mood_updates_total{label}` and `mood_proposals_total{outcome}` counters with `mood_state_load_total` and the `mood_valence` / `mood_arousal` / `mood_energy` / `mood_label{mood}` gauges, the tools' `tool_calls_total{tool,status}` counter and `tool_latency_seconds{tool}` histogram with the retrieval metatool's `tool_lookup_total{status}` counter, the streamed reply's
-`llm_first_token_seconds` histogram, `reply_stream_failures_total` counter and `reply_chunks_total{status}` counter, the media's `media_received_total{kind,status}` counter with hearing's `transcription_requests_total{status}` counter and `transcription_latency_seconds` histogram seeing's `vision_requests_total{status}` counter and `vision_latency_seconds` histogram, and speech's `tts_requests_total{status}` counter and `tts_latency_seconds` histogram, and Initiative's `proactive_attempts_total`, `proactive_sent_total` and `proactive_suppressed_total{reason}` counters |
+`llm_first_token_seconds` histogram, `reply_stream_failures_total` counter and `reply_chunks_total{status}` counter, the media's `media_received_total{kind,status}` counter with hearing's `transcription_requests_total{status}` counter and `transcription_latency_seconds` histogram seeing's `vision_requests_total{status}` counter and `vision_latency_seconds` histogram, speech's `tts_requests_total{status}` counter and `tts_latency_seconds` histogram with the speech cache's `tts_cache_hits_total` counter and `tts_cache_bytes` gauge, and Initiative's `proactive_attempts_total`, `proactive_sent_total` and `proactive_suppressed_total{reason}` counters |
 
 The histograms run to the bound each path has: `tg_message_processing_seconds` to 60 s, `llm_generation_latency_seconds`
 to the 45 s deadline, `tool_latency_seconds` to the 10 s per-call deadline, `transcription_latency_seconds` to the 20
@@ -260,6 +260,13 @@ not read, the service's error event, audio of a shape it does not take, or a con
 `timeout` (the adapter's 120-second deadline, which is not retried). `tts_latency_seconds` is the request's own time,
 the connection, the speech and the encoding included. A request refused before any connection moves neither series.
 Neither carries the text or a byte of the audio ([LLM § Speech](LLM.md#speech-the-synthesizer)).
+
+`tts_cache_hits_total` counts the requests answered from the speech cache — a note the client synthesized before,
+under the same engine, version, voice, speed and text — and `tts_cache_bytes` is the bytes its directory
+(`voice.cache_dir`) holds: read when the process starts, so it counts what a previous run kept, and set again after
+every note the cache keeps, evicts or drops. A hit is no synthesis: it moves this counter alone. A cache that cannot
+take its part is one `Warn` under `tts_cache_error` (910) and a note synthesized uncached — never a failed reply and
+never a retry.
 
 `image_generation_total{status}` counts every picture request the image generator answered, by what became of it:
 `ok` is a picture, `job_fail` a job that yielded none — a template refused or unreadable, a submission refused or

@@ -13,7 +13,8 @@
         "output_dir": "data/user"
     },
     "voice": {
-        "endpoint": "tcp://127.0.0.1:10200"
+        "endpoint": "tcp://127.0.0.1:10200",
+        "cache_dir": "data/tts-cache"
     },
     "storage": {
         "path": "data/state.sqlite3"

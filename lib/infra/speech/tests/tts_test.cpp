@@ -1,12 +1,14 @@
 /** @file tts_test.cpp scripted connection: the synthesize frame, the audio read back as an OGG/Opus note, the bounds
-    refused before any connection, the frames this client cannot read, the deadline — and no text or audio in a log
-    line */
+    refused before any connection, the frames this client cannot read, the deadline, the describe round trip and the
+    hit, the miss and the skipped cache — and no text or audio in a log line */
 
 #include "speech/wyoming_tts_client.hpp"
 
 #include "core/trace_id.hpp"
 #include "log_capture.hpp"
 #include "opus_encoder.hpp"
+#include "scratch_dir.hpp"
+#include "speech_cache.hpp"
 #include "wyoming_fake.hpp"
 
 #include <aw/tpl/operation_canceled_exception.hpp>
@@ -20,7 +22,11 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <memory>
+#include <optional>
+#include <spdlog/common.h>
 #include <string>
 #include <vector>
 
@@ -67,6 +73,15 @@ struct Fixture {
 
     WyomingTtsClient client;
 };
+
+/* The Warn lines a cache failure wrote: one per request that could not use the cache, and never more. */
+std::size_t cache_warns(testing::LogCapture& logs) {
+    std::size_t count = 0;
+    for (const auto& line : logs.lines()) {
+        if (line.starts_with("[warning] ") && line.contains("code=tts_cache_error")) ++count;
+    }
+    return count;
+}
 
 /* The synthesize frame as the service reads it: a header naming the data's length, then the data. */
 std::string expected_frame(std::string_view text, std::string_view voice) {
@@ -223,6 +238,8 @@ TEST_CASE("speech: a service that never finishes is cut by the deadline and coun
     CHECK(WyomingTtsOptions{}.connect_timeout == std::chrono::seconds{2});
     CHECK(WyomingTtsOptions{}.max_chars == 1000);
     CHECK(WyomingTtsOptions{}.endpoint == "tcp://tts:10200");
+    /* The cache is off at this level until the root names a directory (docs/CONFIGURATION.md § Keys, `voice.cache_dir`). */
+    CHECK(WyomingTtsOptions{}.cache_dir.empty());
 }
 
 TEST_CASE("speech: a cancellation ends a synthesis that has not finished", "[speech]") {
@@ -245,25 +262,171 @@ TEST_CASE("speech: a cancellation ends a synthesis that has not finished", "[spe
     CHECK(f.telemetry->requests.empty());
 }
 
-/* Never the text, never a byte of the audio, never the service's own words: a log line names the trace, the sizes
-   and the code. This is the check the "never logged at info level" rule of the voice section rests on. */
+/* Never the text, never a byte of the audio, never the service's own words: a log line names the trace, the sizes,
+   the digest and the code. The cache's own line is in it — the note it could not keep, named by its digest. This is
+   the check the "never logged at info level" rule of the voice section rests on. */
 TEST_CASE("speech: a log line carries neither the text nor the audio nor the service's words", "[speech]") {
+    testing::ScratchDir dir{"logs"};
+    WyomingTtsOptions options;
+    options.cache_dir = dir.file("not-a-directory");
+    {
+        std::ofstream in_the_way{options.cache_dir, std::ios::binary | std::ios::trunc};
+    }
     testing::LogCapture logs;
-    Fixture f;
+    Fixture f{options};
     const std::string pcm = testing::pcm_of_sine(440, 22050, 2205, 8000);
-    f.script->incoming = testing::audio_answer(22050, pcm);
+    f.script->incoming = testing::describe_answer("2.5.5") + testing::audio_answer(22050, pcm);
     REQUIRE(f.client.synthesize(request("секретный текст"), {}).result());
-    f.script->incoming = testing::frame("error", {{"text", "cannot say секретный текст"}, {"code", "Boom"}});
+    f.script->incoming = testing::describe_answer("2.5.5") +
+                         testing::frame("error", {{"text", "cannot say секретный текст"}, {"code", "Boom"}});
     REQUIRE_FALSE(f.client.synthesize(request("секретный текст"), {}).result());
     REQUIRE_FALSE(f.client.synthesize(request(""), {}).result());
 
     REQUIRE_FALSE(logs.line_containing(spdlog::level::debug, "speech: synthesized").empty());
     REQUIRE_FALSE(logs.line_containing(spdlog::level::err, "speech: synthesis failed").empty());
     REQUIRE_FALSE(logs.line_containing(spdlog::level::err, "speech: refusing a request").empty());
+    /* The cache could not keep the first note: that is one Warn, and the synthesis went on. */
+    REQUIRE(cache_warns(logs) == 1);
     for (const auto& line : logs.lines()) {
         CHECK_FALSE(line.contains("секретный текст"));
         CHECK_FALSE(line.contains("cannot say"));
         CHECK_FALSE(line.contains(pcm));
+    }
+}
+
+/* The cache (docs/LLM.md § Speech: the synthesizer). Every connection begins with the service's version, because the
+   key is taken over it; a miss is synthesized and kept under that key; a hit is read back with the service asked for
+   nothing more, moves its own counter alone, and a client built later on the same directory — the next run — hits
+   too. A service that names another version is another engine: its notes are not the ones kept before. */
+TEST_CASE("speech: a note is synthesized once and read from the cache afterwards, across clients", "[speech][cache]") {
+    testing::ScratchDir dir{"hit"};
+    WyomingTtsOptions options;
+    options.cache_dir = dir.path();
+    const std::string pcm = testing::pcm_of_sine(440, 22050, 2205, 8000);
+    const std::string text = "Привет, как дела?";
+    const std::string voice = "ru_RU-dmitri-medium";
+    const auto key = speech_cache_key("piper", "2.5.5", voice, 1.0, text);
+
+    /* The miss: describe, then synthesize, and the note kept under the key of what it is. */
+    Fixture f{options};
+    f.script->incoming = testing::describe_answer("2.5.5") + testing::audio_answer(22050, pcm);
+    const auto made = f.client.synthesize(request(text, voice), {}).result();
+    REQUIRE(made);
+    CHECK(f.script->written == testing::describe_frame() + expected_frame(text, voice));
+    CHECK(f.opened == 1);
+    REQUIRE(f.telemetry->requests.size() == 1);
+    CHECK(f.telemetry->requests.at(0) == core::TtsStatus::ok);
+    CHECK(f.telemetry->latencies == 1);
+    CHECK(f.telemetry->cache_hits == 0);
+    REQUIRE(f.telemetry->cache_bytes.back() == made->audio.size());
+    REQUIRE(std::filesystem::exists(dir.file(key + ".opus")));
+
+    /* The hit, on the same client: one connection, the describe round trip, and no synthesis. */
+    f.script->written.clear();
+    f.script->incoming = testing::describe_answer("2.5.5");
+    const auto again = f.client.synthesize(request(text, voice), {}).result();
+    REQUIRE(again);
+    CHECK(again->audio == made->audio);
+    CHECK(again->container == "audio/ogg");
+    CHECK(f.script->written == testing::describe_frame());
+    CHECK(f.opened == 2);
+    CHECK(f.telemetry->requests.size() == 1);
+    CHECK(f.telemetry->latencies == 1);
+    CHECK(f.telemetry->cache_hits == 1);
+
+    /* The restart: a second client on the same directory reports what it finds and hits. */
+    Fixture g{options};
+    REQUIRE(g.telemetry->cache_bytes.back() == made->audio.size());
+    g.script->incoming = testing::describe_answer("2.5.5");
+    const auto after = g.client.synthesize(request(text, voice), {}).result();
+    REQUIRE(after);
+    CHECK(after->audio == made->audio);
+    CHECK(g.script->written == testing::describe_frame());
+    CHECK(g.telemetry->cache_hits == 1);
+    CHECK(g.telemetry->requests.empty());
+
+    /* Another engine version is another engine: the same words are synthesized again, under another key. */
+    g.script->written.clear();
+    g.script->incoming = testing::describe_answer("2.6.0") + testing::audio_answer(22050, pcm);
+    REQUIRE(g.client.synthesize(request(text, voice), {}).result());
+    CHECK(g.script->written == testing::describe_frame() + expected_frame(text, voice));
+    CHECK(g.telemetry->cache_hits == 1);
+    REQUIRE(g.telemetry->requests.size() == 1);
+    SpeechCache seen{dir.path(), 10, 1U << 20U, g.telemetry};
+    CHECK(seen.size() == 2);
+}
+
+/* A cache that cannot take its part never fails a note and never retries: each failure is one `Warn`, and the
+   request goes on to the service exactly as it would without a cache (docs/LLM.md § Speech: the synthesizer). */
+TEST_CASE("speech: a cache that cannot take its part is one Warn, and the note is sent uncached", "[speech][cache]") {
+    const std::string pcm = testing::pcm_of_sine(440, 22050, 2205, 8000);
+    const auto synthesized = [](const Fixture& f) {
+        CHECK(f.script->written == testing::describe_frame() + expected_frame("держи", ""));
+        REQUIRE(f.telemetry->requests.size() == 1);
+        CHECK(f.telemetry->requests.at(0) == core::TtsStatus::ok);
+        CHECK(f.telemetry->cache_hits == 0);
+    };
+
+    SECTION("a service whose info names no version: nothing to key the note by, so nothing is kept") {
+        testing::ScratchDir dir{"unkeyed"};
+        WyomingTtsOptions options;
+        options.cache_dir = dir.path();
+        testing::LogCapture logs;
+        Fixture f{options};
+        f.script->incoming =
+            testing::frame("info", {{"tts", nlohmann::json::array()}}) + testing::audio_answer(22050, pcm);
+        const auto result = f.client.synthesize(request("держи"), {}).result();
+        REQUIRE(result);
+        CHECK(check_ogg_opus(result->audio).has_value());
+        synthesized(f);
+        CHECK(cache_warns(logs) == 1);
+        SpeechCache seen{dir.path(), 10, 1U << 20U, f.telemetry};
+        CHECK(seen.size() == 0);
+    }
+
+    SECTION("a kept note that is no container any more: a miss, and the note is made again") {
+        testing::ScratchDir dir{"torn"};
+        WyomingTtsOptions options;
+        options.cache_dir = dir.path();
+        testing::LogCapture logs;
+        Fixture f{options};
+        const auto key = speech_cache_key("piper", "2.5.5", "", 1.0, "держи");
+        {
+            std::ofstream torn{dir.file(key + ".opus"), std::ios::binary | std::ios::trunc};
+            torn << std::string(200, 'x');
+        }
+        f.script->incoming = testing::describe_answer("2.5.5") + testing::audio_answer(22050, pcm);
+        const auto result = f.client.synthesize(request("держи"), {}).result();
+        REQUIRE(result);
+        CHECK(check_ogg_opus(result->audio).has_value());
+        synthesized(f);
+        CHECK(cache_warns(logs) == 1);
+        /* Kept anew in place of the torn file, so the next request hits. */
+        SpeechCache seen{dir.path(), 10, 1U << 20U, f.telemetry};
+        CHECK(seen.find(key, trace()) == std::optional<std::string>{result->audio});
+    }
+
+    SECTION("a directory that cannot be written: the note is made, and the failure is said once") {
+        testing::ScratchDir dir{"unwritable"};
+        WyomingTtsOptions options;
+        options.cache_dir = dir.file("not-a-directory");
+        {
+            std::ofstream in_the_way{options.cache_dir, std::ios::binary | std::ios::trunc};
+        }
+        testing::LogCapture logs;
+        Fixture f{options};
+        f.script->incoming = testing::describe_answer("2.5.5") + testing::audio_answer(22050, pcm);
+        const auto result = f.client.synthesize(request("держи"), {}).result();
+        REQUIRE(result);
+        CHECK(check_ogg_opus(result->audio).has_value());
+        synthesized(f);
+        CHECK(cache_warns(logs) == 1);
+        /* And not a retry loop: the same request again is one more synthesis and one more Warn, nothing else. */
+        f.script->incoming = testing::describe_answer("2.5.5") + testing::audio_answer(22050, pcm);
+        REQUIRE(f.client.synthesize(request("держи"), {}).result());
+        CHECK(f.opened == 2);
+        REQUIRE(f.telemetry->requests.size() == 2);
+        CHECK(cache_warns(logs) == 2);
     }
 }
 

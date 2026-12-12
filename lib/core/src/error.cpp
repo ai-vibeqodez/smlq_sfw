@@ -111,6 +111,8 @@ std::string_view Error::code_name() const noexcept {
         return "photo_rejected";
     case ErrorCode::tts_synthesis_fail:
         return "tts_synthesis_fail";
+    case ErrorCode::tts_cache_error:
+        return "tts_cache_error";
     }
     return "unknown";
 }

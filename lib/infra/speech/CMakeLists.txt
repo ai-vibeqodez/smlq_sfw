@@ -2,11 +2,13 @@ aw_smlq_sfw__add_domain(speech
     SOURCES
         src/opus_encoder.cpp
         src/speech_transcriber.cpp
+        src/speech_cache.cpp
         src/tcp_connection.cpp
         src/transcript_cache.cpp
         src/wyoming_tts_client.cpp
     TEST_SOURCES
         tests/opus_encoder_test.cpp
+        tests/speech_cache_test.cpp
         tests/speech_test.cpp
         tests/transcript_cache_test.cpp
         tests/tts_test.cpp

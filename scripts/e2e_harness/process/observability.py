@@ -176,6 +176,18 @@ def obs_13_speech_family_exists_at_zero(sandbox: support.Sandbox) -> None:
     assert 'tts_latency_seconds_bucket{le="120"}' in text
 
 
+@case("E2E-OBS-14")
+def obs_14_speech_cache_series_follow_the_directory(sandbox: support.Sandbox) -> None:
+    # What a previous run left behind: one file named as an entry is, holding 4 KiB of a note.
+    cache = sandbox.dir / "tts-cache"
+    cache.mkdir()
+    (cache / f"{'a' * 64}.opus").write_bytes(b"OggS" + bytes(4092))
+    _start_idle(sandbox, {"voice.cache_dir": str(cache)})
+    text = sandbox.wait_metrics()
+    assert "tts_cache_hits_total 0\n" in text
+    assert "tts_cache_bytes 4096\n" in text
+
+
 @case("E2E-OBS-09")
 def obs_09_no_secret_reaches_a_record(sandbox: support.Sandbox) -> None:
     secret = "0123456789abcdef0123456789abcdef"

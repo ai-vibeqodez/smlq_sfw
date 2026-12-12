@@ -49,6 +49,12 @@ public:
     /* The synthesis alone — connection, speech and encoding — from the call to the container; a cache hit is no
        call. */
     virtual void observe_tts_latency(std::chrono::duration<double> /*elapsed*/) {}
+    /* One request answered from the speech cache: a note that was synthesized before, read back and not made again. A
+        hit is no request, so it moves `tts_request` and the latency by nothing and this counter alone. */
+    virtual void tts_cache_hit() {}
+    /* The bytes the speech cache holds on disk right now: reported by the store after every note it keeps, evicts or
+        drops, and once when it reads what a previous run left. */
+    virtual void set_tts_cache_bytes(std::size_t /*bytes*/) {}
     /* `ok` also stamps the last-sent time. */
     virtual void message_sent(SendStatus /*status*/) {}
     /* Brain handling time: message received -> reply published. */

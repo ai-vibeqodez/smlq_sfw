@@ -246,14 +246,29 @@ samples encoded so far, the last page marked end of stream. Before it leaves, th
 capture pattern, the version, every checksum, the page order, one stream, the two header packets, audio after them,
 the end-of-stream flag — and a container that fails any of it is `tts_synthesis_fail`, never a note.
 
+The same words are synthesized once. With `voice.cache_dir` set, the connection first writes a `describe` event and
+reads the `info` the service answers, which names its TTS program's version (`2.5.5` for the pinned image — the one
+line of it that changes when the engine is replaced; the voices it lists carry no version of their own). The key of a
+note is the SHA-256 of the engine, that version, the voice, the speed and the text, as one JSON array: the voice and
+the text trimmed of the whitespace at their ends, the speed in its shortest decimal — and nothing about who asked, so
+no trace id, chat id or secret can reach a file name. The directory holds one file per note, named by the key, under
+`voice.cache_max_entries` and `voice.cache_max_bytes`, the oldest written evicted first by each file's write time,
+which is what survives a restart; a note bigger than the byte bound is not kept, rather than evicting everything for
+it. A note is written to a temporary file and renamed into place, so a crash leaves no half-written entry — a
+temporary file is no entry. A note read back is checked to be the container it was stored as, and one that is not is
+a miss, dropped. Every failure of the cache — no version had, a note not read, a note not kept — is one `Warn` under
+`tts_cache_error` (910) and the request goes on uncached: never a failed reply, never a retry.
+
 A read waits a slice at a time, and between two slices the client looks at its cancellation token and its deadline: a
 shutdown is noticed at the next slice, and the request ends with the ordinary cancellation exception. The connection's
 own error is the OS's message under the client's code.
 
 Each request is one `tts_requests_total{status}` increment and one `tts_latency_seconds` observation — `ok`, `error`
 or `timeout`, the connection, the speech and the encoding included; a request refused before any connection moves
-neither. A log line names the trace, the character count, the rate and the byte count: never the text, never a byte of
-the audio, never the service's own words.
+neither, and a note answered from the cache moves `tts_cache_hits_total` alone — no request, no latency. The cache's
+`tts_cache_bytes` is what its directory holds, read when the client is built and set again after every note it keeps,
+evicts or drops. A log line names the trace, the character count, the rate, the byte count and a key's digest: never
+the text, never a byte of the audio, never the service's own words.
 
 ## Seeing: the describer
 
@@ -445,8 +460,11 @@ failure and its code, the cancel, the counters, and that no log line carries the
 
 `lib/infra/speech/tests/tts_test.cpp` pins the synthesize frame byte for byte, the note read back through a scripted
 connection, the bounds refused before any connection, each frame the client cannot read and its reason, the deadline
-and its counter, the cancellation between two reads, and that no log line carries the text, the audio or the service's
-words; `opus_encoder_test.cpp` decodes what the encoder made with libopus's own decoder — the speech that went in, at
+and its counter, the cancellation between two reads, the describe round trip with a miss kept and a hit read back by
+the same client and by the next one, every failure of the cache as one `Warn` and a note sent uncached, and that no
+log line carries the text, the audio or the service's words; `speech_cache_test.cpp` the key of a note and its
+encoding, both bounds by age, a temporary file that is no entry, a note that is not a container, and a second cache
+on the same directory; `opus_encoder_test.cpp` decodes what the encoder made with libopus's own decoder — the speech that went in, at
 48 kHz and at the pace asked for — and each damage the container check refuses. `lib/shared/platform/tests` asserts the
 socket itself against a loopback listener.
 
