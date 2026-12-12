@@ -15,7 +15,8 @@
 namespace aw::smlq_sfw::channel_tg {
 
 /** Creates a TgChannel backed by TDLib, with its read side. The channel is a full bus participant: start() subscribes
- *  it to SendMessageCommand and SendTypingCommand, and it publishes MessageReceivedEvent and ChannelErrorEvent.
+ *  it to SendMessageCommand, SendTypingCommand, SetReactionCommand and SendPhotoCommand, and it publishes
+ *  MessageReceivedEvent, MessageSentEvent and ChannelErrorEvent.
  *  `telemetry` receives auth state and message counters; the composition root passes the real object (a plain
  *  core::ITelemetry is the no-op). The returned queries read the same session the channel owns — one client, one
  *  receive thread, one request table — so a caller keeps them for the life of the channel and answers

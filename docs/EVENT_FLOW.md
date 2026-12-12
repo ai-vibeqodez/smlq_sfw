@@ -170,13 +170,26 @@ extraction is one `Warn` and one `facts_rejected_total` increment ([MEMORY.md §
 
 ### 4. The channel executes the reply
 
-**TgChannel** subscribes to `SendMessageCommand`, `SendTypingCommand` and `SetReactionCommand` in `start()` and turns
-them into TDLib `sendMessage` / `sendChatAction` / `setMessageReactions` — the reaction is one emoji on one message, the
-only Telegram state a tool changes in this phase.
+**TgChannel** subscribes to `SendMessageCommand`, `SendTypingCommand`, `SetReactionCommand` and `SendPhotoCommand` in
+`start()` and turns them into TDLib `sendMessage` / `sendChatAction` / `setMessageReactions` / a photo's `sendMessage` —
+the reaction is one emoji on one message, the only Telegram state a tool changes in this phase.
 
 A command with empty text or with attachments is rejected whole with an `Error` line (`channel_send_fail`), and a text
 over Telegram's 4096-character limit is sent as consecutive messages cut on a character boundary, the first of them the
-reply.
+reply. The attachment rule is unchanged by the photo: a `SendMessageCommand` still cannot carry media, because its
+publisher would not see the file it named.
+
+**A photo is its own command.** `SendPhotoCommand{trace_id, chat_id, path, caption?}` sends one file of the process's
+own disk into the chat as a photo — the picture the image generator wrote under `image.output_dir`
+([LLM § Drawing](LLM.md#drawing-the-image-generator)) — with its path arriving whole from the producer that wrote it,
+never from a message or a model. The file is checked before anything is asked of TDLib: it exists, it is a regular file
+and it is at most `media.max_image_bytes`. A refusal is one `Error` line naming the check that failed
+(`sendPhoto rejected trace_id={t} chat_id={c} error_code=104 (channel_send_fail) — …`), counted like every other dropped
+message, and TDLib is asked for nothing. What passes is TDLib's one request — `sendMessage` with an `inputMessagePhoto`
+whose file is the local path — which uploads it and sends it; a photo draws on its chat's quota like a text message, and
+a caption Telegram will not hold is its refusal, reported like any other. Nothing is retried: a second request would be
+a second photo. The path, the bytes and the caption never reach a log at any level; the trace, the chat and the file's
+size do.
 
 Every request is tracked by query id with its kind, chat and `trace_id`, so a response is dispatched by what was asked
 (never by the result's type) and `updateMessageSendSucceeded` / `updateMessageSendFailed` are logged under the trace the
@@ -190,12 +203,15 @@ reactions question describes one chat) — the sixth is one file's bytes, `downl
 
 ### 5. The channel publishes what was sent
 
-**TgChannel** publishes `MessageSentEvent{trace_id, chat_id, message_id, sender_user_id, sent_at, text}` when a send
-succeeds — the only place the bot's own Telegram message id and date exist — and the root's `MemoryWriter` stores the
-reply under that id.
+**TgChannel** publishes `MessageSentEvent{trace_id, chat_id, message_id, sender_user_id, sent_at, text, kind}` when a
+send succeeds — the only place the bot's own Telegram message id and date exist — and the root's `MemoryWriter` stores
+the reply under that id.
 
 The text is what Telegram echoed, so it is the rendered one: the history keeps what was said, typos included. A failed
-send publishes nothing: an undelivered reply is not history.
+send publishes nothing: an undelivered reply is not history. A photo's text is its caption — empty when it was sent
+without one — and its `kind` is `image`, so the stored turn keeps its provenance and the prompt renders it behind
+`[photo] ` as it renders a photo of his. Its delivery also moves `generated_media_bytes{kind="image"}` once, by the
+file's size as the command was validated; a photo that was refused or that failed to send moves nothing.
 
 ### 6. A terminal failure stops the process
 
@@ -217,8 +233,9 @@ The code is the reason:
 
 - `channel_auth_fail` for a command to a channel not yet authorised (not retried — the publisher is gone by the time the
   session is ready);
-- `channel_send_fail` for a command rejected as unsendable (empty text, attachments, TDLib's refusal) and for a request
-  issued before the client exists (a programming error);
+- `channel_send_fail` for a command rejected as unsendable (empty text, attachments, a photo whose file is missing, is
+  not a regular file or is over the cap, TDLib's refusal) and for a request issued before the client exists (a
+  programming error);
 - `channel_rate_limit` for a limiter drop (a `Warn`: recoverable by design, the token comes back) and for TDLib's 429;
 - `channel_query_fail` for a read `IChannelQueries` could not answer — TDLib refused it, the session was gone, or the
   query's own deadline passed.

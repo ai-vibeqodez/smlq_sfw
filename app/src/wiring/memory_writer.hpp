@@ -20,7 +20,8 @@
 
 namespace aw::smlq_sfw::app::wiring {
 
-/* Persists the conversation as ordinary bus deliveries: MessageReceivedEvent as 'in', MessageSentEvent as 'out', and
+/* Persists the conversation as ordinary bus deliveries: MessageReceivedEvent as 'in', MessageSentEvent as 'out' (a
+   sent photo's with the kind its fact carries, so the row keeps its provenance), and
    MediaTextEvent as the text and kind of a media message that already has a row or is about to.
    It is not a Brain handler, so a message Brain's lane caps drops is still remembered, and the reply lane's
    `brain_waiting_chats` gauge stays its own. A failed save is the store's own Error line and counter; the writer

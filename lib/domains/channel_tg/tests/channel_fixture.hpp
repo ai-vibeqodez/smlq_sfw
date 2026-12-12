@@ -7,6 +7,8 @@
 
 #include "fixtures/common.hpp"
 #include "fixtures/fixture.hpp"
+#include "fixtures/photo.hpp"
+#include "fixtures/scratch_dir.hpp"
 #include "fixtures/tdlib.hpp"
 #include "fixtures/telemetry.hpp"
 

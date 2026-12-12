@@ -6,6 +6,7 @@
 
 #include "core/telemetry/itelemetry.hpp"
 
+#include <cstdint>
 #include <mutex>
 #include <utility>
 #include <vector>
@@ -35,6 +36,11 @@ struct RecordingTelemetry final : aw::smlq_sfw::core::ITelemetry {
         std::scoped_lock lock(m_);
         media_.emplace_back(kind, status);
     }
+    /* Generated media that left the process, by kind and in bytes: a photo's delivery reports its file's size. */
+    void generated_media_bytes(aw::smlq_sfw::core::GeneratedMediaKind kind, std::uint64_t bytes) override {
+        std::scoped_lock lock(m_);
+        generated_.emplace_back(kind, bytes);
+    }
     [[nodiscard]] std::vector<bool> auth() const {
         std::scoped_lock lock(m_);
         return auth_;
@@ -56,6 +62,10 @@ struct RecordingTelemetry final : aw::smlq_sfw::core::ITelemetry {
         std::scoped_lock lock(m_);
         return media_;
     }
+    [[nodiscard]] std::vector<std::pair<aw::smlq_sfw::core::GeneratedMediaKind, std::uint64_t>> generated() const {
+        std::scoped_lock lock(m_);
+        return generated_;
+    }
 
 private:
     mutable std::mutex m_;
@@ -64,6 +74,7 @@ private:
     std::vector<aw::smlq_sfw::core::ReceiveStatus> received_;
     std::vector<aw::smlq_sfw::core::SendStatus> sent_;
     std::vector<std::pair<aw::smlq_sfw::core::channel::MediaKind, aw::smlq_sfw::core::MediaStatus>> media_;
+    std::vector<std::pair<aw::smlq_sfw::core::GeneratedMediaKind, std::uint64_t>> generated_;
 };
 
 } // namespace channel_tg_test

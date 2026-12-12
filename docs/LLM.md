@@ -281,8 +281,8 @@ until then the generator is built with the graph and asked by nothing.
 
 Each request is one `image_generation_total{status}` increment — `ok`, `job_fail`, `output_invalid` or `timeout` — and
 one `image_job_latency_seconds` observation, its wait included; a request that shutdown cancelled throws and moves
-neither. `generated_media_bytes{kind}` is served with its `image` series and is moved by the component that sends a
-picture into a chat, not by the generator.
+neither. `generated_media_bytes{kind}` is served with its `image` series and is moved by the channel when it delivers a
+picture into a chat ([EVENT_FLOW § 5](EVENT_FLOW.md#5-the-channel-publishes-what-was-sent)), not by the generator.
 
 **What the client logs.** `comfy: job submitted` and `comfy: picture taken` at Debug, with the trace, the prompt id,
 the byte count and the picture's size; `comfy: job waiting for its turn` at Debug; `comfy: job failed` at Error with

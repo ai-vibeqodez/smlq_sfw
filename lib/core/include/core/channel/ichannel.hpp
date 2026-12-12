@@ -10,8 +10,8 @@
 namespace aw::smlq_sfw::core::channel {
 
 /* Lifecycle only. Traffic crosses the boundary on the event bus: a channel publishes MessageReceivedEvent and
-   ChannelErrorEvent and subscribes to SendMessageCommand / SendTypingCommand, so every outbound message is visible
-   on the bus exactly once and a channel cannot be driven around it.
+   ChannelErrorEvent and subscribes to SendMessageCommand / SendTypingCommand / SendPhotoCommand, so every outbound
+   message is visible on the bus exactly once and a channel cannot be driven around it.
 
    The shutdown order is the composition root's, and these three calls are its channel steps in that order:
    stop_accepting() → (the root stops every consumer and drains the bus) → stop(). */

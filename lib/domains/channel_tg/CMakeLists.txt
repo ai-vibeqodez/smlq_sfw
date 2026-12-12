@@ -7,6 +7,7 @@ aw_smlq_sfw__add_domain(channel_tg
         src/auth/credential.cpp
         src/auth/prompt_thread.cpp
         src/outbound/outbound_policy.cpp
+        src/outbound/outbound_photo.cpp
         src/outbound/outbound_text.cpp
         src/limits/outbound_limiter.cpp
         src/limits/sender_limiter.cpp
@@ -24,6 +25,7 @@ aw_smlq_sfw__add_domain(channel_tg
         src/channel/tg_channel_queries.cpp
         src/channel/tg_channel_responses.cpp
         src/channel/tg_channel_traffic.cpp
+        src/channel/tg_channel_photo.cpp
     TEST_SOURCES
         tests/test_inbound_filter.cpp
         tests/test_inbound_media.cpp
@@ -33,6 +35,7 @@ aw_smlq_sfw__add_domain(channel_tg
         tests/test_auth_prompt.cpp
         tests/test_limiters.cpp
         tests/test_outbound.cpp
+        tests/test_outbound_photo.cpp
         tests/test_outbound_policy.cpp
         tests/test_prompt_thread.cpp
         tests/test_ratelimit.cpp

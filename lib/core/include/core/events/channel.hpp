@@ -9,6 +9,7 @@
 #include "core/channel/message.hpp"
 #include "core/error.hpp"
 #include "core/events/envelope.hpp"
+#include "core/storage/memory_store.hpp"
 #include "core/types.hpp"
 
 namespace aw::smlq_sfw::core::channel {
@@ -22,7 +23,9 @@ static_assert(events::HasTraceFirst<MessageReceivedEvent>);
 
 /* A message this process sent reached Telegram. Published from the send outcome, so it is the only place the bot's
    own Telegram message id and date exist: a reply is persisted with the id Telegram assigned it, never a synthetic
-   one. A failed send publishes nothing — an undelivered reply is not history. */
+   one. A failed send publishes nothing — an undelivered reply is not history. `text` is what Telegram echoed; for a
+   photo it is the caption, and `kind` says the message is `image`, so the stored turn keeps its provenance and a
+   prompt renders it behind `[photo] ` the way it renders a photo of his. */
 struct MessageSentEvent {
     TraceId trace_id;
     ChatId chat_id{};
@@ -30,6 +33,7 @@ struct MessageSentEvent {
     UserId sender_user_id{};
     Timestamp sent_at;
     std::string text;
+    MessageKind kind = MessageKind::text;
 };
 static_assert(events::HasTraceFirst<MessageSentEvent>);
 
@@ -45,7 +49,7 @@ static_assert(events::HasTraceFirst<ChannelErrorEvent>);
 
 /* The channel stopped, by request or because it is going away, and will publish and accept nothing more. Unlike
    ChannelErrorEvent this is an orderly fact: a consumer uses it to tell "the channel died" from "shutdown
-   began", and to know no further SendMessageCommand will be executed. */
+   began", and to know no further command — a SendMessageCommand, a SendPhotoCommand — will be executed. */
 struct ChannelStoppedEvent {
     TraceId trace_id;
 };

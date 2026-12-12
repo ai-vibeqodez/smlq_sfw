@@ -107,9 +107,11 @@ void TgChannel::handle_request_success(const PendingRequest& request, td_api::Ob
         }
         break;
     case RequestKind::send_message:
-        /* The answer is the provisional message; the real outcome arrives later as an update keyed by its id. */
+    case RequestKind::send_photo:
+        /* The answer is the provisional message; the real outcome arrives later as an update keyed by its id. What
+           was asked travels with it — the trace, and a photo's bytes, which its delivery counts. */
         if (const auto* provisional = expect<td_api::message>(result, request)) {
-            inflight_sends_.remember(provisional->chat_id_, provisional->id_, request.trace_id);
+            inflight_sends_.remember(provisional->chat_id_, provisional->id_, request.trace_id, request.photo_bytes);
         }
         break;
     case RequestKind::authorization_state:

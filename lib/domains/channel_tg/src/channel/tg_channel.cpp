@@ -72,6 +72,7 @@ TgChannel::~TgChannel() {
        until the handle is gone. The loop then closes TDLib within its budgets as it would for stop(), without the
        lifecycle bookkeeping. */
     send_sub_.reset();
+    photo_sub_.reset();
     typing_sub_.reset();
     reaction_sub_.reset();
     accepting_ = false;
@@ -115,6 +116,7 @@ aw::tpl::threading::tasks::Task<void> TgChannel::start() {
            left to a destructor that would close it unbounded. A failure here cannot be repaired either way: the
            throw goes on to the caller. */
         send_sub_.reset();
+        photo_sub_.reset();
         typing_sub_.reset();
         prompt_thread_.stop();
         closing_ = true;
@@ -164,6 +166,7 @@ aw::tpl::threading::tasks::Task<void> TgChannel::stop() {
 
     /* First, so no new delivery enters send() while the client is being torn down. */
     send_sub_.reset();
+    photo_sub_.reset();
     typing_sub_.reset();
     reaction_sub_.reset();
 
@@ -196,6 +199,15 @@ void TgChannel::subscribe_to_commands() {
         [this](core::channel::SendMessageCommand cmd) -> aw::tpl::threading::tasks::Task<void> {
             tel::Debug("channel_tg: SendMessageCommand trace={} chat={}", cmd.trace_id, cmd.message.chat_id);
             send(std::move(cmd.message), std::move(cmd.trace_id));
+            co_return;
+        });
+    photo_sub_ = bus_->subscribe<core::channel::SendPhotoCommand>(
+        // NOLINTNEXTLINE(cppcoreguidelines-avoid-capturing-lambda-coroutines) — never suspends
+        [this](core::channel::SendPhotoCommand cmd) -> aw::tpl::threading::tasks::Task<void> {
+            /* The path and the caption stay out of the line: the send itself logs the trace, the chat and the
+               file's size, and nothing more of the file. */
+            tel::Debug("channel_tg: SendPhotoCommand trace={} chat={}", cmd.trace_id, cmd.chat_id);
+            send_photo(cmd.chat_id, std::move(cmd.path), std::move(cmd.caption), std::move(cmd.trace_id));
             co_return;
         });
     typing_sub_ = bus_->subscribe<core::channel::SendTypingCommand>(

@@ -1,11 +1,15 @@
-/** @file test_outbound_policy.cpp Unit pins for the pure outbound units: the decision, the arithmetic and the cut.
+/** @file test_outbound_policy.cpp Unit pins for the pure outbound units: the decision, the photo file's checks, the
+    arithmetic and the cut.
     No channel, bus or TDLib here — the integration cases in test_outbound.cpp drive the same code through the real
     send() and assert its log lines; these pin the units on their own, at boundaries the integration path reaches
     only with a fixture. */
 
+#include "outbound/outbound_photo.hpp"
 #include "outbound/outbound_policy.hpp"
 #include "outbound/outbound_text.hpp"
 #include "limits/token_bucket.hpp"
+
+#include "fixtures/scratch_dir.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -22,6 +26,7 @@ using aw::smlq_sfw::core::RateLimit;
 using aw::smlq_sfw::core::channel::Attachment;
 using aw::smlq_sfw::core::channel::MediaKind;
 using aw::smlq_sfw::core::channel::OutgoingMessage;
+using channel_tg_test::ScratchDir;
 
 constexpr auto kT0 = std::chrono::steady_clock::time_point{} + std::chrono::seconds{1'000};
 constexpr std::string_view kAstral = "\xF0\x9F\x98\x80"; /* U+1F600, four bytes, two UTF-16 units */
@@ -142,4 +147,23 @@ TEST_CASE("outbound_text: a two-byte character at the limit is carried whole in 
     const auto parts = ctg::split_message_text(text);
     REQUIRE(parts.size() == 1);
     REQUIRE(parts.at(0) == text);
+}
+
+/* ---- validate_photo_file: the file a photo command names ---- */
+
+TEST_CASE("outbound_photo: a file at the cap is taken with its size, and one byte over is refused",
+          "[channel_tg][unit]") {
+    const ScratchDir dir{"smlq_channel_tg_photo_policy"};
+    const auto file = dir.write("photo.png", 16);
+    REQUIRE(ctg::validate_photo_file(file.string(), 16) == std::uint64_t{16});
+    REQUIRE(ctg::validate_photo_file(file.string(), 15) == std::unexpected{ctg::PhotoRejection::too_large});
+}
+
+TEST_CASE("outbound_photo: no path, a missing file and a directory are each refused by the check that fails first",
+          "[channel_tg][unit]") {
+    const ScratchDir dir{"smlq_channel_tg_photo_policy"};
+    REQUIRE(ctg::validate_photo_file("", 16) == std::unexpected{ctg::PhotoRejection::no_path});
+    REQUIRE(ctg::validate_photo_file(dir.missing("never-written.png"), 16) ==
+            std::unexpected{ctg::PhotoRejection::missing_file});
+    REQUIRE(ctg::validate_photo_file(dir.dir(), 16) == std::unexpected{ctg::PhotoRejection::not_a_regular_file});
 }

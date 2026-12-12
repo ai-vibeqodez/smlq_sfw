@@ -155,7 +155,9 @@ CREATE TABLE note_embeddings (
 ```
 
 - `message_id` is Telegram's own id in both directions. A reply's id exists only in the send outcome, so the channel
-  publishes `MessageSentEvent` from it and the app's `MemoryWriter` stores it; Brain never invents one.
+  publishes `MessageSentEvent` from it and the app's `MemoryWriter` stores it; Brain never invents one. A photo the bot
+  sent is published and stored the same way, with `kind` `image` and its caption — or nothing — as the text, so the
+  row keeps its provenance like a photo of his does.
 - `created_at` is the message's own date (TDLib's `date_`, UTC) as `YYYY-MM-DDTHH:MM:SSZ`, whole seconds. It is the
   ordering and retention key; the fixed width is what makes the TEXT comparison and the index work.
 - `direction` is `in` for an accepted message and `out` for a delivered reply; a failed send is not stored.

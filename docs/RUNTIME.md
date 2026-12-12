@@ -260,8 +260,10 @@ output was not taken, and `timeout` a job past its ten-minute deadline, in the q
 ([LLM § Drawing: the image generator](LLM.md#drawing-the-image-generator)). `image_job_latency_seconds` is each
 request's whole time, the wait for its turn included, and `image_job_queue_depth` the requests waiting for that turn.
 `generated_media_bytes{kind}` is the generated media sent into a chat, in bytes — `image` for a photo — moved by the
-component that sends it, never by the generator; it is served at zero in this build. None of them carries a prompt, a
-workflow, a chat id or the bytes.
+channel when a photo's send outcome confirms the picture is in the chat, never by the generator, and by the file's size
+as the photo command validated it; a photo that was refused or that failed to send moves nothing. It is served at zero
+until the first one is delivered ([EVENT_FLOW § 5](EVENT_FLOW.md#5-the-channel-publishes-what-was-sent)). None of the
+image families carries a prompt, a workflow, a chat id or the bytes.
 
 `media_received_total{kind,status}` counts every message that carried a medium of a kind the channel names: `kind` is
 that medium (`voice`, `photo`, `sticker`, `video_note`, `video`, `document`) and `status` is what the filter did with

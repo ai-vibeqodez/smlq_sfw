@@ -1,4 +1,5 @@
-/** @file test_memory_writer.cpp The app's MemoryWriter: both facts persist with their direction and their embedding,
+/** @file test_memory_writer.cpp The app's MemoryWriter: both facts persist with their direction and their embedding —
+    a sent photo with its kind —
     a failure is left to the store, the media text attaches to its message and is embedded after it, an empty
     placeholder is stored without one, start/stop are idempotent, and the embedding half it shares with History
     import attaches to a row someone else stored */
@@ -243,6 +244,37 @@ TEST_CASE("app: a delivered reply is stored as out and embedded after its save",
     std::scoped_lock llm_lock(llm->mu);
     REQUIRE(llm->embedded == std::vector<std::string>{"the reply"});
     REQUIRE(telemetry->ok.load() == 1);
+}
+
+/* A photo she sent is a delivered turn too: the channel's sent fact carries the photo's kind, so the stored row keeps
+   its provenance and a prompt renders it behind `[photo] `, and its caption — the fact's text — is embedded like any
+   other. One without a caption is the media placeholder, stored without an embedding. */
+TEST_CASE("app: a delivered photo is stored as out with its kind, and embedded only with its caption",
+          "[app][memory][RULE-MEMORY-01]") {
+    auto bus = std::make_shared<aw::tobus::InProcessBus>();
+    auto store = std::make_shared<FakeStore>();
+    auto llm = std::make_shared<FakeLlm>();
+    auto telemetry = std::make_shared<RecordingTelemetry>();
+    app::MemoryWriter writer{bus, store, llm, telemetry};
+    writer.start();
+
+    /* One at a time: two deliveries of one handler run concurrently, so their rows reach the store in no order. */
+    bus->publish(core::channel::MessageSentEvent{core::SequentialTraceIdSource::for_index(2), 7, 101, 11,
+                                                 at(1765000001), "look", core::MessageKind::image});
+    bus->drain().wait();
+    bus->publish(core::channel::MessageSentEvent{core::SequentialTraceIdSource::for_index(3), 7, 102, 11,
+                                                 at(1765000002), "", core::MessageKind::image});
+    bus->drain().wait();
+    writer.stop();
+
+    std::scoped_lock lock(store->mu);
+    REQUIRE(store->saved.size() == 2);
+    REQUIRE(store->saved.at(0).kind == core::MessageKind::image);
+    REQUIRE(store->saved.at(0).direction == core::MessageDirection::outgoing);
+    REQUIRE(store->saved.at(0).text == "look");
+    REQUIRE(store->saved.at(1).kind == core::MessageKind::image);
+    REQUIRE(store->saved.at(1).text.empty());
+    REQUIRE(store->embedding_ids == std::vector<core::MessageId>{101});
 }
 
 /* A store that refuses every write is the store's own Error line and metric: the writer neither retries nor lets

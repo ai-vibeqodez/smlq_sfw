@@ -37,6 +37,7 @@ constexpr std::array kAllKinds{
     RequestKind::me,
     RequestKind::contacts,
     RequestKind::send_message,
+    RequestKind::send_photo,
     RequestKind::typing,
     RequestKind::view_messages,
     RequestKind::proxy_add,
@@ -104,7 +105,8 @@ TEST_CASE("request_tracker: a request is taken once, by the id it was registered
 
 /* ---- The four tables of a kind ---- */
 
-TEST_CASE("request_kind: every kind is named by the TDLib call it sends", "[channel_tg][unit]") {
+TEST_CASE("request_kind: every kind is named, by the TDLib call it sends or by the command it carries",
+          "[channel_tg][unit]") {
     struct Named {
         RequestKind kind;
         std::string_view name;
@@ -119,6 +121,8 @@ TEST_CASE("request_kind: every kind is named by the TDLib call it sends", "[chan
         Named{RequestKind::me, "getMe"},
         Named{RequestKind::contacts, "getContacts"},
         Named{RequestKind::send_message, "sendMessage"},
+        /* The photo is the one request named for the command it carries, not the call: TDLib has no sendPhoto. */
+        Named{RequestKind::send_photo, "sendPhoto"},
         Named{RequestKind::typing, "sendChatAction"},
         Named{RequestKind::view_messages, "viewMessages"},
         Named{RequestKind::proxy_add, "addProxy"},
@@ -151,6 +155,7 @@ TEST_CASE("request_kind: a rejected request is reported under a stable core code
         Coded{RequestKind::me, ErrorCode::channel_send_fail},
         Coded{RequestKind::contacts, ErrorCode::channel_connection_fail},
         Coded{RequestKind::send_message, ErrorCode::channel_send_fail},
+        Coded{RequestKind::send_photo, ErrorCode::channel_send_fail},
         Coded{RequestKind::typing, ErrorCode::channel_send_fail},
         Coded{RequestKind::view_messages, ErrorCode::channel_send_fail},
         Coded{RequestKind::proxy_add, ErrorCode::config_invalid},
@@ -178,6 +183,16 @@ TEST_CASE("request_kind: the five login requests are the ones a new prompt can f
     }
 }
 
+/* A text send and a photo send are the two requests that put a message into a chat: the chat's quota, the dropped
+   count and the shutdown's first wait are theirs, and no other request's. */
+TEST_CASE("request_kind: a text send and a photo send are the two requests that put a message in a chat",
+          "[channel_tg][unit][RULE-RATE-03]") {
+    for (const auto kind : kAllKinds) {
+        const bool message = kind == RequestKind::send_message || kind == RequestKind::send_photo;
+        REQUIRE(ctg::is_message_request(kind) == message);
+    }
+}
+
 /* ---- InflightSends: the trace a send's outcome is logged under ---- */
 
 TEST_CASE("inflight_sends: a provisional message keeps its trace until the outcome takes it, once",
@@ -190,13 +205,13 @@ TEST_CASE("inflight_sends: a provisional message keeps its trace until the outco
     REQUIRE(sends.size() == 3);
     /* Keyed by chat and provisional id together: the same id in another chat is another message, and an unknown
        pair leaves the list alone. */
-    REQUIRE(sends.take_trace(502, 10).empty());
-    REQUIRE(sends.take_trace(kChat, 12).empty());
+    REQUIRE(sends.take(502, 10) == std::nullopt);
+    REQUIRE(sends.take(kChat, 12) == std::nullopt);
     REQUIRE(sends.size() == 3);
-    REQUIRE(sends.take_trace(kChat, 11) == SequentialTraceIdSource::for_index(2));
-    REQUIRE(sends.take_trace(kChat, 11).empty());
-    REQUIRE(sends.take_trace(501, 10) == SequentialTraceIdSource::for_index(3));
-    REQUIRE(sends.take_trace(kChat, 10) == SequentialTraceIdSource::for_index(1));
+    REQUIRE(sends.take(kChat, 11) == ctg::InflightSend{SequentialTraceIdSource::for_index(2), 0});
+    REQUIRE(sends.take(kChat, 11) == std::nullopt);
+    REQUIRE(sends.take(501, 10) == ctg::InflightSend{SequentialTraceIdSource::for_index(3), 0});
+    REQUIRE(sends.take(kChat, 10) == ctg::InflightSend{SequentialTraceIdSource::for_index(1), 0});
     REQUIRE(sends.size() == 0);
 }
 
@@ -207,13 +222,23 @@ TEST_CASE("inflight_sends: an outcome without its message is freed by the provis
     ctg::InflightSends sends;
     sends.remember(500, 10, SequentialTraceIdSource::for_index(1));
     sends.remember(501, 11, SequentialTraceIdSource::for_index(2));
-    REQUIRE(sends.take_by_id(99).empty());
+    REQUIRE(sends.take_by_id(99) == std::nullopt);
     REQUIRE(sends.size() == 2);
-    REQUIRE(sends.take_by_id(11) == SequentialTraceIdSource::for_index(2));
-    REQUIRE(sends.take_by_id(11).empty());
+    REQUIRE(sends.take_by_id(11) == ctg::InflightSend{SequentialTraceIdSource::for_index(2), 0});
+    REQUIRE(sends.take_by_id(11) == std::nullopt);
     /* The chat-keyed lookup still finds its own entry. */
-    REQUIRE(sends.take_trace(500, 10) == SequentialTraceIdSource::for_index(1));
+    REQUIRE(sends.take(500, 10) == ctg::InflightSend{SequentialTraceIdSource::for_index(1), 0});
     REQUIRE(sends.size() == 0);
+}
+
+/* A photo's send is told from a text's by what was asked: its entry alone carries the bytes the delivery counts. */
+TEST_CASE("inflight_sends: a photo's entry carries the bytes its delivery counts, and a text's carries none",
+          "[channel_tg][unit]") {
+    ctg::InflightSends sends;
+    sends.remember(500, 10, SequentialTraceIdSource::for_index(1));
+    sends.remember(500, 11, SequentialTraceIdSource::for_index(2), 4096);
+    REQUIRE(sends.take(500, 10) == ctg::InflightSend{SequentialTraceIdSource::for_index(1), 0});
+    REQUIRE(sends.take_by_id(11) == ctg::InflightSend{SequentialTraceIdSource::for_index(2), 4096});
 }
 
 TEST_CASE("inflight_sends: the list holds 256 sends; the 257th forgets the oldest and its trace",
@@ -228,8 +253,8 @@ TEST_CASE("inflight_sends: the list holds 256 sends; the 257th forgets the oldes
     sends.remember(500, static_cast<MessageId>(kBound + 1), SequentialTraceIdSource::for_index(kBound + 1));
     REQUIRE(sends.size() == kBound);
     /* The oldest lost its trace: its outcome is logged without one, the rest keep theirs. */
-    REQUIRE(sends.take_trace(500, 1).empty());
-    REQUIRE(sends.take_trace(500, 2) == SequentialTraceIdSource::for_index(2));
-    REQUIRE(sends.take_trace(500, static_cast<MessageId>(kBound + 1)) ==
-            SequentialTraceIdSource::for_index(kBound + 1));
+    REQUIRE(sends.take(500, 1) == std::nullopt);
+    REQUIRE(sends.take(500, 2) == ctg::InflightSend{SequentialTraceIdSource::for_index(2), 0});
+    REQUIRE(sends.take(500, static_cast<MessageId>(kBound + 1)) ==
+            ctg::InflightSend{SequentialTraceIdSource::for_index(kBound + 1), 0});
 }

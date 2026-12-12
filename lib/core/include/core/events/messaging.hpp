@@ -1,4 +1,5 @@
-/** @file messaging.hpp commands a channel executes: SendMessageCommand, SendTypingCommand, SetReactionCommand */
+/** @file messaging.hpp commands a channel executes: SendMessageCommand, SendTypingCommand, SetReactionCommand,
+    SendPhotoCommand */
 
 #ifndef CORE_EVENTS_MESSAGING_HPP
 #define CORE_EVENTS_MESSAGING_HPP
@@ -39,6 +40,19 @@ struct SetReactionCommand {
     std::string emoji;
 };
 static_assert(events::HasTraceFirst<SetReactionCommand>);
+
+/* Send one file of this process's own disk into the chat as a photo. `path` arrives whole from the producer that wrote
+   the file — the image generator, under its output directory — and never from a message or a model: the channel adds
+   nothing to it, and it checks the file before anything is asked of TDLib. `caption` is the photo's own text under the
+   photo, absent for none; it is the only text the conversation keeps for the turn. A photo is not a SendMessageCommand
+   with an attachment: that one is still refused whole, because its publisher could not see the media it named. */
+struct SendPhotoCommand {
+    TraceId trace_id;
+    ChatId chat_id{};
+    std::string path;
+    std::optional<std::string> caption;
+};
+static_assert(events::HasTraceFirst<SendPhotoCommand>);
 
 } // namespace aw::smlq_sfw::core::channel
 

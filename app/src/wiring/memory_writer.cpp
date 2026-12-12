@@ -137,6 +137,7 @@ void MemoryWriter::start() {
             message.direction = core::MessageDirection::outgoing;
             message.text = std::move(evt.text);
             message.created_at = evt.sent_at;
+            message.kind = evt.kind;
             co_await remember(store, llm, telemetry, evt.trace_id, std::move(message));
             co_return;
         });

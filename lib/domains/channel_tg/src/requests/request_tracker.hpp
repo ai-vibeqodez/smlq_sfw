@@ -33,12 +33,15 @@ enum class RequestKind : std::uint8_t {
     me,                  /* getMe */
     contacts,            /* getContacts */
     send_message,        /* sendMessage */
-    typing,              /* sendChatAction */
-    view_messages,       /* viewMessages */
-    reaction,            /* setMessageReactions */
-    proxy_add,           /* addProxy, enabled */
-    proxy_disable,       /* disableProxy: no proxy is configured */
-    close,               /* close: the end of stop(), answered by authorizationStateClosed */
+    /* sendMessage with an inputMessagePhoto: TDLib's one request uploads the file and sends it. Named for the command
+       it carries, so a refused photo is told from a refused text in the log. */
+    send_photo,
+    typing,        /* sendChatAction */
+    view_messages, /* viewMessages */
+    reaction,      /* setMessageReactions */
+    proxy_add,     /* addProxy, enabled */
+    proxy_disable, /* disableProxy: no proxy is configured */
+    close,         /* close: the end of stop(), answered by authorizationStateClosed */
     /* The read side: a query's request, answered by the coroutine that asked (IChannelQueries, queries/). */
     list_chats,      /* getChats */
     chat_info,       /* getChat */
@@ -57,6 +60,10 @@ struct PendingRequest {
     /* The awaiting query's slot when a coroutine asked (queries/pending_queries.hpp), 0 for a fire-and-forget request:
        the receive thread hands a slot's answer to that coroutine instead of applying it here. */
     std::uint64_t slot = 0;
+    /* The bytes of the photo a send_photo request hands TDLib, 0 for every other kind: the one number its delivery
+       counts in `generated_media_bytes`. It rides in the table because the answer comes back on the receive thread,
+       where nothing else remembers what the command named. */
+    std::uint64_t photo_bytes = 0;
 
     [[nodiscard]] bool operator==(const PendingRequest&) const = default;
 };
@@ -84,6 +91,8 @@ struct PendingRequest {
         return "getContacts";
     case RequestKind::send_message:
         return "sendMessage";
+    case RequestKind::send_photo:
+        return "sendPhoto";
     case RequestKind::typing:
         return "sendChatAction";
     case RequestKind::view_messages:
@@ -133,6 +142,13 @@ struct PendingRequest {
     }
 }
 
+/* The two requests that put a message into a chat — a text and a photo. They draw on the chat's quota before the
+   shared ceiling (RULE-RATE-03), a drop of either is counted as a dropped message, and the shutdown's first step
+   waits for both to settle. */
+[[nodiscard]] constexpr bool is_message_request(RequestKind r) noexcept {
+    return r == RequestKind::send_message || r == RequestKind::send_photo;
+}
+
 /* The core code a rejected request is reported under: a failed lookup of the session or the contacts is a
    connection problem, a refused outbound call a send failure (login requests go through handle_auth_error). A
    flood wait is named as such whatever the request was. */
@@ -143,6 +159,7 @@ struct PendingRequest {
         return core::ErrorCode::channel_connection_fail;
     case RequestKind::me:
     case RequestKind::send_message:
+    case RequestKind::send_photo:
     case RequestKind::typing:
     case RequestKind::view_messages:
     case RequestKind::reaction:
@@ -187,7 +204,7 @@ public:
     };
 
     [[nodiscard]] Registration register_request(RequestKind kind, core::TraceId trace_id, core::ChatId chat_id,
-                                                std::uint64_t slot = 0);
+                                                std::uint64_t slot = 0, std::uint64_t photo_bytes = 0);
 
     /* Forgets the entry, so a repeated or stale id is just any other untracked response. */
     [[nodiscard]] std::optional<PendingRequest> take(std::uint64_t req_id);

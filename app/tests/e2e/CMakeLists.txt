@@ -69,6 +69,8 @@ add_executable(${PROJECT_NAME}_e2e_tests EXCLUDE_FROM_ALL
     ${PROJECT_SOURCE_DIR}/lib/infra/comfy/tests/comfy_test.cpp
     ${PROJECT_SOURCE_DIR}/lib/infra/comfy/tests/comfy_caps_test.cpp
     ${PROJECT_SOURCE_DIR}/lib/domains/channel_tg/tests/test_outbound_policy.cpp
+    # The photo delivery cases over the production channel and the fake TDLib client (docs/e2e/photos.md).
+    ${PROJECT_SOURCE_DIR}/lib/domains/channel_tg/tests/test_outbound_photo.cpp
     ${PROJECT_SOURCE_DIR}/lib/domains/channel_tg/tests/test_connection.cpp
     ${PROJECT_SOURCE_DIR}/lib/infra/telemetry/tests/telemetry_test.cpp
     ${PROJECT_SOURCE_DIR}/lib/domains/channel_tg/tests/test_receive_boundary.cpp

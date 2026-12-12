@@ -1,19 +1,27 @@
 # Photos
 
 What a picture request becomes: one ComfyUI job from the template on the shared workflow volume to a validated picture
-under `data/user`. Every case here is a `drive=graph` run of the production `infra::comfy::ComfyClient` — the real
-template contract, job gate, wire reading and file writing — over a scripted transport, a clock that moves only when
-it is asked and a scratch tree, so a job's conversation with ComfyUI is two lists of answers and never a timer. The
-section's refusals and the served families are a real process's to show: [Configuration](configuration.md) and
+under `data/user`, then one photo in the chat. E2E-PHOTO-01..06 are `drive=graph` runs of the production
+`infra::comfy::ComfyClient` — the real template contract, job gate, wire reading and file writing — over a scripted
+transport, a clock that moves only when it is asked and a scratch tree, so a job's conversation with ComfyUI is two
+lists of answers and never a timer. E2E-PHOTO-07..10 are graph runs of the delivery: the production `channel_tg` over
+its fake `ITdClient`, with the in-process bus, the log capture and the recording `ITelemetry`. The section's refusals
+and the served families are a real process's to show: [Configuration](configuration.md) and
 [Observability](observability.md) hold those two cases.
 
 **Sources:** [RULE-RATE-10](../DOMAIN_RULES.md#rate--how-much),
+[RULE-CONTENT-04](../DOMAIN_RULES.md#content--what-may-be-sent-and-how-a-refusal-is-reported),
+[RULE-CONTENT-06](../DOMAIN_RULES.md#content--what-may-be-sent-and-how-a-refusal-is-reported),
 [LLM § Drawing: the image generator](../LLM.md#drawing-the-image-generator),
+[EVENT_FLOW § 4. The channel executes the reply](../EVENT_FLOW.md#4-the-channel-executes-the-reply),
+[EVENT_FLOW § The error contract](../EVENT_FLOW.md#the-error-contract),
 [CONFIGURATION § Keys](../CONFIGURATION.md#keys), [DOCKER § Profiles](../DOCKER.md#profiles).
 
 Fixed ids: the chat `7`, the trace `0000000000000001`, the template `portrait_v1`, the prompt id ComfyUI answers
 `3f5a1c8e-0000-4000-8000-000000000001` (written `3f5a…` below), the saver node `9` and its file
-`smlq_sfw_00001_.png`. No tool asks the generator for a picture in this build: the test is the caller.
+`smlq_sfw_00001_.png`. No tool asks the generator for a picture in this build: the test is the caller — and, in the
+delivery cases, the publisher of the photo command, to the chat `500` under the trace `0123456789abcd00`, for a file of
+sixteen bytes; the delivered photo's message id is `4242`.
 
 ### E2E-PHOTO-01 — A job yields a validated picture
 - **Tag:** [auto-e2e] · drive=graph · source: RULE-RATE-10,
@@ -103,3 +111,66 @@ Fixed ids: the chat `7`, the trace `0000000000000001`, the template `portrait_v1
   - metrics: `image_generation_total{status="timeout"} += 1`; `image_job_queue_depth == 0`
   - log: one `Warn` line `comfy: job timed out in the queue trace_id=0000000000000005`, naming
     `nothing was submitted`
+
+### E2E-PHOTO-07 — A photo command sends the file as a photo, and its delivery is published and counted
+- **Tag:** [auto-e2e] · drive=graph · source:
+  [EVENT_FLOW § 4. The channel executes the reply](../EVENT_FLOW.md#4-the-channel-executes-the-reply),
+  [EVENT_FLOW § 5. The channel publishes what was sent](../EVENT_FLOW.md#5-the-channel-publishes-what-was-sent),
+  [RUNTIME § Health endpoint](../RUNTIME.md#health-endpoint)
+- **Setup:** the catalog's ready husband chat; a file of sixteen bytes on disk; a
+  `SendPhotoCommand{trace_id, chat_id, path, caption}` naming it; TDLib scripted to answer the send with a provisional
+  message, then to deliver the final photo message `4242` through `updateMessageSendSucceeded`
+- **Action:** the publisher publishes the photo command, with a caption
+- **Assert:**
+  - action: exactly one request — `sendMessage` to the chat `500`, with no reply target, whose `inputMessagePhoto`
+    holds an `inputFileLocal` with the command's path and the caption as its text
+  - action: no counter moves before the outcome; after it the bus holds one `MessageSentEvent` with `message_id=4242`,
+    the chat, the sender, the command's `trace_id`, the caption as `text` and `kind=image`
+  - metrics: `tg_messages_sent_total{status="ok"} += 1`; `generated_media_bytes{kind="image"} += 16`
+  - log: one `Debug` line `channel_tg: sending photo` carrying `trace_id=0123456789abcd00`, `chat_id=500` and
+    `bytes=16`; no record at any level contains the file's path or the caption
+
+### E2E-PHOTO-08 — A missing, non-regular or oversized file is refused before TDLib is asked
+- **Tag:** [auto-e2e] · drive=graph · source:
+  [RULE-CONTENT-06](../DOMAIN_RULES.md#content--what-may-be-sent-and-how-a-refusal-is-reported),
+  [EVENT_FLOW § The error contract](../EVENT_FLOW.md#the-error-contract),
+  [CONFIGURATION § Keys](../CONFIGURATION.md#keys)
+- **Setup:** the catalog's ready husband chat; `media.max_image_bytes=8`; four photo commands, one per file — none
+  named at all, one that was never written, a directory, and a file of sixteen bytes
+- **Action:** the publisher publishes the four photo commands
+- **Assert:**
+  - action: no request reached TDLib for any of the four
+  - log: four `Error` lines `channel_tg: sendPhoto rejected`, each with its `trace_id`, `chat_id=500` and
+    `error_code=104 (channel_send_fail)`, naming in turn `the command names no file`, `no file at the path the
+    command names`, `the path the command names is not a regular file` and `the file is over the cap of
+    media.max_image_bytes`; no record contains a path
+  - metrics: `tg_messages_sent_total{status="dropped"} += 4`
+
+### E2E-PHOTO-09 — A photo TDLib refuses, or that fails to send, is one Error and is never retried
+- **Tag:** [auto-e2e] · drive=graph · source:
+  [RULE-CONTENT-06](../DOMAIN_RULES.md#content--what-may-be-sent-and-how-a-refusal-is-reported),
+  [EVENT_FLOW § The error contract](../EVENT_FLOW.md#the-error-contract)
+- **Setup:** the catalog's ready husband chat; a file of sixteen bytes; two captioned photo commands, one fault each —
+  TDLib answers the first send `400 Can't find real file path`; the second is answered with a provisional message and
+  then `updateMessageSendFailed` carrying `400 SEND_FAILED`
+- **Action:** the publisher publishes the two photo commands
+- **Assert:**
+  - action: exactly one `sendMessage` per command — nothing is retried — and no `MessageSentEvent` for either
+  - log: for the first one an `Error` line `sendPhoto rejected … error_code=104 (channel_send_fail) tdlib code 400
+    Can't find real file path`; for the second one an `Error` line `message send failed … error_code=104
+    (channel_send_fail) tdlib code 400 SEND_FAILED`; each under its `trace_id`; no record contains the caption
+  - metrics: `tg_messages_sent_total{status="error"} += 1` — the outcome that failed, the refused request having no
+    outcome to count; `generated_media_bytes{kind="image"}` unchanged
+
+### E2E-PHOTO-10 — A photo command to a channel not yet authorized is refused under channel_auth_fail
+- **Tag:** [auto-e2e] · drive=graph · source:
+  [RULE-CONTENT-04](../DOMAIN_RULES.md#content--what-may-be-sent-and-how-a-refusal-is-reported),
+  [EVENT_FLOW § The error contract](../EVENT_FLOW.md#the-error-contract)
+- **Setup:** a session that has not reached `authorizationStateReady`; a file of sixteen bytes; a photo command
+  naming it
+- **Action:** the publisher publishes the photo command
+- **Assert:**
+  - action: no request reached TDLib
+  - log: one `Error` line `channel_tg: sendPhoto rejected` with its `trace_id`, `chat_id=500` and
+    `error_code=100 (channel_auth_fail)`
+  - metrics: `tg_messages_sent_total{status="dropped"} += 1`

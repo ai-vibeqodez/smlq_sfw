@@ -15,6 +15,7 @@
 #include "inbound/roster.hpp"
 #include "inbound/seen_messages.hpp"
 #include "limits/sender_limiter.hpp"
+#include "outbound/outbound_photo.hpp"
 #include "channel/tg_channel_factory.hpp"
 
 #include "core/channel/ichannel.hpp"
@@ -45,13 +46,14 @@ namespace td_api = ::td::td_api;
 
 /* The session: the lifecycle state machine, the receive loop, the authorization flow, the proxy and the session key,
    the dispatcher, and the send path — everything that genuinely shares one thread and a handful of atomics. Declared
-   once here and defined across eight translation units, each a cohesive part of it:
+   once here and defined across its translation units, each a cohesive part of it:
    tg_channel.cpp (the lifecycle and its subscriptions), tg_channel_loop.cpp (open() and the receive loop with its
    connect windows and bounded shutdown), tg_channel_client.cpp (the client snapshot and the terminal, authorization
    and bucket marks), tg_channel_auth.cpp (what TDLib volunteers and asks for until the session is ready: the update
    dispatcher and the login), tg_channel_traffic.cpp (the send path and the inbound messages), tg_channel_media.cpp
-   (what a message carries beyond text), tg_channel_responses.cpp (what an answer becomes: a query's is handed over,
-   every other applied), tg_channel_queries.cpp (the read side's requests) and
+   (what a message carries beyond text), tg_channel_photo.cpp (a photo command: its file checked, then sent),
+   tg_channel_responses.cpp (what an answer becomes: a query's is handed over, every other applied),
+   tg_channel_queries.cpp (the read side's requests) and
    tg_channel_factory.cpp (the production factories and the console sources).
    Private to the module: reachable only through make_channel (tg_channel_factory.hpp), never named outside src/. */
 class TgChannel : public core::channel::IChannel {
@@ -94,6 +96,13 @@ public:
     void send(core::channel::OutgoingMessage message, core::TraceId trace_id);
 
     void send_typing(core::ChatId chat_id, core::TraceId trace_id);
+
+    /* One file of this process's own disk, into the chat as a photo (tg_channel_photo.cpp). The path is the command's,
+       taken whole: the producer that wrote the file named it and nothing here adds to it. The file is checked before
+       anything is asked of TDLib — a refusal is one Error line and nothing is sent — and the send is TDLib's one
+       request that uploads the file and sends it, so it draws on the chat's quota and the shared ceiling like a text
+       message. Nothing is retried: a second request would be a second photo. */
+    void send_photo(core::ChatId chat_id, std::string path, std::optional<std::string> caption, core::TraceId trace_id);
 
     /* One reaction on one message of the chat the command names. A refusal is Telegram's own answer (a message it does
        not let anyone react to, a reaction the chat stopped offering), so it is logged under the command's trace like
@@ -229,9 +238,13 @@ private:
        carries beyond text; tg_channel_responses.cpp: the answers to requests ----- */
 
     /* A command that cannot be sent as asked is rejected whole, never sent in part: the text without its media
-       would be an execution the publisher could not see. One Error line with the trace and the stable code, and
-       counted like every other outbound drop. */
-    void reject_send(const core::channel::OutgoingMessage& message, const core::TraceId& trace_id, std::string reason);
+       would be an execution the publisher could not see. One Error line with the trace, the chat and the stable code,
+       and counted like every other outbound drop. `what` is the command's own name in that line. */
+    void reject_send(std::string_view what, core::ChatId chat_id, const core::TraceId& trace_id, std::string reason);
+
+    /* A photo command whose file the validation refused: the same line and the same count as a refused text send,
+       with the reason in the validation's own words and never the file's path. */
+    void reject_photo(core::ChatId chat_id, const core::TraceId& trace_id, PhotoRejection reason);
 
     /* A command that reached a channel not yet authorised cannot be executed and is not retried: the publisher is
        told through the log, with the code that distinguishes "not logged in yet" from a refused send. Typing is
@@ -240,10 +253,11 @@ private:
     static void reject_unauthorized(std::string_view what, const core::TraceId& trace_id, core::ChatId chat_id);
 
     /* Outbound path for user-driven traffic (send, typing, read receipts). sendMessage draws on its chat's quota
-       as well as the global ceiling. Drops are fire-and-forget by design, never silent: the trace and the stable
-       code are logged. */
+       as well as the global ceiling, and so does a photo's: it is a message in the chat. Drops are fire-and-forget by
+       design, never silent: the trace and the stable code are logged. `photo_bytes` is the size a send_photo command
+       validated, which the request table carries to the delivery that counts it. */
     void send_request(RequestKind kind, const core::TraceId& trace_id, core::ChatId chat_id,
-                      td_api::object_ptr<td_api::Function> request);
+                      td_api::object_ptr<td_api::Function> request, std::uint64_t photo_bytes = 0);
 
     /* Every request goes through here and is registered before it is sent: the receive thread must never see a
        response to a request it cannot look up yet. The client is taken as one snapshot for the whole call — a
@@ -252,14 +266,16 @@ private:
        here, where every log line of the channel lives. The trace travels with the request so a dropped command can be
        found in the log. */
     void send_tracked_request(RequestKind kind, const core::TraceId& trace_id, core::ChatId chat_id,
-                              td_api::object_ptr<td_api::Function> request, std::uint64_t slot = 0);
+                              td_api::object_ptr<td_api::Function> request, std::uint64_t slot = 0,
+                              std::uint64_t photo_bytes = 0);
 
     /* Registers the request under its slot — zero for a fire-and-forget one — and sends it; false when there is no
        client left to send it on. The one place a request leaves the channel, shared by every caller; what a send with
        no client means is each caller's, because a dropped command logs and counts and a dropped query is reported by
        the coroutine that asked. */
     [[nodiscard]] bool register_and_send(RequestKind kind, const core::TraceId& trace_id, core::ChatId chat_id,
-                                         std::uint64_t slot, td_api::object_ptr<td_api::Function> request);
+                                         std::uint64_t slot, td_api::object_ptr<td_api::Function> request,
+                                         std::uint64_t photo_bytes = 0);
 
     /* A query's request: the shared registration and send, under the awaiting slot, and false — with no log of its own —
        when the channel is closing or has no session, because the query's one failure line is the coroutine's. */
@@ -342,7 +358,8 @@ private:
     [[nodiscard]] const Result* expect(const td_api::Object& result, const PendingRequest& request) const;
 
     /* The real outcome of a sendMessage, by the provisional id it answered with (TDLib reports 0 when the id never
-       changed). Counted whatever TDLib says; the trace id is in the log when the entry still exists. */
+       changed). Counted whatever TDLib says; the trace id is in the log when the entry still exists. A photo's entry
+       is the one that knows the send was one: its delivery is published with the photo's kind and its bytes counted. */
     void handle_send_outcome(const td_api::object_ptr<td_api::message>& message, core::MessageId old_message_id,
                              const td_api::error* error);
 
@@ -359,6 +376,7 @@ private:
     std::shared_ptr<ChannelQueries> queries_;
     /* Created by start(); cancelled first thing in stop(). */
     std::optional<aw::tobus::Subscription> send_sub_;
+    std::optional<aw::tobus::Subscription> photo_sub_;
     std::optional<aw::tobus::Subscription> typing_sub_;
     std::optional<aw::tobus::Subscription> reaction_sub_;
     core::TelegramConfig config_;
@@ -409,8 +427,8 @@ private:
     std::atomic<bool> contacts_loaded_{false};
     int contacts_attempts_ = 0;
     std::chrono::steady_clock::time_point contacts_retry_at_;
-    /* Sent messages waiting for their outcome update, keyed by the provisional message sendMessage answered with.
-       Receive thread only. */
+    /* Sent messages waiting for their outcome update, keyed by the provisional message sendMessage answered with —
+       a text's or a photo's. Receive thread only. */
     InflightSends inflight_sends_;
     /* Deadline for reaching connectionStateReady, armed in open() and re-armed on every non-ready state; empty
        once ready, after it fired, or when disarmed. Receive thread only. */
