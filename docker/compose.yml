@@ -163,7 +163,10 @@ services:
       <<: *service-healthcheck
       test: ["CMD-SHELL", "curl -fsS http://localhost:8188/system_stats || exit 1"]
 
-  # Behind a profile until a feature calls it.
+  # Behind the `tts` profile, which every run target starting the model servers selects: the speech client
+  # synthesizes voice notes here (docs/LLM.md, Speech: the synthesizer), and the bot waits for its health through
+  # docker/profiles/tts.yml. The image carries its own health check — a Describe round trip over the same TCP
+  # port — so the service declares none (DOCKER, Profiles).
   tts:
     image: rhasspy/wyoming-piper:2.5.5
     profiles: ["tts"]

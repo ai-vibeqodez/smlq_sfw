@@ -153,11 +153,11 @@ The service exposes HTTP on `metrics_bind`.
 |---|---|
 | `/health` | `tg_health_authorized`, `tg_health_connected`, `tg_health_uptime_seconds`, `tg_health_last_received_timestamp_seconds`, `tg_health_last_sent_timestamp_seconds`, and `llm_health_last_ok_timestamp_seconds` |
 | `/metrics` | Health gauges, the received and sent counters, the `tg_message_processing_seconds`, `llm_generation_latency_seconds` and `llm_tool_rounds` histograms, `llm_requests_total` by outcome, the brain lane's `brain_waiting_chats` gauge and `brain_messages_dropped_total` counter, the conversation store's `memory_save_total` / `memory_read_total` / `memory_delete_total` counters with `sqlite_errors_total{kind}`, Recall's `embedding_requests_total` counter with the `memory_search_latency_seconds` and `memory_search_hits` histograms, the facts' `facts_written_total`, `facts_rejected_total` and `facts_used_total` counters, History import's `history_import_records_total{status}` and `history_import_batches_total` counters, the personality's `personality_profile_load_total{version}` and `personality_redaction_total` counters with the `personality_version`, `personality_examples` and `personality_approved_timestamp_seconds` gauges, the reload's `config_reload_total{result}` counter with `config_watch_ready`, `config_watch_changes_total` and `config_watch_last_change_timestamp_seconds`, the mood's `mood_updates_total{label}` and `mood_proposals_total{outcome}` counters with `mood_state_load_total` and the `mood_valence` / `mood_arousal` / `mood_energy` / `mood_label{mood}` gauges, the tools' `tool_calls_total{tool,status}` counter and `tool_latency_seconds{tool}` histogram with the retrieval metatool's `tool_lookup_total{status}` counter, the streamed reply's
-`llm_first_token_seconds` histogram, `reply_stream_failures_total` counter and `reply_chunks_total{status}` counter, the media's `media_received_total{kind,status}` counter with hearing's `transcription_requests_total{status}` counter and `transcription_latency_seconds` histogram and seeing's `vision_requests_total{status}` counter and `vision_latency_seconds` histogram, and Initiative's `proactive_attempts_total`, `proactive_sent_total` and `proactive_suppressed_total{reason}` counters |
+`llm_first_token_seconds` histogram, `reply_stream_failures_total` counter and `reply_chunks_total{status}` counter, the media's `media_received_total{kind,status}` counter with hearing's `transcription_requests_total{status}` counter and `transcription_latency_seconds` histogram seeing's `vision_requests_total{status}` counter and `vision_latency_seconds` histogram, and speech's `tts_requests_total{status}` counter and `tts_latency_seconds` histogram, and Initiative's `proactive_attempts_total`, `proactive_sent_total` and `proactive_suppressed_total{reason}` counters |
 
 The histograms run to the bound each path has: `tg_message_processing_seconds` to 60 s, `llm_generation_latency_seconds`
 to the 45 s deadline, `tool_latency_seconds` to the 10 s per-call deadline, `transcription_latency_seconds` to the 20
-s deadline, `vision_latency_seconds` to the 30 s one and `llm_first_token_seconds` to the 30 s first-chunk deadline of a
+s deadline, `vision_latency_seconds` to the 30 s one, `tts_latency_seconds` to the 120 s deadline and `llm_first_token_seconds` to the 30 s first-chunk deadline of a
 stream. `media_received_total`'s series exist at zero before the first message, and the `unknown` one stays zero,
 because a message this build cannot read at all — a service message, an image Telegram sent no file for — is dropped
 as non-text without being counted as media.
@@ -167,7 +167,8 @@ Every label value is a fixed enum:
 - `tg_messages_received_total{status="accepted|filtered"}` and `tg_messages_sent_total{status="ok|error|dropped"}`;
 - `llm_requests_total{status="ok|unavailable|timeout|rate_limited|invalid_response"}`;
 - `media_received_total{kind="voice|photo|sticker|video_note|video|document|unknown",status="accepted|dropped"}` and
-  `transcription_requests_total{status="ok|error|timeout"}` and `vision_requests_total{status="ok|error|timeout"}`;
+  `transcription_requests_total{status="ok|error|timeout"}`, `vision_requests_total{status="ok|error|timeout"}` and
+  `tts_requests_total{status="ok|error|timeout"}`;
 - `tool_calls_total{tool="list_chats|view_messages_around|search_messages|search_chats|react_with_emoji|remember_note|search_notes|take_photo|find_tools|unknown",status="ok|refused|error"}`
   — the tool label is the registry's own enum, plus Brain's `find_tools` metatool, never a name, an argument or a result
   the model wrote;
@@ -252,6 +253,13 @@ HTTP response, a non-2xx status, or a body the client could not read) or `timeou
 which is not retried). `vision_latency_seconds` is the call's own time, the adapter's single retry included. A cache
 hit makes no call and moves neither series: the same sticker anywhere is described once. Neither carries the image, its
 path, the prompt or the description.
+
+`tts_requests_total{status}` counts the speech path's one network call — the synthesis of a voice note at the Piper
+service, reported by `WyomingTtsClient` — by what became of it: `ok`, `error` (no connection, a frame the client could
+not read, the service's error event, audio of a shape it does not take, or a container that failed its check) or
+`timeout` (the adapter's 120-second deadline, which is not retried). `tts_latency_seconds` is the request's own time,
+the connection, the speech and the encoding included. A request refused before any connection moves neither series.
+Neither carries the text or a byte of the audio ([LLM § Speech](LLM.md#speech-the-synthesizer)).
 
 `image_generation_total{status}` counts every picture request the image generator answered, by what became of it:
 `ok` is a picture, `job_fail` a job that yielded none — a template refused or unreadable, a submission refused or

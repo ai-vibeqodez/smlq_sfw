@@ -251,6 +251,22 @@ def config_12_image_section(sandbox: support.Sandbox) -> None:
         assert "u:p" not in console and "u:p" not in sandbox.log_text()
 
 
+@case("E2E-CONFIG-13")
+def config_13_voice_section(sandbox: support.Sandbox) -> None:
+    _idle(sandbox, {"telegram.husband_user_id": 1000, "voice": {"enabled": False}})
+    sandbox.wait_running()
+    assert "app: running" in sandbox.log_text()
+    assert "config_invalid" not in sandbox.log_text()
+    sandbox.stop()
+    for change, key in (({"enabled": False, "endpoint": "http://tts:10200"}, "voice.endpoint"),
+                        ({"enabled": False, "engine": "rhvoice"}, "voice.engine"),
+                        ({"enabled": False, "max_chars": 0}, "voice.max_chars")):
+        result = _exit(sandbox, {"telegram.husband_user_id": 1000, "voice": change})
+        console = (result.stdout or "") + (result.stderr or "")
+        assert result.returncode == 1, key
+        assert key in console and "config_invalid" in console, console
+
+
 @case("E2E-CONFIG-09")
 def config_09_reload_applies(sandbox: support.Sandbox) -> None:
     _reload_start(sandbox, "P1", "m1")

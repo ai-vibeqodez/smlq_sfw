@@ -24,19 +24,13 @@ lockfile. Recheck this table when a dependency version or recipe changes.
 | libcurl | 8.23.0 | curl (MIT-style) | The one HTTP transport (`infra/http`), behind `core::llm::ILLMClient` (`infra/llm`), `core::media::ITranscriber` (`infra/speech`) and `core::image::IImageGenerator` (`infra/comfy`). Every other protocol is compiled out through the recipe's `with_*` options — on the autotools builds, which is every Linux preset and the release binary; the recipe's CMake path (`msvc-debug`) ignores those options, so a Windows binary carries the full protocol set. Preserve the copyright notice and permission statement. |
 | OpenSSL | 3.3.2 | Apache-2.0 | TLS dependency (TDLib and libcurl). Pinned as a direct requirement so libcurl's `openssl/[>=3 <4]` range resolves to the one copy TDLib links. Preserve the Apache license and any upstream NOTICE material in redistributed binaries or source bundles. |
 | civetweb | 1.16 | MIT | HTTP server dependency used by the metrics stack. Preserve its MIT notice. |
+| libopus | 1.6.1 (ConanCenter recipe `opus`) | BSD-3-Clause | The Opus encoder behind `core::media::ITTSClient` (`infra/speech`): a voice note's PCM becomes 20 ms packets with it, in process, so the release binary needs no external encoder. Linked statically; preserve the Xiph.Org copyright notice, the conditions and the disclaimer, and do not use the names of the Foundation or its contributors to endorse anything ([LLM § Speech](LLM.md#speech-the-synthesizer)). |
+| libogg | 1.3.5 (ConanCenter recipe `ogg`) | BSD-3-Clause | The OGG container the same client wraps the Opus packets in (RFC 7845). Linked statically; the same three obligations as libopus's, for the Xiph.org Foundation. |
 | CMake | 4.5.1 | BSD-3-Clause | Conan build requirement, not a runtime dependency. Its license applies to the build tool, not to `smlq_sfw` binaries. |
 | libcurl's build toolchain: libtool 2.4.7, automake 1.16.5, autoconf 2.71, m4 1.4.19, gnu-config cci.20210814, pkgconf 2.5.1, meson 1.12.1, ninja 1.13.2 | as the lock pins | GPL-2.0-or-later / GPL-3.0 (the GNU four), ISC (pkgconf), Apache-2.0 (meson, ninja) | Conan `build_requires` of libcurl's recipe, which builds it with `configure` on every non-MSVC platform and offers no CMake switch ([§ What is pinned, and what floats](#what-is-pinned-and-what-floats)). Build-time only, downloaded prebuilt, never linked into `smlq_sfw` — the same class as the compiler, so the GPL ones impose nothing on the binary. The Ninja this project builds with is the system's, not this one. |
 
 The exact dependency graph can include additional transitive packages selected by Conan. Treat the generated lockfile as
 the authoritative version inventory and check each newly introduced package before release.
-
-## Planned dependencies
-
-These are not current project dependencies until they are added to Conan and CMake.
-
-| Dependency | Planned license | Integration note |
-|---|---|---|
-| libopus, libogg | BSD-3-Clause | In-process OGG/Opus encoding for voice messages ([Voice](../todo/mvp_voice.md)). Preserve the copyright notice and the license text, and confirm both packages' source notices when they enter the lockfile. |
 
 ## What is pinned, and what floats
 
@@ -120,3 +114,5 @@ When adding a dependency:
 - [nlohmann-json license](https://github.com/nlohmann/json/blob/v3.12.0/LICENSE.MIT)
 - [prometheus-cpp license](https://github.com/jupp0r/prometheus-cpp/blob/v1.3.0/LICENSE)
 - [Catch2 license](https://github.com/catchorg/Catch2/blob/devel/LICENSE.txt)
+- [libopus license](https://github.com/xiph/opus/blob/v1.6.1/COPYING)
+- [libogg license](https://github.com/xiph/ogg/blob/v1.3.5/COPYING)

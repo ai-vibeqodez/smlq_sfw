@@ -19,6 +19,12 @@
         "workflow_dir": "/var/lib/smlq/comfyui/workflows",
         "output_dir": "/var/lib/smlq/user"
     },
+    "voice": {
+        "enabled": true,
+        "engine": "piper",
+        "endpoint": "tcp://tts:10200",
+        "max_chars": 1000
+    },
     "storage": {
         "path": "/var/lib/smlq/db/state.sqlite3",
         "retention_days": 365,

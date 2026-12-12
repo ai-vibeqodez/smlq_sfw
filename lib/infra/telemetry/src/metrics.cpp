@@ -112,6 +112,22 @@ std::expected<std::unique_ptr<Telemetry>, core::Error> Telemetry::create(std::st
              .Help("Time of one image description, the adapter's retry included and a cache hit excluded")
              .Register(*impl->registry)
              .Add({}, std::vector<double>(kVisionBuckets.begin(), kVisionBuckets.end()));
+    /* The speech path's pair: a synthesis that fails leaves no voice note, and a slow one is the wait the husband
+       sees, so both are how the Piper service is noticed at all. */
+    auto& tts =
+        prometheus::BuildCounter()
+            .Name("tts_requests_total")
+            .Help("Speech syntheses by outcome; a request refused before any connection and a cache hit are no request")
+            .Register(*impl->registry);
+    for (const auto status : kTtsStatuses) {
+        impl->tts.at(static_cast<std::size_t>(status)) = &tts.Add({{"status", label(status)}});
+    }
+    impl->tts_latency =
+        &prometheus::BuildHistogram()
+             .Name("tts_latency_seconds")
+             .Help("Time of one synthesis, connection, speech and encoding included, and a cache hit excluded")
+             .Register(*impl->registry)
+             .Add({}, std::vector<double>(kTtsBuckets.begin(), kTtsBuckets.end()));
     impl->processing = &prometheus::BuildHistogram()
                             .Name("tg_message_processing_seconds")
                             .Help("Brain handling time: message received to reply published")

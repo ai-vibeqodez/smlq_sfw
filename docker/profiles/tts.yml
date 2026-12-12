@@ -1,0 +1,7 @@
+# Applied by scripts/compose.py beside the two model servers: the bot waits for Piper's health, because its speech
+# client synthesizes voice notes there. The double's run adds none of these fragments — nothing in it speaks Wyoming.
+services:
+  smlq_sfw:
+    depends_on:
+      tts:
+        condition: service_healthy

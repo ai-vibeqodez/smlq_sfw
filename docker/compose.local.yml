@@ -56,6 +56,8 @@ services:
     volumes:
       - ./ComfyUI-Shared:/workspace
 
+  # Wyoming TCP on the loopback for a bot run on the host: `voice.endpoint` in app/config.local.json.example names
+  # it (docs/CONFIGURATION.md § Keys).
   tts:
     ports:
       - "127.0.0.1:10200:10200"

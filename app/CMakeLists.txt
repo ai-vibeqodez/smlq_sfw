@@ -79,12 +79,14 @@ if(BUILD_TESTING)
     # The tests drive the private wiring pieces (the writer and the retention job) as they are wired.
     target_include_directories(${PROJECT_NAME}_app_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     # platform is PRIVATE to the library, so the test header's two OS seams (env, captured stdout) need it here;
-    # build_info likewise, because cli_test checks the generated metadata itself.
+    # build_info likewise, because cli_test checks the generated metadata itself; comfy and speech likewise, because
+    # test_graph checks which concrete clients the root built.
     target_link_libraries(${PROJECT_NAME}_app_tests
         PRIVATE
             ${PROJECT_NAME}_app
             smlq_sfw::comfy
             smlq_sfw::platform
+            smlq_sfw::speech
             smlq_sfw::storage
             smlq_sfw::build_info
             Catch2::Catch2WithMain

@@ -51,6 +51,10 @@ are read-only.
 | `image.endpoint` | Base URL of the ComfyUI server the image generator submits its jobs to, default `http://comfyui:8188` (the Compose service name). Same URL rule as `llm.endpoint`, validated whether or not a picture is ever asked for. A bot run on the host uses `http://127.0.0.1:8188` ([DOCKER](DOCKER.md#profiles)). |
 | `image.workflow_dir` | The directory the versioned workflow templates are read from — one `<name>.json` per template, in ComfyUI's API format — default `/var/lib/smlq/comfyui/workflows`: the shared workflow volume's `workflows/` directory as the bot container mounts it, read-only. A template is read on each request, so a new version needs no restart. Non-empty, no control bytes ([LLM § Drawing: the image generator](LLM.md#drawing-the-image-generator)). |
 | `image.output_dir` | Where a finished picture is written before the channel uploads it, default `/var/lib/smlq/user` — on the state volume; `data/user` in a local run. The directory is made owner-only on first use, because what lands there is the husband's alone to see. Non-empty, no control bytes. |
+| `voice.enabled` | Whether she speaks at all, default `true`: a voice note is synthesized only when something asks for one. Off is the documented "no voice" — no client is built, so the voice phase's tool is not registered and nothing ever connects to the speech service ([LLM § Speech](LLM.md#speech-the-synthesizer)). |
+| `voice.engine` | The engine this build speaks to, default `piper` — the one there is, the Wyoming Piper service of the Compose graph, which the composition root picks the client by. Another name is a typo and fails the start. Part of the speech cache's key, so a new engine invalidates what was synthesized before. |
+| `voice.endpoint` | Where the speech service listens, default `tcp://tts:10200` (the Compose service name): `tcp://` with a DNS name or an IPv4 host and a port in 1–65535, and nothing else — a path, a userinfo or a query has nowhere to go in a TCP connection. A bot run on the host uses `tcp://127.0.0.1:10200` ([DOCKER § Profiles](DOCKER.md#profiles)). Validated whether or not voice is enabled. |
+| `voice.max_chars` | The most text one request carries, default `1000` code points — about a minute of speech. A longer request is refused before any connection is opened, never cut. A whole number `>= 1`; voice's off switch is `voice.enabled`, not a zero here. |
 | `llm.model` | The model name sent as `model` in `/v1/chat/completions`, default `gemma-3-12b-it-abliterated.q4_k_m.gguf` (the file the Compose servers load). Non-empty. llama.cpp serves its one loaded model whatever the name, so this is what the request and the log say, not a lookup. |
 | `llm.system_prompt` | The persona every reply is built on, sent as the `system` message before the husband's. The default is Samantha's character (Russian, messenger-short, never out of role) and `config.base.json` carries it verbatim; non-empty. ~1,100 characters, inside the 1,200-token system budget of the 8,192-token context ([LLM § The reply contract](LLM.md#the-reply-contract)) — a longer replacement is paid on every turn. |
 | `llm.embedding_endpoint` | Base URL of the embedding model server, default `http://llama-embed-cpu:6969` (the Compose service name). Under the `gpu` profile set `http://llama-embed-gpu:6969`; a bot run on the host uses `http://127.0.0.1:6970` ([DOCKER § Profiles](DOCKER.md#profiles)). Same URL rule as `llm.endpoint`. |
@@ -89,8 +93,8 @@ are read-only.
 | `metrics_bind` | HTTP endpoint address, default `127.0.0.1:9090`; `host:port` with an IPv6 host in brackets and a port in 1–65535, checked whether or not telemetry is enabled. The endpoint carries no authentication: `/metrics` and `/health` answer anyone who can reach the port, so a non-loopback bind (`0.0.0.0:9090`) is for a scraper on a network you trust, never the public one ([Deployment § Health check](DEPLOYMENT.md#health-check), [Runtime § Health endpoint](RUNTIME.md#health-endpoint)). |
 
 Omitted keys keep built-in defaults, and `config.base.json` carries exactly those defaults; a mode file carries only its
-overrides. Unknown keys are rejected by path, so a typo never silently takes a default. The `tts` section is rejected
-until a feature reads it.
+overrides. Unknown keys are rejected by path, so a typo never silently takes a default — including the `tts` section an
+earlier build parsed and never read: speech's settings are the `voice` section.
 
 ## Validation
 
@@ -111,7 +115,8 @@ numbers `>= 1`, and a non-empty
 `media.transcription.endpoint` is the same base URL rule as `llm.endpoint` — an empty one is hearing's off switch and
 has no shape to check, and it is the only state in which `media.transcription.model` may be empty. `image.endpoint` is
 the same base URL rule as `llm.endpoint`, and `image.workflow_dir` and `image.output_dir` must be non-empty and carry
-no control byte, because both are logged. Each file is capped
+no control byte, because both are logged. `voice.endpoint` must be `tcp://host:port` with a DNS name or IPv4 host and a
+port in 1–65535, `voice.engine` must be `piper`, and `voice.max_chars` a whole number `>= 1`. Each file is capped
 at 1 MiB: a larger one is a `config_read_fail` before it is read, as is one the process cannot allocate. Validation
 messages name the setting and never the value — `telegram.phone` is checked for its shape (`+` then 5–15 digits, the
 first not zero) and is never echoed.
@@ -131,7 +136,7 @@ startup because credentials have no built-in defaults.
 The whole surface is `core::Config` ([lib/core/include/core/config.hpp](../lib/core/include/core/config.hpp)): one
 section header under `core/config/` each, parsed and validated beside its struct in `lib/core/src/config/`. The sections
 are `telegram`, `llm` (with `use_mock`), `http_mock`, `storage`, `facts` and `brain`, `quiet_hours`, `proactive`,
-`presence`, `media`, `image`, `logging`, `telemetry_enabled` and `metrics_bind` — that is the whole surface.
+`presence`, `media`, `image`, `voice`, `logging`, `telemetry_enabled` and `metrics_bind` — that is the whole surface.
 
 `core::parse_config` uses nlohmann's `..._WITH_DEFAULT`, so the defaults are the struct initialisers, and it does three
 more things before the graph is built. It rejects an unknown key by its dot path (`unknown key 'telegram.nmae'`,
@@ -178,7 +183,7 @@ nothing and one `Error` with `config_reload_failed` names the rule that broke �
 
 A setting is never added before the feature that reads it — the `tts` and `image` sections an earlier build parsed were
 removed unread (`llm` returned with the Alpha 2 client that reads it, `storage` with Memory, `image` with the Photos
-phase's image generator). New setting, all in one
+phase's image generator, and speech as the `voice` section with the Voice phase's synthesizer). New setting, all in one
 change: add the field to its section struct in its header under `core/config/` (one per section, e.g.
 [`telegram.hpp`](../lib/core/include/core/config/telegram.hpp); its initialiser is the default), its entry in the
 section's `NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT` macro, its key in the section's key table and its rule in

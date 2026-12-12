@@ -5,12 +5,12 @@ and the better version is written down instead of half-built. `scripts/gen_debt.
 every marker under `app/` and `lib/`, and `make debt-check` fails the gate when the two disagree. Paying a debt means
 deleting the marker and regenerating this page in the same commit, so the row goes with it.
 
-28 markers
+30 markers
 
 | Marker | File:line | Ceiling | Upgrade path |
 |---|---|---|---|
 | `illm_client.hpp` | `lib/core/include/core/llm/illm_client.hpp:90` | raw message text, no `search_document:`/`search_query:` prefix | a per-model prefix pair if recall quality binds. |
-| `config.cpp` | `lib/core/src/config/config.cpp:181` | the DOM and the file text keep unwiped secret copies | read the file in app or grant the edge |
+| `config.cpp` | `lib/core/src/config/config.cpp:185` | the DOM and the file text keep unwiped secret copies | read the file in app or grant the edge |
 | `handler.hpp` | `lib/domains/brain/include/brain/handler.hpp:275` | a throw inside co_spawn strands its group count | make add transactional in aw::tpl. |
 | `mood_engine.cpp` | `lib/domains/brain/src/character/mood_engine.cpp:61` | the load and the write are two store calls, so two updates of one chat at the same instant lose one | Brain's one lane serialises a chat's turns; an update-and-return in the store when a second writer appears. |
 | `token_budget.hpp` | `lib/domains/brain/src/prompt/token_budget.hpp:15` | a byte estimate, not a tokenizer | a SentencePiece model if the budget ever binds. |
@@ -25,6 +25,7 @@ deleting the marker and regenerating this page in the same commit, so the row go
 | `channel_queries.hpp` | `lib/domains/channel_tg/src/queries/channel_queries.hpp:41` | 30 s is a fixed value | a media.* setting only if an operator must tune it. |
 | `tool_executor.cpp` | `lib/domains/tools/src/executor/tool_executor.cpp:159` | a hung provider outlives its call | a timer-only token cancelling the loser is the thorough form. |
 | `job_gate.hpp` | `lib/infra/comfy/src/job_gate.hpp:26` | a waiter polls the gate every 250 ms | a condition-variable awaiter in tpl would wake it at once. |
+| `opus_encoder.cpp` | `lib/infra/speech/src/opus_encoder.cpp:101` | linear resampling sets the pace and shifts the pitch with it | libspeexdsp, when a pace is asked for |
 | `speech_transcriber.cpp` | `lib/infra/speech/src/speech_transcriber.cpp:63` | the multipart body copies the note | upgrade path: a curl_mime file part that streams the bytes. |
 | `history_importer.hpp` | `lib/infra/storage/include/storage/history_importer.hpp:45` | one serial embedding call per message | a batched request if a long import binds on latency. |
 | `history_importer.cpp` | `lib/infra/storage/src/history_importer.cpp:70` | the export is held and parsed whole in RAM | a streaming reader if a multi-gigabyte export binds. |
@@ -32,6 +33,7 @@ deleting the marker and regenerating this page in the same commit, so the row go
 | `sqlite_memory_store.cpp` | `lib/infra/storage/src/sqlite_memory_store.cpp:6` | a busy wait blocks a pool thread | a storage thread if it ever starves the pool. |
 | `sqlite_memory_store.cpp` | `lib/infra/storage/src/sqlite_memory_store.cpp:276` | application-side cosine over the newest 32 rows | a vector extension or pgvector if the window binds. |
 | `sqlite_note_store.cpp` | `lib/infra/storage/src/sqlite_note_store.cpp:154` | a LIKE scan, ASCII case-insensitive only | an FTS5 index if the scan or Russian case binds. |
+| `tcp_stream.hpp` | `lib/shared/platform/include/platform/tcp_stream.hpp:39` | a write waits for a peer that stops reading | a slice-bounded write its caller retries |
 | `console_line.cpp` | `lib/shared/platform/src/win32/console_line.cpp:14` | never exercised on a real Windows console, so input never arrives | implement with ReadConsoleW. |
 | `file_watch.cpp` | `lib/shared/platform/src/win32/file_watch.cpp:26` | polling sees a change up to one slice late and misses a rewrite that leaves the size and the write time unchanged | ReadDirectoryChangesW with an overlapped read is the event-exact form. |
 | `process.cpp` | `lib/shared/platform/src/win32/process.cpp:88` | no timeout, so a hung child blocks the caller | add one if run_command ever launches a daemon. |

@@ -13,6 +13,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     const std::string_view text{reinterpret_cast<const char*>(data), size};
     (void)core::Endpoint::parse(text);
     (void)core::MetricsBind::parse(text);
+    (void)core::TcpEndpoint::parse(text);
     (void)core::parse_proxy_link(text);
     (void)core::parse_tdlib_db_key(text);
     (void)core::parse_log_level(text);

@@ -1,10 +1,15 @@
 aw_smlq_sfw__add_domain(speech
     SOURCES
+        src/opus_encoder.cpp
         src/speech_transcriber.cpp
+        src/tcp_connection.cpp
         src/transcript_cache.cpp
+        src/wyoming_tts_client.cpp
     TEST_SOURCES
+        tests/opus_encoder_test.cpp
         tests/speech_test.cpp
         tests/transcript_cache_test.cpp
+        tests/tts_test.cpp
     DEPS
         smlq_sfw::core
         smlq_sfw::http
@@ -12,6 +17,9 @@ aw_smlq_sfw__add_domain(speech
         aw::aw_tpl
     PRIVATE_DEPS
         smlq_sfw::telemetry
+        smlq_sfw::platform
+        Opus::opus
+        Ogg::ogg
         nlohmann_json::nlohmann_json
         fmt::fmt
 )

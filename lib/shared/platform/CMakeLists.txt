@@ -13,6 +13,7 @@ aw_smlq_sfw__add_domain(platform
         local_time
         wipe_memory
         file_watch
+        tcp_stream
     TEST_SOURCES
         tests/platform_test.cpp
 )
@@ -21,6 +22,8 @@ if(WIN32)
     # GetNamedSecurityInfoW, SetNamedSecurityInfoW and the ACL builders are advapi32's; the private link is
     # forwarded to whatever links platform, so the test binary that reads the DACL back resolves them too.
     target_link_libraries(platform PRIVATE advapi32)
+    # The sockets of tcp_stream's Win32 half are ws2_32's: WSAStartup, socket, connect, send and recv.
+    target_link_libraries(platform PRIVATE ws2_32)
     # windows.h defines min and max as object-like macros unless NOMINMAX is set, and a macro named max turns
     # numeric_limits<int>::max() into a syntax error. Every Win32 source here takes windows.h, so the guard is set
     # once for the target rather than written as (std::max)(...) at each call.

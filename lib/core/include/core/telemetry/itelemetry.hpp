@@ -43,6 +43,12 @@ public:
     virtual void vision_request(VisionStatus /*status*/) {}
     /* The description call alone: the adapter's retry included, the cache hit excluded. */
     virtual void observe_vision_latency(std::chrono::duration<double> /*elapsed*/) {}
+    /* One synthesis request, by what became of it: the speech path's counter, for the same reason hearing has one —
+       a failed synthesis leaves no voice note at all. A request refused before any connection is not counted. */
+    virtual void tts_request(TtsStatus /*status*/) {}
+    /* The synthesis alone — connection, speech and encoding — from the call to the container; a cache hit is no
+       call. */
+    virtual void observe_tts_latency(std::chrono::duration<double> /*elapsed*/) {}
     /* `ok` also stamps the last-sent time. */
     virtual void message_sent(SendStatus /*status*/) {}
     /* Brain handling time: message received -> reply published. */

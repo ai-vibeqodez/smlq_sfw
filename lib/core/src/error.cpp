@@ -109,6 +109,8 @@ std::string_view Error::code_name() const noexcept {
         return "external_timeout";
     case ErrorCode::photo_rejected:
         return "photo_rejected";
+    case ErrorCode::tts_synthesis_fail:
+        return "tts_synthesis_fail";
     }
     return "unknown";
 }

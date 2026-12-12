@@ -127,8 +127,10 @@ enum class ErrorCode : std::uint16_t {
     /* The describer could not answer: no HTTP response, a non-2xx status, or a body that is not one completion with a
        text. The image bytes, the prompt and the description are never in the message. */
     vision_fail = 903,
-    /* An image the describer will not take as it is: no bytes, or a mime the request cannot name. Refused before any
-       request is made, so it is a failure of the input, not of the model. */
+    /* An image the describer will not take as it is: no bytes, or a mime the request cannot name; or a speech request
+       the synthesizer will not speak: no text, text past `voice.max_chars`, an empty voice or one with a control
+       byte, a speed outside 0.5-2.0. Refused before any request is made, so it is a failure of the input, not of the
+       service behind it. */
     media_unsupported = 904,
     /* The image generator yielded no picture: the workflow template could not be read or is not admitted, the
        submission was refused or got no answer, ComfyUI reported the job failed, or the finished file could not be
@@ -145,6 +147,12 @@ enum class ErrorCode : std::uint16_t {
        and described, and no description of it was judged the character. Nothing is sent; the next picture is a new
        request. The prompt, the description and the verdict's text are never in the message. */
     photo_rejected = 908,
+    /* The synthesizer could not speak a request: no connection to the speech service, a frame this client could not
+       read, an error event, audio of a shape it does not take, no audio at all, a read that outlived its deadline,
+       or an OGG/Opus container that failed its own check. The synthesized text is never in the message. A request
+       the client refuses before any connection — empty, too long, an unknown voice, a speed outside 0.5-2.0 — is
+       `media_unsupported`. */
+    tts_synthesis_fail = 909,
 };
 
 /* The one failure value of every std::expected-returning contract and of every terminal ChannelErrorEvent: a

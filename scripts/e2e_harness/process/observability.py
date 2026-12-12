@@ -166,6 +166,16 @@ def obs_12_image_families_exist_at_zero(sandbox: support.Sandbox) -> None:
     assert 'generated_media_bytes{kind="image"} 0' in text
 
 
+@case("E2E-OBS-13")
+def obs_13_speech_family_exists_at_zero(sandbox: support.Sandbox) -> None:
+    _start_idle(sandbox)
+    text = sandbox.wait_metrics()
+    for status in ("ok", "error", "timeout"):
+        assert f'tts_requests_total{{status="{status}"}} 0' in text, status
+    assert "tts_latency_seconds_count 0" in text
+    assert 'tts_latency_seconds_bucket{le="120"}' in text
+
+
 @case("E2E-OBS-09")
 def obs_09_no_secret_reaches_a_record(sandbox: support.Sandbox) -> None:
     secret = "0123456789abcdef0123456789abcdef"

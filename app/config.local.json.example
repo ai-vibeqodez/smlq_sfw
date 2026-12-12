@@ -12,6 +12,9 @@
         "workflow_dir": "ComfyUI-Shared/workflows",
         "output_dir": "data/user"
     },
+    "voice": {
+        "endpoint": "tcp://127.0.0.1:10200"
+    },
     "storage": {
         "path": "data/state.sqlite3"
     },

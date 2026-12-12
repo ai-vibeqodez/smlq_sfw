@@ -1,4 +1,4 @@
-/** @file metrics_media_test.cpp The media family and the three clients behind it: every series exists at zero before
+/** @file metrics_media_test.cpp The media family and the four clients behind it: every series exists at zero before
     the first media arrives, and an event moves exactly its series. */
 
 #include "telemetry/metrics.hpp"
@@ -19,7 +19,7 @@ bool has(const std::string& text, const std::string& needle) {
 
 } // namespace
 
-TEST_CASE("telemetry: media, hearing and seeing are counted by kind and outcome", "[telemetry][metrics]") {
+TEST_CASE("telemetry: media, hearing, seeing and speech are counted by kind and outcome", "[telemetry][metrics]") {
     auto created = tel::Telemetry::create("127.0.0.1:0");
     REQUIRE(created.has_value());
     auto& telemetry = **created;
@@ -43,6 +43,11 @@ TEST_CASE("telemetry: media, hearing and seeing are counted by kind and outcome"
         REQUIRE(has(text, R"(vision_requests_total{status="error"} 0)"));
         REQUIRE(has(text, R"(vision_requests_total{status="timeout"} 0)"));
         REQUIRE(has(text, "vision_latency_seconds_count 0"));
+        /* The speech path's pair, likewise at zero before the first voice note is asked for. */
+        REQUIRE(has(text, R"(tts_requests_total{status="ok"} 0)"));
+        REQUIRE(has(text, R"(tts_requests_total{status="error"} 0)"));
+        REQUIRE(has(text, R"(tts_requests_total{status="timeout"} 0)"));
+        REQUIRE(has(text, "tts_latency_seconds_count 0"));
         /* The image generator's four exist before the first picture is asked for: one series per outcome, the job's
            time, the queue's depth and the one kind of generated media this build can send. */
         REQUIRE(has(text, R"(image_generation_total{status="ok"} 0)"));
@@ -104,6 +109,23 @@ TEST_CASE("telemetry: media, hearing and seeing are counted by kind and outcome"
         /* The histogram resolves the adapter's 30-second deadline, so a cut call is the last bucket and not +Inf. */
         REQUIRE(has(text, R"(vision_latency_seconds_bucket{le="30"} 1)"));
         REQUIRE(has(text, R"(vision_latency_seconds_bucket{le="1"} 0)"));
+    }
+
+    /* A synthesis is the speech path's one network call, and a failed one leaves no voice note: the counters are how
+       an unavailable Piper service or a slow one is noticed. */
+    SECTION("a synthesis moves its counter and its latency under the outcome it had") {
+        telemetry.tts_request(core::TtsStatus::ok);
+        telemetry.tts_request(core::TtsStatus::error);
+        telemetry.tts_request(core::TtsStatus::timeout);
+        telemetry.observe_tts_latency(std::chrono::seconds(12));
+        const auto text = telemetry.render();
+        REQUIRE(has(text, R"(tts_requests_total{status="ok"} 1)"));
+        REQUIRE(has(text, R"(tts_requests_total{status="error"} 1)"));
+        REQUIRE(has(text, R"(tts_requests_total{status="timeout"} 1)"));
+        REQUIRE(has(text, "tts_latency_seconds_count 1"));
+        /* The histogram resolves the adapter's 120-second deadline, so a cut call is the last bucket and not +Inf. */
+        REQUIRE(has(text, R"(tts_latency_seconds_bucket{le="120"} 1)"));
+        REQUIRE(has(text, R"(tts_latency_seconds_bucket{le="5"} 0)"));
     }
 
     /* An image job is bounded by the generator's ten-minute deadline, queue wait included, so the histogram resolves

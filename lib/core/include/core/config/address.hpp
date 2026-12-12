@@ -1,8 +1,10 @@
-/** @file address.hpp Endpoint and MetricsBind — the two address types a config holds, each validated by construction */
+/** @file address.hpp Endpoint, MetricsBind and TcpEndpoint — the address types a config holds, each validated by
+    construction */
 
 #ifndef CORE_CONFIG_ADDRESS_HPP
 #define CORE_CONFIG_ADDRESS_HPP
 
+#include <cstdint>
 #include <expected>
 #include <string>
 #include <string_view>
@@ -57,6 +59,37 @@ private:
         : text_(std::move(text)) {}
 
     std::string text_;
+};
+
+/* Where a client that does not speak HTTP connects: tcp://host:port, a DNS name or an IPv4 literal and a port in
+   1-65535 — the Wyoming speech service. Validated once, by construction: the host is a name getaddrinfo takes and
+   nothing else, because a userinfo, a path, a query or a fragment has nowhere to go in a TCP connection, and the
+   text is what the start-up record logs. */
+class TcpEndpoint {
+public:
+    /* Holds the endpoint when the text is that shape, and the rule it breaks otherwise, without a key. */
+    [[nodiscard]] static std::expected<TcpEndpoint, std::string> parse(std::string_view text);
+
+    /* The text as written: what a log line prints. */
+    [[nodiscard]] const std::string& str() const noexcept { return text_; }
+    /* The two parts the socket needs. */
+    [[nodiscard]] std::string_view host() const noexcept { return host_; }
+    [[nodiscard]] std::uint16_t port() const noexcept { return port_; }
+
+    [[nodiscard]] friend bool operator==(const TcpEndpoint& lhs, const TcpEndpoint& rhs) = default;
+    [[nodiscard]] friend bool operator==(const TcpEndpoint& lhs, std::string_view rhs) noexcept {
+        return lhs.text_ == rhs;
+    }
+
+private:
+    TcpEndpoint(std::string text, std::string host, std::uint16_t port)
+        : text_(std::move(text)),
+          host_(std::move(host)),
+          port_(port) {}
+
+    std::string text_;
+    std::string host_;
+    std::uint16_t port_;
 };
 
 } // namespace aw::smlq_sfw::core

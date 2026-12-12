@@ -13,6 +13,7 @@
 #include "wiring/turn_intake.hpp"
 
 #include "core/image/iimage_generator.hpp"
+#include "core/media/imedia.hpp"
 #include "core/storage/deferred_turn_store.hpp"
 #include "core/storage/memory_store.hpp"
 #include "core/tools/executor.hpp"
@@ -65,6 +66,11 @@ struct Graph {
        by a feature; it has no shutdown step of its own — its one worker thread finishes the call it was given, and
        a job still in flight is given up at ComfyUI on the way out. */
     std::shared_ptr<core::image::IImageGenerator> image_generator;
+    /* Speech's client, built only while `voice.enabled` is on: the Wyoming Piper service the `voice` section names,
+       behind `core`'s synthesizer query so the root links the adapter and the voice phase's tool will link neither. It
+       has no shutdown step of its own — its one worker thread finishes the request it was given, and a read that has
+       not been answered is cut within one slice of a cancellation. Nothing asks it until that tool ships. */
+    std::shared_ptr<core::media::ITTSClient> tts;
     std::unique_ptr<core::channel::IChannel> channel;
     std::unique_ptr<brain::Orchestrator> orchestrator;
     /* The engine that writes first: it publishes one intent and subscribes to nothing, so it is not one of the

@@ -26,7 +26,7 @@ and `PRIVATE_DEPS` into private ones (the include path stops at the domain's own
 | `infra` | `http` | `core`, `aw::aw_tpl`, `fmt` | `telemetry`, `CURL::libcurl` |
 | `infra` | `llm` | `core`, `http`, `sha256`, `aw::aw_tpl`, `nlohmann_json`, `fmt` | `telemetry`, `CURL::libcurl` |
 | `infra` | `comfy` | `core`, `http`, `aw::aw_tpl` | `telemetry`, `platform`, `nlohmann_json`, `fmt` |
-| `infra` | `speech` | `core`, `http`, `sha256`, `aw::aw_tpl` | `telemetry`, `nlohmann_json`, `fmt` |
+| `infra` | `speech` | `core`, `http`, `sha256`, `aw::aw_tpl` | `telemetry`, `platform`, `Opus::opus`, `Ogg::ogg`, `nlohmann_json`, `fmt` |
 | `infra` | `storage` | `core`, `sha256` | `telemetry`, `platform`, `SQLite::SQLite3`, `fmt` |
 | `infra` | `character_spec` | `core` | `telemetry`, `fmt` |
 | `domains` | `channel_tg` | `core`, `aw::aw_tpl`, `aw::aw_tobus`, `fmt`, `ctre` | `qr`, `telemetry`, `platform`, `Td::TdStatic` |
@@ -59,7 +59,7 @@ app ─────────> channel_tg, brain, tools, telemetry, core, plat
 channel_tg ──> core, telemetry, platform, qr                 telemetry for telemetry/logger.hpp only; qr for the login QR
 brain ───────> core, telemetry                               telemetry for telemetry/logger.hpp only
 llm ─────────> core, telemetry, http, sha256               the reply client and the image describer
-speech ─────> core, telemetry, http, sha256                the transcriber
+speech ─────> core, telemetry, http, platform, sha256     the transcriber; the Wyoming synthesizer and its OGG/Opus encoder
 comfy ──────> core, telemetry, http, platform              the image generator: one ComfyUI job from a template to a picture
 character_spec ─> core, telemetry                           the character brief: the specification the build embedded, read into core and scene sections
 http ───────> core, telemetry, libcurl                     the blocking POST and GET every adapter runs on, read whole or as it arrives

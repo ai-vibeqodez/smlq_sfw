@@ -5,13 +5,17 @@
 #include "platform/private_dir.hpp"
 #include "platform/process.hpp"
 #include "platform/secret_string.hpp"
+#include "platform/tcp_stream.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+
+#include <arpa/inet.h>
 
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <csignal>
 #include <filesystem>
 #include <fstream>
@@ -20,13 +24,15 @@
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <sys/socket.h>
 #include <sys/time.h>
+#include <thread>
 #include <unistd.h>
 #include <utility>
 #include <vector>
 
-/* POSIX-only behaviour: these helpers are backed by poll()/posix_spawnp()/chmod()/waitpid() here, and the
- * assertions that need a real implementation live in this file, which CMake builds only on POSIX. */
+/* POSIX-only behaviour: these helpers are backed by poll()/posix_spawnp()/chmod()/waitpid()/the BSD sockets here,
+ * and the assertions that need a real implementation live in this file, which CMake builds only on POSIX. */
 
 namespace plat = aw::smlq_sfw::platform;
 namespace fs = std::filesystem;
@@ -38,6 +44,137 @@ TEST_CASE("platform: run_command returns the exit code of the program it started
 
 TEST_CASE("platform: run_command rejects an empty argument vector", "[platform][process]") {
     REQUIRE(plat::run_command({}) < 0);
+}
+
+/* ── TcpStream, against a listener on the loopback interface ── */
+
+namespace {
+
+/* A listener bound to a port the OS picks, so two test trees never share one. */
+class LoopbackListener {
+public:
+    /* The socket API takes every address as `sockaddr*` whatever its concrete family: its cast, not this file's. */
+    LoopbackListener()
+        : handle_(::socket(AF_INET, SOCK_STREAM, 0)) {
+        REQUIRE(handle_ >= 0);
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_addr.s_addr = ::htonl(INADDR_LOOPBACK);
+        address.sin_port = 0;
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+        REQUIRE(::bind(handle_, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0);
+        REQUIRE(::listen(handle_, 4) == 0);
+        socklen_t length = sizeof(address);
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+        REQUIRE(::getsockname(handle_, reinterpret_cast<sockaddr*>(&address), &length) == 0);
+        port_ = ::ntohs(address.sin_port);
+    }
+    ~LoopbackListener() { ::close(handle_); }
+    LoopbackListener(const LoopbackListener&) = delete;
+    LoopbackListener& operator=(const LoopbackListener&) = delete;
+
+    [[nodiscard]] std::uint16_t port() const noexcept { return port_; }
+    [[nodiscard]] int handle() const noexcept { return handle_; }
+
+private:
+    int handle_ = -1;
+    std::uint16_t port_ = 0;
+};
+
+constexpr auto kConnect = std::chrono::milliseconds{2000};
+constexpr auto kSlice = std::chrono::milliseconds{30};
+
+} // namespace
+
+TEST_CASE("platform: a TCP stream answers a refused port and an unknown name with the OS's error, never a timeout",
+          "[platform][tcp]") {
+    /* A port nothing listens on: the one the listener had, once it is gone. */
+    std::uint16_t closed_port = 0;
+    {
+        const LoopbackListener listener;
+        closed_port = listener.port();
+    }
+    auto refused = plat::TcpStream::connect("127.0.0.1", closed_port, kConnect, kSlice);
+    REQUIRE_FALSE(refused);
+    REQUIRE(refused.error() == std::errc::connection_refused);
+
+    /* A name that cannot resolve is answered before any socket is made. */
+    auto unknown = plat::TcpStream::connect("no such host", closed_port, kConnect, kSlice);
+    REQUIRE_FALSE(unknown);
+    REQUIRE(unknown.error() == std::errc::host_unreachable);
+}
+
+TEST_CASE("platform: a TCP stream sends all it is given, reads what comes back, and sees the peer close",
+          "[platform][tcp]") {
+    const LoopbackListener listener;
+    /* The peer echoes five bytes and hangs up. No assertion runs on this thread — a fatal one off the main thread
+       would end the process — so a peer that fails simply hangs up and the client's assertions report it. */
+    std::thread echo([&] {
+        const int peer = ::accept(listener.handle(), nullptr, nullptr);
+        if (peer < 0) return;
+        std::array<char, 16> buffer{};
+        std::size_t seen = 0;
+        while (seen < 5) {
+            const ssize_t got = ::recv(peer, buffer.data() + seen, buffer.size() - seen, 0);
+            if (got <= 0) break;
+            seen += static_cast<std::size_t>(got);
+        }
+        if (seen == 5) static_cast<void>(::send(peer, buffer.data(), 5, 0));
+        ::close(peer);
+    });
+    auto stream = plat::TcpStream::connect("127.0.0.1", listener.port(), kConnect, kSlice);
+    REQUIRE(stream);
+    REQUIRE(stream->write_all("hello"));
+    std::string echoed;
+    std::array<char, 16> buffer{};
+    while (echoed.size() < 5) {
+        auto got = stream->read_some(buffer.data(), buffer.size());
+        REQUIRE(got);
+        REQUIRE(*got > 0);
+        echoed.append(buffer.data(), *got);
+    }
+    REQUIRE(echoed == "hello");
+    /* The echo is all there was: the next read reports the close, not an error. */
+    auto end = stream->read_some(buffer.data(), buffer.size());
+    REQUIRE(end);
+    REQUIRE(*end == 0);
+    echo.join();
+}
+
+TEST_CASE("platform: a TCP stream read that waits past its timeout copies nothing and reads on afterwards",
+          "[platform][tcp]") {
+    const LoopbackListener listener;
+    /* The peer answers late: after the slice the client waits, so the first read runs out. */
+    std::thread late([&] {
+        const int peer = ::accept(listener.handle(), nullptr, nullptr);
+        if (peer < 0) return;
+        std::this_thread::sleep_for(kSlice * 4);
+        static_cast<void>(::send(peer, "late", 4, 0));
+        ::close(peer);
+    });
+    auto stream = plat::TcpStream::connect("127.0.0.1", listener.port(), kConnect, kSlice);
+    REQUIRE(stream);
+    std::array<char, 16> buffer{};
+    const auto started = std::chrono::steady_clock::now();
+    auto first = stream->read_some(buffer.data(), buffer.size());
+    REQUIRE_FALSE(first);
+    REQUIRE(first.error() == std::errc::timed_out);
+    REQUIRE(std::chrono::steady_clock::now() - started < std::chrono::seconds{5});
+
+    /* A timed-out read is a tick, not the end: the answer arrives on a later one, and no other error comes. */
+    std::string answered;
+    while (answered.size() < 4) {
+        auto got = stream->read_some(buffer.data(), buffer.size());
+        INFO("read error: " << (got ? "none" : got.error().message()));
+        if (got) {
+            REQUIRE(*got > 0);
+            answered.append(buffer.data(), *got);
+        } else {
+            REQUIRE(got.error() == std::errc::timed_out);
+        }
+    }
+    REQUIRE(answered == "late");
+    late.join();
 }
 
 namespace {

@@ -25,6 +25,11 @@ class SmlqSfwConan(ConanFile):
         # The conversation store behind core::IMemoryStore (Memory). A separate copy from TDLib's: its bundled
         # SQLite is built with the tdsqlite3_ prefix, so the two never collide at link time.
         self.requires("sqlite3/3.49.1")
+        # The OGG/Opus encoder behind core::media::ITTSClient (Voice): libopus and libogg, the ConanCenter names of
+        # the two, built from source and linked statically — the release binary needs no external encoder. Pure C
+        # with nothing to narrow: the recipes' defaults are what the voice note is encoded with.
+        self.requires("opus/1.6.1")
+        self.requires("ogg/1.3.5")
 
     def configure(self):
         # Pull-only exposer: no push gateway, no zlib compression.

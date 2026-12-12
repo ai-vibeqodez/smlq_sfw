@@ -47,6 +47,14 @@ void Telemetry::observe_vision_latency(std::chrono::duration<double> elapsed) {
     impl_->vision_latency->Observe(elapsed.count());
 }
 
+void Telemetry::tts_request(core::TtsStatus status) {
+    impl_->tts.at(static_cast<std::size_t>(status))->Increment();
+}
+
+void Telemetry::observe_tts_latency(std::chrono::duration<double> elapsed) {
+    impl_->tts_latency->Observe(elapsed.count());
+}
+
 void Telemetry::image_generation(core::ImageGenerationStatus status) {
     impl_->image_generations.at(static_cast<std::size_t>(status))->Increment();
 }

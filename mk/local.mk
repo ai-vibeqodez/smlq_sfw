@@ -156,15 +156,15 @@ smoke: build
 # ── Local Compose ──
 # The three ways to run it. COMPOSE_LLM_BRAIN / COMPOSE_LLM_EMBED pick each server's device (cpu by default) and
 # COMPOSE_LLM_OBS=1 (the default) adds Prometheus + Grafana. The servers of a run that is not the double's are the
-# two model servers and ComfyUI, which the image generator calls. The scenarios and their files: DOCKER, Compose services;
-# the helpers below the entry points maintain the stack.
+# two model servers, ComfyUI, which the image generator calls, and Piper, which the speech client calls. The scenarios
+# and their files: DOCKER, Compose services; the helpers below the entry points maintain the stack.
 # make local
 # make local COMPOSE_LLM_BRAIN=gpu COMPOSE_LLM_EMBED=gpu
 # make local COMPOSE_LLM_OBS=0
-# ComfyUI is named beside the two servers: the host-run bot is not a service Compose would start the dependencies of,
-# and a photo request would otherwise find no image server.
+# ComfyUI and Piper are named beside the two servers: the host-run bot is not a service Compose would start the
+# dependencies of, and a photo or a voice request would otherwise find no server.
 local:
-	$(LOCAL_COMPOSE) up -d llama-server-$(COMPOSE_LLM_BRAIN) llama-embed-$(COMPOSE_LLM_EMBED) comfyui $(LOCAL_OBS_SERVICES)
+	$(LOCAL_COMPOSE) up -d llama-server-$(COMPOSE_LLM_BRAIN) llama-embed-$(COMPOSE_LLM_EMBED) comfyui tts $(LOCAL_OBS_SERVICES)
 	"$(MAKE)" local-run
 
 # The bot in the development container too. The image is built once and the source, ./build, ./dist, ./data and the

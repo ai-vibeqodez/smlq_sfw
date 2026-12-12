@@ -183,6 +183,17 @@ every other key at these values, so the named key is the only difference.
   - log: each refusal's one `Critical` record names the setting — `image.endpoint`, then `image.workflow_dir` — and
     never its value; `u:p` is in no record
 
+### E2E-CONFIG-13 — The `voice` section is read; a wrong scheme, another engine or a zero bound is refused by name
+- **Tag:** [auto-e2e] · drive=process · source: [CONFIGURATION § Keys](../CONFIGURATION.md#keys),
+  [§ Validation](../CONFIGURATION.md#validation), [RUNTIME § Exit codes](../RUNTIME.md#exit-codes)
+- **Setup:** `cfg/ok.json` with `voice.enabled=false` — the off switch a run reads; three files over it, with
+  `voice.endpoint=http://tts:10200`, with `voice.engine="rhvoice"`, and with `voice.max_chars=0`
+- **Action:** start the binary once per file with `--config` naming it; the first is left running
+- **Assert:**
+  - log: the first run reaches `app: running` and holds no record carrying `config_invalid`
+  - exit: `== 1` for each of the three files
+  - log: each refusal's one `Critical` record names its setting — `voice.endpoint`, `voice.engine`, `voice.max_chars`
+
 ## Note
 
 A run whose host named no file starts no watcher: `config_watch_ready == 0`, the start logs the one `Info`, and every

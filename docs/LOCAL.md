@@ -69,8 +69,9 @@ longer has them, drops the stamp and rebuilds the dependencies itself instead of
 `make local-shell` opens a bash in that container, `make local-logs` follows a service's logs
 (`COMPOSE_SERVICE=<name>` picks another), `make local-config` renders the merged model without starting anything, and
 `make local-models` loads the GGUFs through the Docker API (`tar | docker run -i`), not a bind — the daemon resolves
-a bind against its own filesystem and cannot see a checkout on a network share. No target enables Piper: no bot code
-calls it yet. ComfyUI is started with the model servers, and the container waits for its health as for theirs.
+a bind against its own filesystem and cannot see a checkout on a network share. ComfyUI and Piper are started with
+the model servers, and the container waits for their health as for theirs; a host-run bot reaches Piper on the loopback
+port the scenario publishes, which is what `voice.endpoint` names in `app/config.local.json`.
 
 ## Test double for HTTP services
 
@@ -120,5 +121,6 @@ server: a reply turn is plain assistant `content` (the mock's is one greeting), 
 `finish_reason` is what tells a complete turn from a cut one. The mock has no tool scenario: it answers no call turn,
 so a mock run never produces a tool call. `__files/t2i` and `__files/tts` hold response bodies for the image and voice
 features and get their mappings with the task that gives the double their protocols: the double answers no ComfyUI
-route and no tool turn, so a mock run starts no image server and never asks for a picture; the voice feature gets its
-mappings with [Voice](../todo/mvp_voice.md).
+route and no tool turn, so a mock run starts no image server and never asks for a picture. It never speaks for Piper
+either: that service speaks Wyoming over TCP, which an HTTP double cannot answer, so a mock run starts no speech
+server and a voice request against the double fails to connect — one `tts_synthesis_fail`, nothing retried.

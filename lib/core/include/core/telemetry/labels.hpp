@@ -137,6 +137,12 @@ enum class TranscriptionStatus : std::uint8_t { ok, error, timeout };
    ended the call. A cache hit moves no series at all, and neither does an image refused before any request. */
 enum class VisionStatus : std::uint8_t { ok, error, timeout };
 
+/* What became of one synthesis request, for `tts_requests_total`: `ok` = a voice note came out of the encoder, `error` =
+   no connection, a frame this client could not read, the service's error event, audio of a shape it does not take, or
+   a container that failed its check, `timeout` = the adapter's 120-second deadline ended a read. A request refused
+   before any connection moves no series at all, and neither does a cache hit. */
+enum class TtsStatus : std::uint8_t { ok, error, timeout };
+
 /* The outcome of one `IImageGenerator::generate` call, for `image_generation_total`: `ok` is a picture, and the
    other three are the codes the adapter answers with — the job failed (`comfy_job_fail`), ComfyUI finished it but its
    output was not taken (`comfy_output_invalid`), or it outlived its deadline (`external_timeout`). A call that
@@ -168,6 +174,20 @@ enum class GeneratedMediaKind : std::uint8_t { image };
     case VisionStatus::error:
         return "error";
     case VisionStatus::timeout:
+        return "timeout";
+    }
+    return "error";
+}
+
+/* The spelling of a synthesis's outcome in the metric set and in the log: the same three words as a
+   transcription's. */
+[[nodiscard]] constexpr std::string_view tts_status_name(TtsStatus status) noexcept {
+    switch (status) {
+    case TtsStatus::ok:
+        return "ok";
+    case TtsStatus::error:
+        return "error";
+    case TtsStatus::timeout:
         return "timeout";
     }
     return "error";

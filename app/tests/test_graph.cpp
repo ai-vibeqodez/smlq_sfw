@@ -1,5 +1,5 @@
-/** @file test_graph.cpp the built graph's tool executor and image generator: the two `infra` products the root
-    injects as `core` queries, one with the catalog of a build whose channel has no read side */
+/** @file test_graph.cpp the built graph's tool executor, image generator and synthesizer: the three `infra` products
+    the root injects as `core` queries and commands, one with the catalog of a build whose channel has no read side */
 
 #include "wiring/graph.hpp"
 
@@ -7,6 +7,7 @@
 #include "core/channel/ichannel.hpp"
 #include "core/config.hpp"
 #include "core/image/iimage_generator.hpp"
+#include "core/media/imedia.hpp"
 #include "core/telemetry/itelemetry.hpp"
 #include "core/tools/executor.hpp"
 
@@ -17,6 +18,8 @@
 #include <memory>
 #include <string>
 #include <utility>
+
+#include "speech/wyoming_tts_client.hpp"
 
 #include "test_env.hpp"
 
@@ -42,7 +45,7 @@ struct NoStop final : app::StopSource {
 
 } // namespace
 
-TEST_CASE("app: the graph builds with the tool executor injected", "[app]") {
+TEST_CASE("app: the graph builds with the tool executor, the image generator and the synthesizer injected", "[app]") {
     smlq_test::ScratchDatabase db{"graph"};
     core::Config config;
     /* No /metrics endpoint: a case must not bind a port the other tests or a parallel binary may hold. */
@@ -80,4 +83,23 @@ TEST_CASE("app: the graph builds with the tool executor injected", "[app]") {
     const auto& image = (*graph)->image_generator;
     REQUIRE(image != nullptr);
     REQUIRE(dynamic_cast<const aw::smlq_sfw::infra::comfy::ComfyClient*>(image.get()) != nullptr);
+
+    /* The synthesizer is the Wyoming client the `voice` section configures — present while voice is on, which is the
+       default, and absent when the section turns it off: nothing is then built that could speak. */
+    const auto& tts = (*graph)->tts;
+    REQUIRE(tts != nullptr);
+    REQUIRE(dynamic_cast<const aw::smlq_sfw::infra::speech::WyomingTtsClient*>(tts.get()) != nullptr);
+
+    core::Config silent = config;
+    silent.voice.enabled = false;
+    const auto muted = app::wiring::build_graph(
+        silent,
+        [](std::shared_ptr<aw::tobus::IEventBus>, const core::TelegramConfig&, std::shared_ptr<core::ITelemetry>,
+           const core::MediaConfig&) {
+            return aw::smlq_sfw::core::channel::ChannelParts{std::make_unique<IdleChannel>(), nullptr};
+        },
+        std::make_shared<app::wiring::RunState>(stop));
+    INFO("build_graph exit code " << (muted ? 0 : muted.error()));
+    REQUIRE(muted.has_value());
+    REQUIRE((*muted)->tts == nullptr);
 }

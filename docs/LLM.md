@@ -3,8 +3,10 @@
 `infra::llm::LlamaClient` answers `core::llm::ILLMClient`, `infra::speech::SpeechTranscriber` answers
 `core::media::ITranscriber` and `infra::comfy::ComfyClient` answers `core::image::IImageGenerator`. All three leave
 the process through `infra/http`; this page is the protocol each speaks and the failures each answers with — and, for
-the reply, the second protocol it can be asked in: read as it is written. `infra::character_spec` answers
-`core::ICharacterSpec` and leaves the process for nothing: the brief it assembles is text the build embedded.
+the reply, the second protocol it can be asked in: read as it is written. `infra::speech::WyomingTtsClient` answers
+`core::media::ITTSClient` and leaves the process through `platform::TcpStream`, since Piper speaks Wyoming over TCP
+and no HTTP at all. `infra::character_spec` answers `core::ICharacterSpec` and leaves the process for nothing: the
+brief it assembles is text the build embedded.
 
 ## The reply contract
 
@@ -210,6 +212,49 @@ Each request is one `transcription_requests_total{status}` increment and one `tr
 SHA-256 of the model and the bytes, 1,000 entries or 64 MiB of the audio they stand for, oldest evicted first, in a
 store of its own and not Seeing's ([RUNTIME § Health endpoint](RUNTIME.md#health-endpoint)).
 
+## Speech: the synthesizer
+
+`infra::speech::WyomingTtsClient` answers `core::media::ITTSClient` against the Piper container the Compose graph
+pins ([DOCKER § Profiles](DOCKER.md#profiles)). The image serves Wyoming over TCP and no HTTP, so the client is the
+one adapter that does not go through `infra/http`: it opens one `platform::TcpStream` per request, on its single
+worker thread, and closes it when the note is made. The engine stays behind the interface — another local voice that
+speaks Wyoming is a new service container and no change to a caller.
+
+The protocol is the reference client's. A request is one event: a header line `{"type":"synthesize","data_length":N}`
+followed by N bytes of JSON — `{"text": …}`, plus `{"voice": {"name": …}}` when the request names a voice, an omitted
+voice meaning the one the service started with. The service answers `audio-start`, then `audio-chunk` frames, then
+`audio-stop`, each a header line carrying `data_length` and `payload_length` followed by that many bytes of data and of
+payload; a chunk's payload is raw 16-bit mono PCM at the voice's recorded rate (`ru_RU-dmitri-medium` records at
+22,050 Hz), least significant byte first. The first `audio-stop` ends the note; an `error` event ends the request.
+
+Before any connection is opened the request is checked, and a refusal is `media_unsupported` (904) with no counter
+moved: the text must be non-empty and at most `voice.max_chars` code points, a voice name a bounded word without a
+control byte, and the speed a finite number in 0.5–2.0. Everything after that is one code, `tts_synthesis_fail` (909),
+and nothing is retried — a synthesis is seconds long, so a second attempt is a worse answer than the first error: no
+connection within 2 s, a frame this client cannot read, the service's `error` event (its class name alone — its text
+may quote what it was asked to say), audio that is not 16-bit mono or that changes shape, a frame that names a length
+this client does not read, or a read that outlives the deadline. The deadline is 120 s for the whole exchange, because
+Piper speaks at about its real-time factor on one core; a request it ends is counted `timeout` apart from the rest.
+
+The PCM is encoded in process, with libopus and libogg, so the release binary needs no external encoder. The samples
+are resampled to 48 kHz by linear interpolation and read `speed` times faster than recorded — the sample rate is the
+only lever on pace an engine with no speed setting leaves, so a faster voice is also a higher one. The encoder makes
+20 ms packets at 24 kbit/s in the voice mode, and the container follows RFC 7845: the `OpusHead` page alone, with the
+encoder's pre-skip and the 48 kHz input rate; the `OpusTags` page alone, with libopus's version as the vendor and no
+comment, since the text of a note is nobody's business but the husband's; then the audio, each page's granule the
+samples encoded so far, the last page marked end of stream. Before it leaves, the adapter walks the pages itself — the
+capture pattern, the version, every checksum, the page order, one stream, the two header packets, audio after them,
+the end-of-stream flag — and a container that fails any of it is `tts_synthesis_fail`, never a note.
+
+A read waits a slice at a time, and between two slices the client looks at its cancellation token and its deadline: a
+shutdown is noticed at the next slice, and the request ends with the ordinary cancellation exception. The connection's
+own error is the OS's message under the client's code.
+
+Each request is one `tts_requests_total{status}` increment and one `tts_latency_seconds` observation — `ok`, `error`
+or `timeout`, the connection, the speech and the encoding included; a request refused before any connection moves
+neither. A log line names the trace, the character count, the rate and the byte count: never the text, never a byte of
+the audio, never the service's own words.
+
 ## Seeing: the describer
 
 `infra::llm::LlamaDescriber` answers `core::media::IImageDescriber` against the reply server — the one llama.cpp
@@ -397,6 +442,13 @@ with `comfy_caps_test.cpp` the client end to end through a scripted transport �
 failure and its code, the cancel, the counters, and that no log line carries the prompt, the picture or the graph.
 `comfy_workflow_fuzz` and `comfy_job_fuzz` drive the template and the server's answers with arbitrary bytes
 ([FUZZING](FUZZING.md#targets)). The double speaks none of it: it answers no ComfyUI route.
+
+`lib/infra/speech/tests/tts_test.cpp` pins the synthesize frame byte for byte, the note read back through a scripted
+connection, the bounds refused before any connection, each frame the client cannot read and its reason, the deadline
+and its counter, the cancellation between two reads, and that no log line carries the text, the audio or the service's
+words; `opus_encoder_test.cpp` decodes what the encoder made with libopus's own decoder — the speech that went in, at
+48 kHz and at the pace asked for — and each damage the container check refuses. `lib/shared/platform/tests` asserts the
+socket itself against a loopback listener.
 
 `lib/infra/llm/tests/photo_schema_test.cpp` pins the two photo request bodies field by field. `lib/domains/tools/tests/
 test_take_photo.cpp` pins the gate and the job through the production executor over a real bus: the husband's request

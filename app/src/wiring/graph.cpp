@@ -14,6 +14,7 @@
 #include "llm/llama_describer.hpp"
 #include "platform/local_time.hpp"
 #include "speech/speech_transcriber.hpp"
+#include "speech/wyoming_tts_client.hpp"
 #include "storage/deferred_turn_store.hpp"
 #include "storage/history_importer.hpp"
 #include "storage/memory_store_factory.hpp"
@@ -204,6 +205,18 @@ std::expected<std::unique_ptr<Graph>, int> build_graph(const core::Config& confi
             co_return co_await aw::tpl::threading::tasks::async_sleep(delay, token);
         },
         infra::comfy::make_random_seed_fn());
+    /* Speech's client, only while voice is on — `voice.enabled` false is the documented "no voice", so nothing is
+       built that could be asked. It speaks Wyoming over TCP and owns a worker thread and no libcurl handle: a
+       connection is made per request, to the `voice.endpoint` address, and the request is cut off by the section's
+       text bound before one is opened. The voice phase's tool is its caller; the graph holds it for that tool. */
+    if (config.voice.enabled) {
+        infra::speech::WyomingTtsOptions voice;
+        voice.endpoint = config.voice.endpoint;
+        voice.max_chars = config.voice.max_chars;
+        graph->tts = std::make_shared<infra::speech::WyomingTtsClient>(
+            infra::speech::tcp_connections(voice.connect_timeout), std::move(voice), graph->telemetry,
+            [] { return std::chrono::steady_clock::now(); });
+    }
     /* The tool executor: the domain owns the registry, the validation and the execution, the root only hands it the
      * channel's read side, the bus, the store and the client, and the catalog is the tools that build ships. The raw
      * client goes in, not the traced wrapper: a note's embedding is not a generation of a turn, and neither is the
