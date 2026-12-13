@@ -51,6 +51,15 @@ public:
             lines, [&](const std::string& line) { return line.contains(what) && line.starts_with("[warning] "); }));
     }
 
+    /* How many lines at `level` contain `what`: a line asserted as the level it was written at, not merely as some
+       line. */
+    [[nodiscard]] std::size_t count_lines_containing(spdlog::level::level_enum level, std::string_view what) {
+        const auto lines = sink_->lines();
+        const auto prefix = fmt::format("[{}] ", spdlog::level::to_string_view(level));
+        return static_cast<std::size_t>(std::ranges::count_if(
+            lines, [&](const std::string& line) { return line.contains(what) && line.starts_with(prefix); }));
+    }
+
     /* True when any line, at any level, contains `what`: what the code must never log is asserted this way. */
     [[nodiscard]] bool any_line_contains(std::string_view what) {
         const auto lines = sink_->lines();

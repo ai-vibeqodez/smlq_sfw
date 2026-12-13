@@ -57,6 +57,7 @@ add_executable(${PROJECT_NAME}_e2e_tests EXCLUDE_FROM_ALL
     channel_test.cpp
     inbound_filter_test.cpp
     memory_test.cpp
+    photo_test.cpp
     rate_test.cpp
     # The lane, proactive and deferred cases already have their production-shape rigs in the domain's tests; the
     # e2e binary compiles them with their E2E tags rather than duplicating those rigs here.
