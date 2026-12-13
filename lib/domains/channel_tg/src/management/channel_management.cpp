@@ -1,8 +1,9 @@
-/** @file channel_management.cpp The contact half of IChannelManagement: the reads that change nothing and the writes that
-    go through the one command path, each one bounded TDLib request over the session's slot table */
+/** @file channel_management.cpp The contacts, the block list and the profile: the reads that change nothing and the
+    writes that go through the one command path, each one bounded TDLib request over the session's slot table */
 
 #include "management/channel_management.hpp"
 
+#include "outbound/outbound_photo.hpp"
 #include "queries/chat_meta.hpp"
 
 #include "core/error.hpp"
@@ -11,7 +12,10 @@
 #include <fmt/core.h>
 
 #include <algorithm>
+#include <cctype>
 #include <expected>
+#include <optional>
+#include <string_view>
 #include <utility>
 
 namespace tel = aw::smlq_sfw::telemetry;
@@ -78,14 +82,63 @@ template <typename Result>
     return td_api::make_object<td_api::importedContact>(draft.phone_number, draft.first_name, draft.last_name, nullptr);
 }
 
+/* A profile value Telegram would refuse, refused here first: `invalid_operation` before one TDLib object is built, and
+   one Warn that names the field — the operator's one question is which of the three values was wrong. The value itself
+   is never in that line, in the answer or in the row. */
+[[nodiscard]] std::unexpected<core::Error> value_refused(std::string_view field, std::string reason,
+                                                         const core::TraceId& trace_id) {
+    tel::Warn("channel_tg: management value refused trace_id={} field={} code={} — {}", trace_id, field,
+              core::Error{core::ErrorCode::invalid_operation, ""}.code_name(), reason);
+    return std::unexpected(
+        core::Error{core::ErrorCode::invalid_operation, fmt::format("{} — {}", field, reason), trace_id});
+}
+
+/* Telegram's own rule for a username, checked before anything is sent: 5 to 32 ASCII letters, digits or underscores,
+   and the first character is not a digit. The refusal says what the rule is and never what the value was. */
+[[nodiscard]] std::optional<std::string> username_problem(const std::string& username) {
+    if (username.size() < core::kMinUsernameLength || username.size() > core::kMaxUsernameLength) {
+        return fmt::format("Telegram wants {} to {} characters", core::kMinUsernameLength, core::kMaxUsernameLength);
+    }
+    const auto usable = [](char c) {
+        const auto byte = static_cast<unsigned char>(c);
+        return std::isalnum(byte) != 0 || byte == '_';
+    };
+    if (!std::ranges::all_of(username, usable)) return std::string{"only letters, digits and _ are allowed"};
+    if (std::isdigit(static_cast<unsigned char>(username.front())) != 0) {
+        return std::string{"it cannot start with a digit"};
+    }
+    return std::nullopt;
+}
+
+/* A bio's length as Telegram counts it — code points, the way every cap of this build counts characters, so a Russian
+   bio is not refused for being two bytes a character — and its one shape rule, no line feed. */
+[[nodiscard]] std::optional<std::string> bio_problem(const std::string& bio) {
+    const auto points = static_cast<std::size_t>(
+        std::ranges::count_if(bio, [](char c) { return (static_cast<unsigned char>(c) & 0xC0) != 0x80; }));
+    if (points > core::kMaxBioLength) {
+        return fmt::format("Telegram wants at most {} characters", core::kMaxBioLength);
+    }
+    if (bio.find_first_of("\r\n") != std::string::npos) return std::string{"a bio carries no line feed"};
+    return std::nullopt;
+}
+
+/* The profile's target is the account's own, id 0, and the method fixes it with its operation: the operation writes the
+   profile the command is about, so a caller cannot point one at a user it does not own. */
+core::ManagementCommand profile_command(core::ManagementCommand command, core::ManagementOp op) {
+    command.op = op;
+    command.target = core::ManagementTarget{.kind = core::ManagementTarget::Kind::profile, .id = 0};
+    return command;
+}
+
 } // namespace
 
 ChannelManagement::ChannelManagement(std::shared_ptr<ConfirmationGate> gate, send_fn send, clock_fn clock,
-                                     std::shared_ptr<PendingQueries> slots)
+                                     std::shared_ptr<PendingQueries> slots, std::uint64_t max_photo_bytes)
     : gate_(std::move(gate)),
       slots_(std::move(slots)),
       transport_(std::move(send)),
-      clock_(std::move(clock)) {}
+      clock_(std::move(clock)),
+      max_photo_bytes_(max_photo_bytes) {}
 
 /* ----- the reads ----- */
 
@@ -215,6 +268,53 @@ tasks::Task<std::expected<void, core::Error>> ChannelManagement::set_blocked(cor
     co_return std::expected<void, core::Error>{};
 }
 
+/* ----- the profile: a value checked here first, then the one request Telegram changes it with ----- */
+
+tasks::Task<std::expected<void, core::Error>> ChannelManagement::rename(core::TraceId trace_id, std::string username) {
+    if (auto problem = username_problem(username); problem.has_value()) {
+        co_return value_refused("username", std::move(*problem), trace_id);
+    }
+    auto answer = co_await request(RequestKind::set_username, trace_id,
+                                   td_api::make_object<td_api::setUsername>(std::move(username)));
+    if (!answer) co_return std::unexpected(std::move(answer.error()));
+    if (as_result<td_api::ok>(**answer) == nullptr) {
+        co_return std::unexpected(shape_error(RequestKind::set_username, trace_id, **answer, td_api::ok::ID));
+    }
+    co_return std::expected<void, core::Error>{};
+}
+
+tasks::Task<std::expected<void, core::Error>> ChannelManagement::write_bio(core::TraceId trace_id, std::string bio) {
+    if (auto problem = bio_problem(bio); problem.has_value()) {
+        co_return value_refused("bio", std::move(*problem), trace_id);
+    }
+    /* An empty bio is the valid request that clears it: TDLib's setBio is 0..bio_length_max characters. */
+    auto answer = co_await request(RequestKind::set_bio, trace_id, td_api::make_object<td_api::setBio>(std::move(bio)));
+    if (!answer) co_return std::unexpected(std::move(answer.error()));
+    if (as_result<td_api::ok>(**answer) == nullptr) {
+        co_return std::unexpected(shape_error(RequestKind::set_bio, trace_id, **answer, td_api::ok::ID));
+    }
+    co_return std::expected<void, core::Error>{};
+}
+
+tasks::Task<std::expected<void, core::Error>> ChannelManagement::upload_photo(core::TraceId trace_id,
+                                                                              std::string path) {
+    /* The same check a photo send makes, on the same cap: one local file, a regular one, under
+       media.max_image_bytes. TDLib uploads it in this one request and reads its dimensions itself, so nothing of the
+       file — its bytes, its size, its path — is held or logged here. */
+    const auto file = validate_photo_file(path, max_photo_bytes_);
+    if (!file) co_return value_refused("photo", std::string{photo_rejection_reason(file.error())}, trace_id);
+    /* `is_public` is false: the owner asked for the account's profile photo, not for a second one shown past the
+       privacy settings the main photo is hidden by. */
+    auto photo = td_api::make_object<td_api::inputChatPhotoStatic>(td_api::make_object<td_api::inputFileLocal>(path));
+    auto answer = co_await request(RequestKind::set_profile_photo, trace_id,
+                                   td_api::make_object<td_api::setProfilePhoto>(std::move(photo), false));
+    if (!answer) co_return std::unexpected(std::move(answer.error()));
+    if (as_result<td_api::ok>(**answer) == nullptr) {
+        co_return std::unexpected(shape_error(RequestKind::set_profile_photo, trace_id, **answer, td_api::ok::ID));
+    }
+    co_return std::expected<void, core::Error>{};
+}
+
 /* ----- the command path: a write is only run through the gate, and the method fixes its operation ----- */
 
 /* Each action is a closure over this frame's own locals, which are alive for as long as the gate awaits it: the trace
@@ -259,6 +359,29 @@ tasks::Task<core::ManagementResponse> ChannelManagement::unblock(core::Managemen
     const auto user_id = call.target.id;
     co_return co_await gate_->run(std::move(call),
                                   [this, &trace, user_id] { return set_blocked(trace, user_id, false); });
+}
+
+/* The profile's three: the method fixes the operation and the account's own target, so a caller cannot turn one of them
+   into another operation or point it at somebody else. */
+tasks::Task<core::ManagementResponse> ChannelManagement::set_username(core::SetUsernameCommand call) {
+    auto command = profile_command(std::move(call.command), core::ManagementOp::set_username);
+    const auto trace = command.trace_id;
+    auto username = std::move(call.username);
+    co_return co_await gate_->run(std::move(command), [this, &trace, &username] { return rename(trace, username); });
+}
+
+tasks::Task<core::ManagementResponse> ChannelManagement::set_bio(core::SetBioCommand call) {
+    auto command = profile_command(std::move(call.command), core::ManagementOp::set_bio);
+    const auto trace = command.trace_id;
+    auto bio = std::move(call.bio);
+    co_return co_await gate_->run(std::move(command), [this, &trace, &bio] { return write_bio(trace, bio); });
+}
+
+tasks::Task<core::ManagementResponse> ChannelManagement::set_profile_photo(core::SetProfilePhotoCommand call) {
+    auto command = profile_command(std::move(call.command), core::ManagementOp::set_profile_photo);
+    const auto trace = command.trace_id;
+    auto path = std::move(call.path);
+    co_return co_await gate_->run(std::move(command), [this, &trace, &path] { return upload_photo(trace, path); });
 }
 
 /* ----- the request and the session's half ----- */

@@ -11,7 +11,6 @@
 #include <cstdint>
 #include <optional>
 #include <string>
-#include <string_view>
 #include <utility>
 
 namespace tel = aw::smlq_sfw::telemetry;
@@ -20,26 +19,6 @@ namespace aw::smlq_sfw::channel_tg {
 
 using aw::smlq_sfw::core::ChatId;
 using aw::smlq_sfw::core::TraceId;
-
-namespace {
-
-/* The reason of a refused file, as the Error line carries it: the check that failed and never the file — its path,
-   its bytes and its caption are not for the log at any level (docs/EVENT_FLOW.md § 4). */
-constexpr std::string_view photo_rejection_text(PhotoRejection reason) noexcept {
-    switch (reason) {
-    case PhotoRejection::no_path:
-        return "the command names no file";
-    case PhotoRejection::missing_file:
-        return "no file at the path the command names";
-    case PhotoRejection::not_a_regular_file:
-        return "the path the command names is not a regular file";
-    case PhotoRejection::too_large:
-        return "the file is over the cap of media.max_image_bytes";
-    }
-    return "the file was refused";
-}
-
-} // namespace
 
 void TgChannel::send_photo(ChatId chat_id, std::string path, std::optional<std::string> caption, TraceId trace_id) {
     /* A delivery already spawned when stop() cancelled the subscriptions still runs. It must not reach a client that
@@ -85,7 +64,7 @@ void TgChannel::send_photo(ChatId chat_id, std::string path, std::optional<std::
 }
 
 void TgChannel::reject_photo(ChatId chat_id, const TraceId& trace_id, PhotoRejection reason) {
-    reject_send("sendPhoto", chat_id, trace_id, std::string{photo_rejection_text(reason)});
+    reject_send("sendPhoto", chat_id, trace_id, std::string{photo_rejection_reason(reason)});
 }
 
 } // namespace aw::smlq_sfw::channel_tg

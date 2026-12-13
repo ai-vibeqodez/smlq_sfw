@@ -15,7 +15,7 @@ The bot manages messages and files: it pins, deletes, edits, forwards and replie
 ### Message operations
 
 - `pinChatMessage`, `deleteMessages`, `editMessageText`, `forwardMessages` and `sendMessage` with reply-to metadata, wrapped by `IChannelManagement` and executed only by `channel_tg`.
-- Destructive operations (delete, edit over someone else's message where Telegram allows, forward with an unexpected target) require the owner confirmation event of [Contacts](mvp_contacts.md) with its nonce and audit row.
+- Destructive operations (delete, edit over someone else's message where Telegram allows, forward with an unexpected target) require the owner confirmation of [the owner command](../docs/EVENT_FLOW.md#the-owner-command) with its nonce and audit row.
 - Every operation carries the target chat and message ids, validated against the triggering chat's scope.
 
 ### File transfer

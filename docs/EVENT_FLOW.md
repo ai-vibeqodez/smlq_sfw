@@ -435,6 +435,16 @@ bounded answer as a `core::ContactInfo` or `core::channel::ChatInfo`, at most `k
 counter. A phone number travels one way only: into the request an add or an import makes. The audit row has no column
 for it, the answer reports that the account holds one and never its digits, and no log line names it.
 
+The profile is three operations of the same path: `set_username`, `set_bio` and `set_profile_photo`, one `setUsername`,
+`setBio` or `setProfilePhoto` request each, and all three privileged, so each is confirmed before it runs. Their value is
+checked before anything is built or sent: a username outside Telegram's 5–32 letters, digits and underscore (the first
+character not a digit), a bio over 70 characters or with a line feed, and a photo the media cap refuses are all
+`invalid_operation`, with one `Warn` naming the field and never the value, and the operation recorded `failed` in its
+row. The photo is the bounded transfer a photo send makes — one local file under `media.max_image_bytes`, uploaded by
+TDLib's one request with `is_public` false — so a profile change is one operation with one answer, never an upload a
+caller then points something at. The row and the log carry the operation, the `profile:0` target and the result; the
+username, the bio and the file's path and bytes are in neither.
+
 ## A web document
 
 Public content the operator allows becomes bounded documents she can talk about, and nothing else does: the Web phase

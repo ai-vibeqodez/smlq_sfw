@@ -16,7 +16,7 @@ The bot works with groups and channels: on an owner command she joins, leaves, c
 ### Membership
 
 - `joinChat`, `leaveChat`, `createNewBasicGroupChat`, `createNewSupergroupChat`, wrapped by `IChannelManagement` and executed only by `channel_tg`.
-- Join and leave are reversible and need an owner command; a new group needs the owner confirmation of [Contacts](mvp_contacts.md).
+- Join and leave are reversible and need an owner command; a new group needs the owner confirmation of [the owner command](../docs/EVENT_FLOW.md#the-owner-command).
 - Public discovery uses `searchPublicChats`; the results are bounded DTOs, never TDLib objects.
 
 ### Member status

@@ -103,6 +103,16 @@ the newest three documents — into a 2,000-token prompt section whose every ent
 nonce fence, never a system instruction ([MEMORY § Prompt](MEMORY.md#prompt),
 [Event flow § A web document](EVENT_FLOW.md#a-web-document)).
 
+**Contacts** — Telegram's state changes through one owner-command seam: `core::IChannelManagement` in `channel_tg`'s
+`management/` area, with the contacts (`getContacts`/`getUser`, `addContact`, `removeContacts`, `importContacts`), the
+account's own block list and the profile (`setUsername`, `setBio`, `setProfilePhoto`) each one bounded request, and one
+`ConfirmationGate` in front of them all — the owner check, an idempotency key whose row a retry answers from, a
+five-minute nonce for a destructive or privileged operation, and one audit row claimed before the operation and finished
+after it. A value Telegram would refuse is `invalid_operation` before anything is sent, and no phone number, username,
+bio or file path reaches a log line or a row; the per-method throttle shares RULE-RATE-06's flood pause
+([Event flow § The owner command](EVENT_FLOW.md#the-owner-command), [Memory § Schema](MEMORY.md#schema),
+[RULE-ACCESS-08](DOMAIN_RULES.md)).
+
 The flow is [Event flow](EVENT_FLOW.md), the reply's request and acceptance are the [LLM reply contract](LLM.md#the-reply-contract), and the rules are cataloged by `RULE-*` ID in [DOMAIN_RULES.md](DOMAIN_RULES.md). A delivered phase's plan is removed once its lasting decisions have a home in `docs/`: the bounded prompt and the conversation store now live in [MEMORY.md](MEMORY.md), Recall's embeddings and semantic section in [MEMORY.md § Recall](MEMORY.md#recall), the facts' store, extraction and prompt section in [MEMORY.md § Facts](MEMORY.md#facts), History import's command and cursor in [MEMORY.md § History import](MEMORY.md#history-import), Personality's profile, engine and typos in [MEMORY.md § Personality](MEMORY.md#personality), Live reload's watcher, reloadable set and thread in [RUNTIME § Live reload](RUNTIME.md#live-reload) and [CONFIGURATION § What a reload applies](CONFIGURATION.md#what-a-reload-applies), Mood's state, engine, proposal and prompt section in [MEMORY.md § Mood](MEMORY.md#mood), Initiative's policy, intent and turn in [Event flow § The proactive turn](EVENT_FLOW.md#the-proactive-turn) and [CONFIGURATION § Keys](CONFIGURATION.md#keys), and Presence's activity state, sleep gate and deferred queue in [Event flow § The deferred turn](EVENT_FLOW.md#the-deferred-turn), [MEMORY § Schema](MEMORY.md#schema) and [CONFIGURATION § Keys](CONFIGURATION.md#keys), Hearing's transcription client, transcript field and fallback in [LLM § Hearing: the speech client](LLM.md#hearing-the-speech-client) and [MEMORY § Prompt](MEMORY.md#prompt), and Seeing's describer, description field and fallback in [LLM § Seeing: the describer](LLM.md#seeing-the-describer), [MEMORY § Prompt](MEMORY.md#prompt) and [RULE-CHAT-14](DOMAIN_RULES.md#chat--which-inbound-messages-are-answered), Live replies' stream, cuts and
 delivery in [LLM § Streaming](LLM.md#streaming) and [Event flow § A reply sent while it is
 written](EVENT_FLOW.md#a-reply-sent-while-it-is-written), and Tools' loop, exposure, retrieval and notes in [Event flow §
@@ -112,8 +122,9 @@ query](DOMAIN_BOUNDARIES.md#the-tool-contract-crosses-as-a-query), Photos' brief
 [LLM § Drawing: the character brief](LLM.md#drawing-the-character-brief), [§ Drawing: the image generator](LLM.md#drawing-the-image-generator)
 and [§ Drawing: the photo](LLM.md#drawing-the-photo), and Voice's synthesizer, cache and tool in
 [LLM § Speech: the synthesizer](LLM.md#speech-the-synthesizer) and [§ Speech: the record_audio tool](LLM.md#speech-the-record_audio-tool),
-and Web's allowlisted ingestion, chunks and prompt section in [Event flow § A web document](EVENT_FLOW.md#a-web-document)
-and [MEMORY § Prompt](MEMORY.md#prompt).
+Web's allowlisted ingestion, chunks and prompt section in [Event flow § A web document](EVENT_FLOW.md#a-web-document)
+and [MEMORY § Prompt](MEMORY.md#prompt), and Contacts' seam, nonce and rows in [Event flow § The owner
+command](EVENT_FLOW.md#the-owner-command) and [MEMORY § The management audit](MEMORY.md#the-management-audit).
 
 ## Planned phases
 
@@ -122,7 +133,6 @@ Each phase is one release: one major feature, its tests, its docs, and the remov
 | # | Phase | Release delivers |
 |---|---|---|
 | 1 | [MCP](../todo/mvp_mcp.md) | configured MCP servers contribute tools without MCP details reaching Brain |
-| 2 | [Contacts](../todo/mvp_contacts.md) | contacts, the block list and her profile, owner-confirmed |
 | 3 | [Messages](../todo/mvp_messages.md) | message operations and file transfer, owner-confirmed |
 | 4 | [Groups](../todo/mvp_groups.md) | groups and channels she joins and moderates |
 | — | [Release](../todo/mvp_release.md) | the production deployment of all of it |
@@ -188,7 +198,8 @@ Named as future, with no phase of their own:
 - **A prompt archive for generated photos** — past explicit prompts are the husband's private record and the acceptance loop already retries drift; it waits for a decided privacy and retention rule.
 - **Embedding-based fact consolidation** — cosine similarity cannot tell "likes coffee" from "hates coffee"; task 126 reuses the key at extraction instead.
 - **A graph interpreter and a durable graph state** — the reply is one typed pipeline and its durable state is rows (`deferred_turns`, and later `pending_confirmations`), not a serialized graph; a node registry, edge predicates and a graph snapshot buy nothing until a second, multi-round interrupt exists.
-- **A conversational confirmation resume** — the owner answering a pending confirmation in chat instead of typing a command; the `pending_confirmations` row of [Contacts](../todo/mvp_contacts.md) is already the checkpoint, so this waits until that phase lands and the typed path is exercised.
+- **The owner's typed command surface** — Contacts' management seam is implemented, audited and tested, but nothing in production invokes it yet: the owner's chat command that would reach `IChannelManagement` (and the operations in the model's tool catalog, a change from RULE-ACCESS-09's seven tools) waits for the task that adds a command surface.
+- **A conversational confirmation resume** — the owner answering a pending confirmation in chat instead of typing a command; the `pending_confirmations` row ([Memory § Schema](MEMORY.md#schema)) is already the checkpoint, so this waits until the owner's typed command surface exists and exercises it.
 - **Mood-coupled availability** — energy shortening the quiet window or slowing the reply pace; it waits until Mood and Presence have data to calibrate against.
 - **A networked tool boundary** — `Brain` holds `core::IToolExecutor` today; a future `BusToolExecutor` implements the same interface by publishing `ExecuteToolCommand{trace_id, call_id, chat_id, sender_user_id, timeout_ms, call}` and awaiting `ToolExecutedEvent{trace_id, call_id, result}` over a networked `aw::tobus` transport, with a bounded pending map and `EventTraits<Json>`. `domains/tools` then moves to its own container without a Brain change, and the monolith adds no event type ahead of that phase.
 - **MCP server sandboxing** — a stdio server runs as the bot's user, under a container or a seccomp profile once an untrusted server is configured; the argv/env rule is the code boundary today, not the security boundary.

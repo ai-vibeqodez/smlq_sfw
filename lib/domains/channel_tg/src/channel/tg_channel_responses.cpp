@@ -154,6 +154,9 @@ void TgChannel::handle_request_success(const PendingRequest& request, td_api::Ob
     case RequestKind::import_contacts:
     case RequestKind::block_sender:
     case RequestKind::unblock_sender:
+    case RequestKind::set_username:
+    case RequestKind::set_bio:
+    case RequestKind::set_profile_photo:
         break;
     case RequestKind::proxy_add:
         if (const auto* added = expect<td_api::addedProxy>(result, request)) {

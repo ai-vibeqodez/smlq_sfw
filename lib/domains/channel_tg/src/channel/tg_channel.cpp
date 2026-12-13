@@ -86,7 +86,10 @@ TgChannel::TgChannel(std::shared_ptr<aw::tobus::IEventBus> bus, core::TelegramCo
                    td_api::object_ptr<td_api::Function> request) {
                 return send_slotted_request(kind, trace, slot, std::move(request));
             },
-            [this] { return now(); }, slots_);
+            [this] { return now(); }, slots_,
+            /* The profile photo is checked against the cap the filter admits an image under, so the two agree on what a
+               photo is. */
+            media_.max_image_bytes);
     }
 }
 

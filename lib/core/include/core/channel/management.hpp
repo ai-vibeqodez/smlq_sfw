@@ -195,6 +195,16 @@ struct ContactDraft {
    cannot turn one call into an unbounded walk of the contact list or one unbounded write to it. */
 inline constexpr std::size_t kMaxContacts = 50;
 
+/* Telegram's own bounds on a username — 5 to 32 ASCII letters, digits and underscores, the first character not a
+   digit — checked here before anything is built or sent, so a value Telegram would refuse is `invalid_operation` and
+   never a request. */
+inline constexpr std::size_t kMinUsernameLength = 5;
+inline constexpr std::size_t kMaxUsernameLength = 32;
+
+/* Telegram's bio bound (`bio_length_max`) and its one shape rule: at most this many characters and no line feed. An
+   empty bio is valid — it clears the one the account has. */
+inline constexpr std::size_t kMaxBioLength = 70;
+
 /* Adding names the user the owner already knows (`command.target`, a resolved user id) and the record Telegram files for
    them; the operation's own fields are the command's, and the method that owns it sets its operation. */
 struct AddContactCommand {
@@ -207,6 +217,28 @@ struct AddContactCommand {
 struct ImportContactsCommand {
     ManagementCommand command;
     std::vector<ContactDraft> contacts;
+};
+
+/* A username the owner wants on the account. The value is the command's argument and nothing else: no audit column, no
+   answer field and no log line holds it — the row names the profile, not the name. */
+struct SetUsernameCommand {
+    ManagementCommand command;
+    std::string username;
+};
+
+/* The bio's text, likewise: the command's own words where a message's would be, kept out of the row and out of the
+   log. */
+struct SetBioCommand {
+    ManagementCommand command;
+    std::string bio;
+};
+
+/* The profile photo: one local file Telegram uploads, checked against `media.max_image_bytes` before anything is built.
+   The path is no more recorded than the bytes are — a file of this process's own disk is not a fact an audit row
+   needs. */
+struct SetProfilePhotoCommand {
+    ManagementCommand command;
+    std::string path;
 };
 
 /* The contract every management operation obeys, and the seam the owner's command handler and a tool hold. One method
@@ -260,6 +292,19 @@ public:
 
     /* Removes one user from that block list. Privileged for the same reason. */
     [[nodiscard]] virtual aw::tpl::threading::tasks::Task<ManagementResponse> unblock(ManagementCommand call) = 0;
+
+    /* Changes the account's own username, which everyone who looks the account up reads: privileged, so the second
+       confirmation. Telegram's bounds are checked before anything is sent. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<ManagementResponse> set_username(SetUsernameCommand call) = 0;
+
+    /* Changes the account's bio. Privileged for the same reason, and the text is never the row's. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<ManagementResponse> set_bio(SetBioCommand call) = 0;
+
+    /* Sets the account's profile photo from one local file, which Telegram's one request uploads: the transfer is
+       bounded like a photo send's, and the change is one operation with one answer, never an upload a caller then
+       points something at. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<ManagementResponse>
+    set_profile_photo(SetProfilePhotoCommand call) = 0;
 };
 
 } // namespace aw::smlq_sfw::core

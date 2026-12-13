@@ -50,6 +50,7 @@ aw_smlq_sfw__add_domain(channel_tg
         tests/test_lifecycle.cpp
         tests/test_management.cpp
         tests/test_management_contacts.cpp
+        tests/test_management_profile.cpp
         tests/test_shutdown_race.cpp
         tests/test_receive_boundary.cpp
         tests/test_connection.cpp

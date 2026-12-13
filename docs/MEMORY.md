@@ -316,8 +316,8 @@ CREATE INDEX pending_confirmations_expiry ON pending_confirmations (expires_at);
   claim is written before the operation runs and the same row carries the outcome after it, so a retry reads the row
   instead of repeating a destructive call. `status` is `pending` from the claim, then `applied` or `failed`, with the
   `ErrorCode` name in `code`; `confirmation_id` is the nonce the confirmed call consumed, and `created_at` is the
-  caller's clock at the claim. The columns are the ids and the bounded names only — no phone number, name or message
-  text has one ([§ The management audit](#the-management-audit)).
+  caller's clock at the claim. The columns are the ids and the bounded names only — no phone number, name, message text,
+  username, bio or file path has one ([§ The management audit](#the-management-audit)).
 - `pending_confirmations` is one open nonce per destructive or privileged operation, the nonce being the key:
   `expires_at` is 300 s after `created_at`, in the fixed-width text form the sweep's index compares, and the row is
   deleted by the call that consumes it or swept by the next confirmation opened after it

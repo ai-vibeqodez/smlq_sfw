@@ -65,6 +65,11 @@ enum class RequestKind : std::uint8_t {
     import_contacts, /* importContacts */
     block_sender,    /* setMessageSenderBlockList with blockListMain */
     unblock_sender,  /* setMessageSenderBlockList with no block list */
+    /* The profile's three, one TDLib request each: the value — a username, a bio, a file path — rides in the request and
+       in nothing this build records. */
+    set_username,      /* setUsername */
+    set_bio,           /* setBio */
+    set_profile_photo, /* setProfilePhoto with a local file */
 };
 
 struct PendingRequest {
@@ -148,6 +153,12 @@ struct PendingRequest {
     case RequestKind::block_sender:
     case RequestKind::unblock_sender:
         return "setMessageSenderBlockList";
+    case RequestKind::set_username:
+        return "setUsername";
+    case RequestKind::set_bio:
+        return "setBio";
+    case RequestKind::set_profile_photo:
+        return "setProfilePhoto";
     }
     return "unknown";
 }
@@ -216,6 +227,9 @@ struct PendingRequest {
     case RequestKind::import_contacts:
     case RequestKind::block_sender:
     case RequestKind::unblock_sender:
+    case RequestKind::set_username:
+    case RequestKind::set_bio:
+    case RequestKind::set_profile_photo:
         return core::ErrorCode::channel_send_fail;
     case RequestKind::parameters:
     case RequestKind::qr_code:

@@ -1,4 +1,5 @@
-/** @file channel_management.hpp ChannelManagement — the contact half of IChannelManagement over the session's requests */
+/** @file channel_management.hpp ChannelManagement — the contacts, the block list and the profile over the session's
+    requests */
 
 /* Private to channel_tg. The guard is hand-written: llvm-header-guard derives guards from include/ paths, which a
    header outside include/ does not have. */
@@ -25,14 +26,16 @@
 
 namespace aw::smlq_sfw::channel_tg {
 
-/* The contact half of the owner-command path (RULE-ACCESS-08, docs/DOMAIN_BOUNDARIES.md): each method is one coroutine
-   that sends one bounded TDLib request through the session's send seam, waits for its answer in the session's slot
-   table, and turns it into a core DTO. The writes go through the ConfirmationGate — owner, idempotency key, second
-   confirmation, one audit row — and the reads do not, because nothing changes. Nothing here names the channel: the send
-   seam is a function the channel fills in, so a test drives this code over the fake client, and a phone number or a
-   TDLib object never leaves the class: an answer is a core DTO or a code.
+/* The owner-command path's implementer (RULE-ACCESS-08, docs/DOMAIN_BOUNDARIES.md): the contacts, the account's block
+   list and its own profile. Each method is one coroutine that sends one bounded TDLib request through the session's send
+   seam, waits for its answer in the session's slot table, and turns it into a core DTO. The writes go through the
+   ConfirmationGate — owner, idempotency key, second confirmation, one audit row — and the reads do not, because nothing
+   changes. Nothing here names the channel: the send seam is a function the channel fills in, so a test drives this code
+   over the fake client, and a phone number, a username, a bio, a file path or a TDLib object never leaves the class: an
+   answer is a core DTO or a code.
    The block list is the account's own (`setMessageSenderBlockList`), never a list this build keeps; a contact's phone
-   number goes into one request and into no log line and no audit row. */
+   number goes into one request and into no log line and no audit row, and the profile's values are refused here first
+   — outside Telegram's bounds, or a photo the media cap rejects — so a value it would not take never leaves either. */
 class ChannelManagement final : public core::IChannelManagement {
 public:
     /* Registers `request` under `slot` and sends it; false when the session cannot send it, which the read answers without
@@ -42,9 +45,11 @@ public:
     using clock_fn = std::function<std::chrono::steady_clock::time_point()>;
 
     /* `slots` is the session's one table of waiting answers, shared with the read side: the receive thread settles a slot
-       without caring which half asked, and the channel fails and expires them for both. */
+       without caring which half asked, and the channel fails and expires them for both. `max_photo_bytes` is the cap the
+       session already downloads an image under (`media.max_image_bytes`), so a profile photo is checked against the same
+       number a photo send is. */
     ChannelManagement(std::shared_ptr<ConfirmationGate> gate, send_fn send, clock_fn clock,
-                      std::shared_ptr<PendingQueries> slots);
+                      std::shared_ptr<PendingQueries> slots, std::uint64_t max_photo_bytes);
     ChannelManagement(const ChannelManagement&) = delete;
     ChannelManagement& operator=(const ChannelManagement&) = delete;
 
@@ -72,6 +77,14 @@ public:
     [[nodiscard]] aw::tpl::threading::tasks::Task<core::ManagementResponse>
     unblock(core::ManagementCommand call) override;
 
+    [[nodiscard]] aw::tpl::threading::tasks::Task<core::ManagementResponse>
+    set_username(core::SetUsernameCommand call) override;
+
+    [[nodiscard]] aw::tpl::threading::tasks::Task<core::ManagementResponse> set_bio(core::SetBioCommand call) override;
+
+    [[nodiscard]] aw::tpl::threading::tasks::Task<core::ManagementResponse>
+    set_profile_photo(core::SetProfilePhotoCommand call) override;
+
     /* The session is gone — stopped, or destroyed without a stop: no further request is sent by this half. Its waiting
        slots are the channel's to fail, because both halves wait in the same table. Idempotent. */
     void close();
@@ -89,7 +102,7 @@ private:
                             td_api::object_ptr<td_api::Function> function);
 
     /* ----- the operations themselves, each one bounded request: no log — the gate answers for a write, the read's own
-       method logs once ----- */
+       method logs once, and a profile value refused here names its field in one Warn ----- */
 
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<void, core::Error>>
     add(core::TraceId trace_id, core::UserId user_id, core::ContactDraft contact);
@@ -103,12 +116,25 @@ private:
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<void, core::Error>>
     set_blocked(core::TraceId trace_id, core::UserId user_id, bool blocked);
 
+    /* The profile's three. Each checks its value first — Telegram's bounds, or the file a photo send would accept — and
+       refuses with `invalid_operation` before one TDLib object is built. */
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<void, core::Error>> rename(core::TraceId trace_id,
+                                                                                           std::string username);
+
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<void, core::Error>> write_bio(core::TraceId trace_id,
+                                                                                              std::string bio);
+
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<void, core::Error>> upload_photo(core::TraceId trace_id,
+                                                                                                 std::string path);
+
     std::shared_ptr<ConfirmationGate> gate_;
     std::shared_ptr<PendingQueries> slots_;
     /* Guards transport_: read on every send, cleared once by close(). */
     mutable std::mutex gate_mutex_;
     send_fn transport_;
     clock_fn clock_;
+    /* The cap a profile photo's file is held to, from the session's media section. */
+    std::uint64_t max_photo_bytes_ = 0;
 };
 
 } // namespace aw::smlq_sfw::channel_tg
