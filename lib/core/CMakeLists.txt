@@ -15,7 +15,9 @@ aw_smlq_sfw__add_domain(core
         src/config/storage.cpp
         src/config/telegram.cpp
         src/config/voice.cpp
+        src/config/web.cpp
         src/error.cpp
+        src/web/web_url.cpp
     TEST_SOURCES
         tests/config_extends_test.cpp
         tests/config_image_test.cpp
@@ -24,6 +26,7 @@ aw_smlq_sfw__add_domain(core
         tests/config_media_test.cpp
         tests/config_validation_test.cpp
         tests/config_voice_test.cpp
+        tests/config_web_test.cpp
         tests/core_test.cpp
         tests/llm_client_test.cpp
         tests/test_trace_id.cpp

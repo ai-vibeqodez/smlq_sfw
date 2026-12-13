@@ -170,9 +170,9 @@ TEST_CASE("llm: a valid completion becomes the plain reply and its token counts"
 
 TEST_CASE("llm: 500 is retried twice and then reported as unavailable", "[llm]") {
     auto transport = std::make_shared<testing::ScriptedTransport>();
-    transport->replies.emplace_back(http::HttpResponse{500, R"({"error":{"code":500}})"});
-    transport->replies.emplace_back(http::HttpResponse{500, R"({"error":{"code":500}})"});
-    transport->replies.emplace_back(http::HttpResponse{500, R"({"error":{"code":500}})"});
+    transport->replies.emplace_back(http::HttpResponse{500, R"({"error":{"code":500}})", {}});
+    transport->replies.emplace_back(http::HttpResponse{500, R"({"error":{"code":500}})", {}});
+    transport->replies.emplace_back(http::HttpResponse{500, R"({"error":{"code":500}})", {}});
     LlamaClient client(transport, options(), 1);
     auto result = client.generate(request(), {}).result();
     REQUIRE_FALSE(result);
@@ -183,7 +183,7 @@ TEST_CASE("llm: 500 is retried twice and then reported as unavailable", "[llm]")
 TEST_CASE("llm: 429 is retried twice and then reported as rate limited", "[llm]") {
     auto transport = std::make_shared<testing::ScriptedTransport>();
     for (int i = 0; i < 3; ++i)
-        transport->replies.emplace_back(http::HttpResponse{429, ""});
+        transport->replies.emplace_back(http::HttpResponse{429, "", {}});
     LlamaClient client(transport, options(), 1);
     auto result = client.generate(request(), {}).result();
     REQUIRE_FALSE(result);
@@ -193,7 +193,7 @@ TEST_CASE("llm: 429 is retried twice and then reported as rate limited", "[llm]"
 
 TEST_CASE("llm: a 500 followed by a success stops retrying", "[llm]") {
     auto transport = std::make_shared<testing::ScriptedTransport>();
-    transport->replies.emplace_back(http::HttpResponse{503, ""});
+    transport->replies.emplace_back(http::HttpResponse{503, "", {}});
     transport->replies.emplace_back(ok("recovered"));
     LlamaClient client(transport, options(), 1);
     auto result = client.generate(request(), {}).result();
@@ -232,7 +232,7 @@ TEST_CASE("llm: a connect failure is retried like a 5xx", "[llm]") {
 
 TEST_CASE("llm: a 400 is reported at once as an invalid response and never retried", "[llm]") {
     auto transport = std::make_shared<testing::ScriptedTransport>();
-    transport->replies.emplace_back(http::HttpResponse{400, R"({"error":{"code":400}})"});
+    transport->replies.emplace_back(http::HttpResponse{400, R"({"error":{"code":400}})", {}});
     LlamaClient client(transport, options(), 1);
     auto result = client.generate(request(), {}).result();
     REQUIRE_FALSE(result);
@@ -257,7 +257,7 @@ TEST_CASE("llm: the worker runs at most `concurrency` calls at once and the rest
             while (released.load() == 0)
                 std::this_thread::sleep_for(std::chrono::milliseconds{1});
             --in_flight;
-            return http::HttpResponse{200, envelope("ok")};
+            return http::HttpResponse{200, envelope("ok"), {}};
         }
     };
     auto transport = std::make_shared<GateTransport>();

@@ -9,6 +9,7 @@
 #include "brain/tracing_llm_client.hpp"
 #include "character_spec/character_spec.hpp"
 #include "comfy/comfy_client.hpp"
+#include "web/web_content_source.hpp"
 #include "http/http_transport.hpp"
 #include "llm/llama_client.hpp"
 #include "llm/llama_describer.hpp"
@@ -222,6 +223,25 @@ std::expected<std::unique_ptr<Graph>, int> build_graph(const core::Config& confi
         graph->tts = std::make_shared<infra::speech::WyomingTtsClient>(
             infra::speech::tcp_connections(voice.connect_timeout), std::move(voice), graph->telemetry,
             [] { return std::chrono::steady_clock::now(); });
+    }
+    /* The web source, only while `web.enabled` is on — off is the documented "no web", so nothing is built that
+       could fetch. A transport of its own, for the same reason as the three above. Every address it is asked for,
+       and every hop of a redirect, is held to core's public-HTTPS rule; the section's feeds are the only addresses
+       read as feeds; one fetch is bounded by the section's deadline and body cap, and a document by the contract's
+       text cap. The poller of the Web phase's next task is its caller; the graph holds it for that. */
+    if (config.web.enabled) {
+        infra::web::WebSourceOptions web;
+        web.feeds = config.web.feeds;
+        web.timeout = std::chrono::seconds(config.web.fetch_timeout_sec);
+        web.max_body_bytes = static_cast<std::size_t>(config.web.max_body_bytes);
+        auto web_transport = infra::http::make_curl_transport([] { return std::chrono::steady_clock::now(); });
+        if (!web_transport) {
+            tel::Critical("app: libcurl could not be initialised for the web source");
+            return std::unexpected(kExitConfig);
+        }
+        graph->web =
+            std::make_shared<infra::web::WebContentSource>(std::move(web_transport), std::move(web), graph->telemetry,
+                                                           [] { return std::chrono::steady_clock::now(); });
     }
     /* The tool executor: the domain owns the registry, the validation and the execution, the root only hands it the
      * channel's read side, the bus, the store and the client, and the catalog is the tools that build ships. The raw

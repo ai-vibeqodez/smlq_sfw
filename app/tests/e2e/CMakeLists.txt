@@ -27,6 +27,9 @@ target_include_directories(smlq_sfw_e2e_support
         "${PROJECT_SOURCE_DIR}/lib/infra/speech/include"
         "${PROJECT_SOURCE_DIR}/lib/infra/speech/src"
         "${PROJECT_SOURCE_DIR}/lib/infra/speech/tests"
+        "${PROJECT_SOURCE_DIR}/lib/infra/web/include"
+        "${PROJECT_SOURCE_DIR}/lib/infra/web/src"
+        "${PROJECT_SOURCE_DIR}/lib/infra/web/tests"
         "${PROJECT_SOURCE_DIR}/lib/domains/tools/tests"
 )
 
@@ -41,6 +44,7 @@ target_link_libraries(smlq_sfw_e2e_support
         ${PROJECT_NAME}::build_info
         ${PROJECT_NAME}::speech
         ${PROJECT_NAME}::tools
+        ${PROJECT_NAME}::web
         Td::TdStatic
         fmt::fmt
         nlohmann_json::nlohmann_json
@@ -83,6 +87,10 @@ add_executable(${PROJECT_NAME}_e2e_tests EXCLUDE_FROM_ALL
     ${PROJECT_SOURCE_DIR}/lib/domains/tools/tests/test_record_audio.cpp
     ${PROJECT_SOURCE_DIR}/lib/domains/channel_tg/tests/test_outbound_voice.cpp
     ${PROJECT_SOURCE_DIR}/lib/infra/speech/tests/tts_test.cpp
+    # The web cases (docs/e2e/web.md): the source over the production extractor and a scripted transport.
+    ${PROJECT_SOURCE_DIR}/lib/infra/web/tests/web_content_source_test.cpp
+    ${PROJECT_SOURCE_DIR}/lib/infra/web/tests/html_text_test.cpp
+    ${PROJECT_SOURCE_DIR}/lib/infra/web/tests/web_url_test.cpp
     ${PROJECT_SOURCE_DIR}/lib/domains/channel_tg/tests/test_connection.cpp
     ${PROJECT_SOURCE_DIR}/lib/infra/telemetry/tests/telemetry_test.cpp
     ${PROJECT_SOURCE_DIR}/lib/domains/channel_tg/tests/test_receive_boundary.cpp

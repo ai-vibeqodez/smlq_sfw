@@ -112,6 +112,9 @@ enum class ErrorCode : std::uint16_t {
     /* A deadline ended the call before the response did: likewise the caller's to classify, and never retried by the
        transport, which has no retry policy at all. */
     http_timeout = 801,
+    /* The response body crossed the request's `max_body_bytes`: the transport stopped reading and none of the body is
+       returned. A caller that expected a document knows the page was over its cap rather than the connection lost. */
+    http_body_too_large = 802,
 
     // Media errors (9xx)
     /* A file Telegram reports above the cap the session downloads under — the larger of `media.max_file_bytes` and
@@ -157,6 +160,16 @@ enum class ErrorCode : std::uint16_t {
         not a container, or a note could not be written. It is the code of one `Warn` and never of a returned error —
         the note is then synthesized or sent uncached. The text and the audio are never in the message. */
     tts_cache_error = 910,
+
+    // Web errors (91x)
+    /* A page the web source makes no document of: an address that is not public HTTPS, a redirect off HTTPS, a body
+       over `web.max_body_bytes`, text over the extraction cap, a page that is not UTF-8, or one with nothing to keep.
+       Refused whole — never cut — before anything is stored, counted as `WEB_CONTENT_REJECTED` with one Warn, and
+       never retried. The page itself is never in the message. */
+    web_content_rejected = 911,
+    /* A fetch that could not be answered: no HTTP response, the `web.fetch_timeout_sec` deadline, a status outside
+       2xx, or a redirect chain that would not end. Counted as `WEB_FETCH_FAIL` with one Warn; never a retried job. */
+    web_fetch_fail = 912,
 };
 
 /* The one failure value of every std::expected-returning contract and of every terminal ChannelErrorEvent: a

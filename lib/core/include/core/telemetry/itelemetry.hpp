@@ -55,6 +55,17 @@ public:
     /* The bytes the speech cache holds on disk right now: reported by the store after every note it keeps, evicts or
         drops, and once when it reads what a previous run left. */
     virtual void set_tts_cache_bytes(std::size_t /*bytes*/) {}
+    /* One fetch the web source answered, by what became of it: `ok` is at least one document, `rejected` a page the
+       address rule or one of the two caps refused whole, `error` a fetch with no usable answer and `timeout` one its
+       deadline ended. An address refused before any request is counted too — it is the operator's or the model's — but
+       moves no latency. The address, the page and the title never reach a metric. */
+    virtual void web_fetch(WebFetchStatus /*status*/) {}
+    /* The fetch's whole time, redirects included, for every call that reached the transport; an address refused
+       before one reports nothing here. */
+    virtual void observe_web_fetch_latency(std::chrono::duration<double> /*elapsed*/) {}
+    /* The body bytes this process read from the web, by the size of each 2xx answer it took; a refused or a failed
+       fetch adds nothing. */
+    virtual void web_bytes(std::uint64_t /*bytes*/) {}
     /* `ok` also stamps the last-sent time. */
     virtual void message_sent(SendStatus /*status*/) {}
     /* Brain handling time: message received -> reply published. */

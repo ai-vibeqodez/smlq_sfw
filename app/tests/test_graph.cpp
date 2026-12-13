@@ -22,6 +22,7 @@
 #include <utility>
 
 #include "speech/wyoming_tts_client.hpp"
+#include "web/web_content_source.hpp"
 
 #include "test_env.hpp"
 
@@ -94,6 +95,23 @@ TEST_CASE("app: the graph builds with the tool executor, the image generator and
     const auto& tts = (*graph)->tts;
     REQUIRE(tts != nullptr);
     REQUIRE(dynamic_cast<const aw::smlq_sfw::infra::speech::WyomingTtsClient*>(tts.get()) != nullptr);
+
+    /* The web source is absent while `web.enabled` is off — the default, and the documented "no web": nothing is
+       built that could fetch. On, with a feed, it is `infra::web`'s client reading the section. */
+    REQUIRE((*graph)->web == nullptr);
+    core::Config reading = config;
+    reading.web.enabled = true;
+    reading.web.feeds = {"https://example.com/feed"};
+    const auto reader = app::wiring::build_graph(
+        reading,
+        [](std::shared_ptr<aw::tobus::IEventBus>, const core::TelegramConfig&, std::shared_ptr<core::ITelemetry>,
+           const core::MediaConfig&) {
+            return aw::smlq_sfw::core::channel::ChannelParts{std::make_unique<IdleChannel>(), nullptr};
+        },
+        std::make_shared<app::wiring::RunState>(stop));
+    INFO("build_graph exit code " << (reader ? 0 : reader.error()));
+    REQUIRE(reader.has_value());
+    REQUIRE(dynamic_cast<const aw::smlq_sfw::infra::web::WebContentSource*>((*reader)->web.get()) != nullptr);
 
     core::Config silent = config;
     silent.voice.enabled = false;

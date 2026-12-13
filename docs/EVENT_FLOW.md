@@ -370,6 +370,37 @@ the burst. The delete comes before the publish: a crash between the two loses th
 A schedule that cannot be made — a store error, or a zone that names no due time — is one `Warn` and the message is
 answered now, so the queue changes when a reply is written, never whether (`RULE-BRAIN-05`).
 
+## A web document
+
+Public content the operator allows becomes bounded documents she can talk about, and nothing else does: the Web phase
+has no crawler, follows no link inside a page, and reads RSS only for the feeds the operator configured
+([CONFIGURATION § Keys](CONFIGURATION.md#keys), the `web` rows).
+
+1. **The address, before any request.** `core::web::WebUrl` is the one rule: `https://` with a host, no userinfo, no
+   whitespace or control byte, a fragment dropped. A configured feed, an address the model or the operator names, and
+   every hop of a redirect are held to it before a request is made; an address that breaks it is refused
+   (`web_content_rejected`) with nothing sent.
+2. **The fetch.** `IWebContentSource::fetch` — `infra::web`'s `WebContentSource` over the shared HTTP transport, on its
+   one worker thread — makes one GET under the build's `User-Agent`, follows at most three redirects (a hop off HTTPS is
+   refused before the target is fetched), and holds the body to `web.max_body_bytes` and the request to
+   `web.fetch_timeout_sec`. Nothing is retried.
+3. **The extraction.** The body becomes plain text: scripts, styles, comments, navigation, forms and the page's other
+   chrome stripped, the content region (`<main>` or `<article>`) kept when it holds a page's worth, entities decoded,
+   one line per block; the `<title>` and `rel=canonical` are read out of the head. A page whose text runs past 12,000
+   code points is refused whole, never cut — and so is a page in another encoding, one with nothing to keep, and one
+   the transport cut at the body cap.
+4. **The document.** A `ContentDocument`: the title, the source address (the one asked for; a feed's own address for an
+   item), the canonical address (`rel=canonical` when it names an HTTPS one, else the final one; an item's link), the
+   excerpt and the fetch time. A configured feed is one document per item, at most 50, the first as listed. The
+   publisher of `WebContentEvent{trace_id, document}` and the store that keeps it — the canonical address hashed for
+   deduplication inside `web.dedup_minutes` — are the next tasks of the phase.
+
+A rejected page is one `WEB_CONTENT_REJECTED` `Warn` naming the host and the reason, and one
+`web_fetch_total{status="rejected"}`; a fetch that could not be answered is one `WEB_FETCH_FAIL` `Warn` and `error`, or
+`timeout` when the deadline ended it ([RUNTIME § Health endpoint](RUNTIME.md#health-endpoint)). Neither is ever a
+retried job, and neither record carries the page: a host is the most any line names. The text is data a page authored —
+it reaches a prompt as a quoted document with its source, never as an instruction.
+
 ## Every arrow is an event
 
 Every arrow between domains in this flow is a bus event; `app` wires lifecycles and owns the exit code only.

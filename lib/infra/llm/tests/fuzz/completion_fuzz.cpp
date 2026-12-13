@@ -23,7 +23,7 @@ extern "C" int LLVMFuzzerInitialize(int*, char***) {
 }
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
-    const http::HttpResponse response{200, std::string{reinterpret_cast<const char*>(data), size}};
+    const http::HttpResponse response{200, std::string{reinterpret_cast<const char*>(data), size}, {}};
     const auto trace_id = core::SequentialTraceIdSource::for_index(1);
     (void)llm::validate_completion(response, trace_id);
     (void)llm::validate_schema_completion(response, trace_id);

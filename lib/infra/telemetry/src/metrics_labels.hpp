@@ -93,6 +93,10 @@ inline constexpr std::array<core::ImageGenerationStatus, 4> kImageGenerationStat
 /* One kind of generated media in this build; the Voice phase adds its own value with the phase that sends it. */
 inline constexpr std::array<core::GeneratedMediaKind, 2> kGeneratedMediaKinds{core::GeneratedMediaKind::image,
                                                                               core::GeneratedMediaKind::audio};
+/* The web source's family: one fetch's outcome — a document, a page refused whole, a fetch with no answer, a deadline. */
+inline constexpr std::array<core::WebFetchStatus, 4> kWebFetchStatuses{
+    core::WebFetchStatus::ok, core::WebFetchStatus::rejected, core::WebFetchStatus::error,
+    core::WebFetchStatus::timeout};
 /* The processing path is the presence pause plus the generation, and a generation may run to its 45-second
    deadline: the histogram has to resolve that range, or every slow reply lands in +Inf. */
 inline constexpr std::array<double, 16> kProcessingBuckets{0.001, 0.005, 0.01, 0.025, 0.05, 0.1,  0.25, 0.5,
@@ -132,6 +136,9 @@ inline constexpr std::array<double, 12> kImageJobBuckets{1.0,  2.0,   5.0,   10.
    bucket is that bound, so a call that was cut is the +Inf edge rather than another number. */
 inline constexpr std::array<double, 12> kToolCallBuckets{0.005, 0.01, 0.025, 0.05, 0.1, 0.25,
                                                          0.5,   1.0,  2.5,   5.0,  7.5, 10.0};
+/* A web fetch is bounded by `web.fetch_timeout_sec`, 10 s by default, so the top bucket is that bound: a fetch cut
+   by the deadline is the last bucket and not +Inf. A public page answers in a second or two. */
+inline constexpr std::array<double, 10> kWebFetchBuckets{0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 3.0, 5.0, 8.0, 10.0};
 
 inline const char* label(core::ReceiveStatus status) {
     return status == core::ReceiveStatus::accepted ? "accepted" : "filtered";
@@ -302,6 +309,10 @@ inline const char* label(core::ImageGenerationStatus status) {
 
 inline const char* label(core::GeneratedMediaKind kind) {
     return core::generated_media_kind_name(kind).data();
+}
+
+inline const char* label(core::WebFetchStatus status) {
+    return core::web_fetch_status_name(status).data();
 }
 
 } // namespace aw::smlq_sfw::telemetry

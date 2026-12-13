@@ -119,7 +119,7 @@ TEST_CASE("llm: a description runs under thirty seconds and retries a transient 
     }
     SECTION("HTTP 500 then a success: one retry, the same body") {
         Fixture f;
-        f.transport->replies.emplace_back(http::HttpResponse{500, ""});
+        f.transport->replies.emplace_back(http::HttpResponse{500, "", {}});
         f.transport->replies.emplace_back(ok("second try"));
         auto result = f.describer.describe(request("image-bytes"), {}).result();
         REQUIRE(result);
@@ -131,8 +131,8 @@ TEST_CASE("llm: a description runs under thirty seconds and retries a transient 
     }
     SECTION("two transient failures: the one retry is all there is") {
         Fixture f;
-        f.transport->replies.emplace_back(http::HttpResponse{503, ""});
-        f.transport->replies.emplace_back(http::HttpResponse{503, ""});
+        f.transport->replies.emplace_back(http::HttpResponse{503, "", {}});
+        f.transport->replies.emplace_back(http::HttpResponse{503, "", {}});
         auto result = f.describer.describe(request("image-bytes"), {}).result();
         REQUIRE_FALSE(result);
         CHECK(result.error().code == core::ErrorCode::vision_fail);
@@ -141,7 +141,7 @@ TEST_CASE("llm: a description runs under thirty seconds and retries a transient 
     }
     SECTION("HTTP 400 is the client's bug and is not repeated") {
         Fixture f;
-        f.transport->replies.emplace_back(http::HttpResponse{400, R"({"error":"bad"})"});
+        f.transport->replies.emplace_back(http::HttpResponse{400, R"({"error":"bad"})", {}});
         auto result = f.describer.describe(request("image-bytes"), {}).result();
         REQUIRE_FALSE(result);
         CHECK(result.error().code == core::ErrorCode::vision_fail);
@@ -163,9 +163,9 @@ TEST_CASE("llm: a description runs under thirty seconds and retries a transient 
    description. */
 TEST_CASE("llm: the answer must be one completion with a text", "[llm][describer]") {
     const std::vector<std::pair<std::string, http::HttpResponse>> answers{
-        {"not json", http::HttpResponse{200, "not json"}},
-        {"no choices", http::HttpResponse{200, R"({"choices":[]})"}},
-        {"cut by max_tokens", http::HttpResponse{200, testing::envelope("a ca", "length")}},
+        {"not json", http::HttpResponse{200, "not json", {}}},
+        {"no choices", http::HttpResponse{200, R"({"choices":[]})", {}}},
+        {"cut by max_tokens", http::HttpResponse{200, testing::envelope("a ca", "length"), {}}},
     };
     for (const auto& [name, answer] : answers) {
         INFO("answer: " << name);
@@ -207,7 +207,7 @@ TEST_CASE("llm: the same image is described once and a changed model or prompt i
     }
     SECTION("a failure is not cached: the next call asks again") {
         Fixture f;
-        f.transport->replies.emplace_back(http::HttpResponse{400, ""});
+        f.transport->replies.emplace_back(http::HttpResponse{400, "", {}});
         f.transport->replies.emplace_back(ok("again"));
         REQUIRE_FALSE(f.describer.describe(request("image-bytes"), {}).result());
         auto second = f.describer.describe(request("image-bytes"), {}).result();
@@ -261,7 +261,7 @@ TEST_CASE("llm: a log line carries neither the image, nor its description, nor t
     Fixture f;
     f.transport->replies.emplace_back(ok("секретный текст"));
     REQUIRE(f.describer.describe(request("secret-image-bytes"), {}).result());
-    f.transport->replies.emplace_back(http::HttpResponse{400, ""});
+    f.transport->replies.emplace_back(http::HttpResponse{400, "", {}});
     REQUIRE_FALSE(f.describer.describe(request("other-bytes"), {}).result());
 
     REQUIRE_FALSE(logs.line_containing(spdlog::level::debug, "llm: described an image").empty());

@@ -152,6 +152,7 @@ SpeechTranscriber::transcribe(core::media::AudioRequest request, aw::tpl::thread
             return transport_->post(http::HttpRequest{.url = url,
                                                       .body = body,
                                                       .content_type = content_type,
+                                                      .headers = {},
                                                       .connect_timeout = options_.connect_timeout,
                                                       .total_timeout = options_.total_timeout,
                                                       .trace_id = trace});

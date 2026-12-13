@@ -67,7 +67,7 @@ std::string boundary_of(const std::string& content_type) {
 
 TEST_CASE("speech: a note is one multipart POST to /v1/audio/transcriptions", "[speech]") {
     Fixture f;
-    f.transport->replies.emplace_back(http::HttpResponse{200, R"({"text":"Привет","language":"ru"})"});
+    f.transport->replies.emplace_back(http::HttpResponse{200, R"({"text":"Привет","language":"ru"})", {}});
     auto result = f.transcriber.transcribe(request("voice-bytes", "ru"), {}).result();
     REQUIRE(result);
     CHECK(result->text == "Привет");
@@ -94,7 +94,7 @@ TEST_CASE("speech: a note is one multipart POST to /v1/audio/transcriptions", "[
 
 TEST_CASE("speech: an omitted language sends no part for it", "[speech]") {
     Fixture f;
-    f.transport->replies.emplace_back(http::HttpResponse{200, R"({"text":"hey"})"});
+    f.transport->replies.emplace_back(http::HttpResponse{200, R"({"text":"hey"})", {}});
     auto result = f.transcriber.transcribe(request("voice-bytes"), {}).result();
     REQUIRE(result);
     CHECK(result->language.empty());
@@ -104,8 +104,8 @@ TEST_CASE("speech: an omitted language sends no part for it", "[speech]") {
 TEST_CASE("speech: a transient failure is retried once and a bad request is not", "[speech]") {
     SECTION("HTTP 500 then a success: one retry, the same bytes") {
         Fixture f;
-        f.transport->replies.emplace_back(http::HttpResponse{500, ""});
-        f.transport->replies.emplace_back(http::HttpResponse{200, R"({"text":"second try"})"});
+        f.transport->replies.emplace_back(http::HttpResponse{500, "", {}});
+        f.transport->replies.emplace_back(http::HttpResponse{200, R"({"text":"second try"})", {}});
         auto result = f.transcriber.transcribe(request("voice-bytes"), {}).result();
         REQUIRE(result);
         CHECK(result->text == "second try");
@@ -115,8 +115,8 @@ TEST_CASE("speech: a transient failure is retried once and a bad request is not"
     }
     SECTION("two transient failures: the one retry is all there is") {
         Fixture f;
-        f.transport->replies.emplace_back(http::HttpResponse{503, ""});
-        f.transport->replies.emplace_back(http::HttpResponse{503, ""});
+        f.transport->replies.emplace_back(http::HttpResponse{503, "", {}});
+        f.transport->replies.emplace_back(http::HttpResponse{503, "", {}});
         auto result = f.transcriber.transcribe(request("voice-bytes"), {}).result();
         REQUIRE_FALSE(result);
         CHECK(result.error().code == core::ErrorCode::transcription_fail);
@@ -125,7 +125,7 @@ TEST_CASE("speech: a transient failure is retried once and a bad request is not"
     }
     SECTION("HTTP 400 is the client's bug and is not repeated") {
         Fixture f;
-        f.transport->replies.emplace_back(http::HttpResponse{400, R"({"error":"bad"})"});
+        f.transport->replies.emplace_back(http::HttpResponse{400, R"({"error":"bad"})", {}});
         auto result = f.transcriber.transcribe(request("voice-bytes"), {}).result();
         REQUIRE_FALSE(result);
         CHECK(result.error().code == core::ErrorCode::transcription_fail);
@@ -149,7 +149,7 @@ TEST_CASE("speech: the answer must be one JSON object with a text", "[speech]") 
     const std::vector answers{std::string{"not json"}, std::string{R"({"text":42})"}, std::string{"[]"}};
     for (const auto& answer : answers) {
         Fixture f;
-        f.transport->replies.emplace_back(http::HttpResponse{200, answer});
+        f.transport->replies.emplace_back(http::HttpResponse{200, answer, {}});
         auto result = f.transcriber.transcribe(request("voice-bytes"), {}).result();
         INFO("answer: " << answer);
         REQUIRE_FALSE(result);
@@ -163,7 +163,7 @@ TEST_CASE("speech: the answer must be one JSON object with a text", "[speech]") 
 TEST_CASE("speech: the same note is transcribed once and a different one again", "[speech]") {
     SECTION("the same bytes are one request") {
         Fixture f;
-        f.transport->replies.emplace_back(http::HttpResponse{200, R"({"text":"Привет"})"});
+        f.transport->replies.emplace_back(http::HttpResponse{200, R"({"text":"Привет"})", {}});
         REQUIRE(f.transcriber.transcribe(request("voice-bytes"), {}).result());
         auto second = f.transcriber.transcribe(request("voice-bytes"), {}).result();
         REQUIRE(second);
@@ -175,8 +175,8 @@ TEST_CASE("speech: the same note is transcribed once and a different one again",
     }
     SECTION("other bytes are another request") {
         Fixture f;
-        f.transport->replies.emplace_back(http::HttpResponse{200, R"({"text":"one"})"});
-        f.transport->replies.emplace_back(http::HttpResponse{200, R"({"text":"two"})"});
+        f.transport->replies.emplace_back(http::HttpResponse{200, R"({"text":"one"})", {}});
+        f.transport->replies.emplace_back(http::HttpResponse{200, R"({"text":"two"})", {}});
         REQUIRE(f.transcriber.transcribe(request("voice-bytes"), {}).result());
         auto second = f.transcriber.transcribe(request("other-bytes"), {}).result();
         REQUIRE(second);
@@ -185,8 +185,8 @@ TEST_CASE("speech: the same note is transcribed once and a different one again",
     }
     SECTION("a failure is not cached: the next call asks again") {
         Fixture f;
-        f.transport->replies.emplace_back(http::HttpResponse{400, ""});
-        f.transport->replies.emplace_back(http::HttpResponse{200, R"({"text":"again"})"});
+        f.transport->replies.emplace_back(http::HttpResponse{400, "", {}});
+        f.transport->replies.emplace_back(http::HttpResponse{200, R"({"text":"again"})", {}});
         REQUIRE_FALSE(f.transcriber.transcribe(request("voice-bytes"), {}).result());
         auto second = f.transcriber.transcribe(request("voice-bytes"), {}).result();
         REQUIRE(second);
@@ -209,9 +209,9 @@ TEST_CASE("speech: an empty note is refused before any request", "[speech]") {
 TEST_CASE("speech: a log line carries neither the note nor its text", "[speech]") {
     testing::LogCapture logs;
     Fixture f;
-    f.transport->replies.emplace_back(http::HttpResponse{200, R"({"text":"секретный текст"})"});
+    f.transport->replies.emplace_back(http::HttpResponse{200, R"({"text":"секретный текст"})", {}});
     REQUIRE(f.transcriber.transcribe(request("voice-bytes"), {}).result());
-    f.transport->replies.emplace_back(http::HttpResponse{400, ""});
+    f.transport->replies.emplace_back(http::HttpResponse{400, "", {}});
     REQUIRE_FALSE(f.transcriber.transcribe(request("other-bytes"), {}).result());
 
     REQUIRE_FALSE(logs.line_containing(spdlog::level::debug, "speech: transcribed").empty());

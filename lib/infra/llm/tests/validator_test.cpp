@@ -33,14 +33,14 @@ TEST_CASE("llm: malformed and empty completions are invalid responses", "[llm]")
     };
     const std::vector<Shape> shapes = {
         /* A valid prefix cut mid-string: the connection or the body ended early. */
-        {"truncated body", {200, R"json({"choices":[{"message":{"content":"truncat")json"}},
+        {"truncated body", {200, R"json({"choices":[{"message":{"content":"truncat")json", {}}},
         {"empty string content, no call", ok("")},
         {"reply over 4096 characters", ok(std::string(4097, 'a'))},
-        {"cut by max_tokens, empty content", {200, envelope("", "length")}},
+        {"cut by max_tokens, empty content", {200, envelope("", "length"), {}}},
         {"cut by max_tokens, with calls",
          tool_turn("", nlohmann::json::array({wire_call("c1", "look", "{}")}), "length")},
-        {"no choices", {200, R"({"choices":[]})"}},
-        {"not JSON at all", {200, "<html>oops</html>"}},
+        {"no choices", {200, R"({"choices":[]})", {}}},
+        {"not JSON at all", {200, "<html>oops</html>", {}}},
         {"calls is not an array", tool_turn("hi", R"({"id":"c1"})")},
         {"a call is not an object", tool_turn("hi", nlohmann::json::array({42}))},
         {"a call has no function", tool_turn("hi", nlohmann::json::array({nlohmann::json{{"id", "c1"}}}))},
@@ -109,7 +109,7 @@ TEST_CASE("llm: the reply limit counts characters, and a null field is a missing
     auto nulls = nlohmann::json::parse(envelope("hi"));
     nulls.at("choices").at(0).at("finish_reason") = nullptr;
     nulls.at("usage") = {{"prompt_tokens", nullptr}, {"completion_tokens", 3}};
-    auto tolerates = validate_completion({200, nulls.dump()}, trace());
+    auto tolerates = validate_completion({200, nulls.dump(), {}}, trace());
     REQUIRE(tolerates);
     CHECK(tolerates->reply == "hi");
     CHECK(tolerates->prompt_tokens == 0);
@@ -123,7 +123,7 @@ TEST_CASE("llm: an oversized usage block is clamped and the reply still arrives"
     auto envelope_with_usage = [](std::int64_t prompt, std::uint64_t completion) {
         auto body = nlohmann::json::parse(envelope("hi"));
         body.at("usage") = {{"prompt_tokens", prompt}, {"completion_tokens", completion}, {"total_tokens", 10}};
-        return http::HttpResponse{200, body.dump()};
+        return http::HttpResponse{200, body.dump(), {}};
     };
     constexpr auto kMaxCount = std::numeric_limits<std::int32_t>::max();
     auto result = validate_completion(

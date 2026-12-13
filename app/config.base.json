@@ -28,6 +28,13 @@
         "cache_max_entries": 2000,
         "cache_max_bytes": 2147483648
     },
+    "web": {
+        "enabled": false,
+        "feeds": [],
+        "fetch_timeout_sec": 10,
+        "max_body_bytes": 1048576,
+        "dedup_minutes": 60
+    },
     "storage": {
         "path": "/var/lib/smlq/db/state.sqlite3",
         "retention_days": 365,

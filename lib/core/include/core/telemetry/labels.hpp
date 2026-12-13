@@ -154,6 +154,12 @@ enum class ImageGenerationStatus : std::uint8_t { ok, job_fail, output_invalid, 
    sends generated media — `image` is a photo, `audio` a synthesized voice note — and it grows in the same commit as
    the phase that names it. */
 enum class GeneratedMediaKind : std::uint8_t { image, audio };
+/* What became of one `IWebContentSource::fetch` call, for `web_fetch_total`: `ok` is at least one document, `rejected`
+   a page the address rule, a redirect off HTTPS or one of the two caps refused whole (`web_content_rejected`),
+   `error` a fetch that got no usable answer — no response, a status outside 2xx, a redirect chain that would not end
+   — and `timeout` one the `web.fetch_timeout_sec` deadline ended. An address refused before any request is counted
+   too: it is the operator's or the model's, and the counter is how a wrong feed is noticed. Never the address. */
+enum class WebFetchStatus : std::uint8_t { ok, rejected, error, timeout };
 
 /* The spelling of a transcription's outcome in the metric set and in the log, the one table both use. */
 [[nodiscard]] constexpr std::string_view transcription_status_name(TranscriptionStatus status) noexcept {
@@ -209,6 +215,21 @@ enum class GeneratedMediaKind : std::uint8_t { image, audio };
         return "timeout";
     }
     return "job_fail";
+}
+
+/* The spelling of a web fetch's outcome in the metric set and in the log, the one table both use. */
+[[nodiscard]] constexpr std::string_view web_fetch_status_name(WebFetchStatus status) noexcept {
+    switch (status) {
+    case WebFetchStatus::ok:
+        return "ok";
+    case WebFetchStatus::rejected:
+        return "rejected";
+    case WebFetchStatus::error:
+        return "error";
+    case WebFetchStatus::timeout:
+        return "timeout";
+    }
+    return "error";
 }
 
 /* The spelling of a generated medium's kind in the metric set, the one table it is read by. */

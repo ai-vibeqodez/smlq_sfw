@@ -20,7 +20,7 @@ public:
 
     std::expected<HttpResponse, core::Error> post(HttpRequest request) override {
         ++posts;
-        return HttpResponse{200, std::move(request.body)};
+        return HttpResponse{200, std::move(request.body), {}};
     }
 };
 

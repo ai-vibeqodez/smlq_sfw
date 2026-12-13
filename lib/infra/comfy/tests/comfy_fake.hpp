@@ -157,10 +157,10 @@ public:
 
     /* A finished job's answers in order: the submission, a history still empty, the finished one, then the file. */
     void script_job(std::string_view picture = png_header(1024, 1024), std::string_view status = "success") {
-        answer_post(http::HttpResponse{200, std::string{kSubmission}});
-        answer_get(http::HttpResponse{200, "{}"});
-        answer_get(http::HttpResponse{200, history(status)});
-        if (status == "success") answer_get(http::HttpResponse{200, std::string{picture}});
+        answer_post(http::HttpResponse{200, std::string{kSubmission}, {}});
+        answer_get(http::HttpResponse{200, "{}", {}});
+        answer_get(http::HttpResponse{200, history(status), {}});
+        if (status == "success") answer_get(http::HttpResponse{200, std::string{picture}, {}});
     }
 
     /* The last scripted GET answer, replaced: a fault placed after a job was scripted whole. */
@@ -171,8 +171,8 @@ public:
 
     /* The two calls that give a job up, answered. */
     void script_abandon() {
-        answer_post(http::HttpResponse{200, {}});
-        answer_post(http::HttpResponse{200, {}});
+        answer_post(http::HttpResponse{200, {}, {}});
+        answer_post(http::HttpResponse{200, {}, {}});
     }
 
     /* Every call so far, in order — a copy, safe to read while a job is still in flight. */

@@ -99,6 +99,7 @@ ComfyClient::call(Verb verb, std::string url, std::string body, std::string cont
     http::HttpRequest request{.url = std::move(url),
                               .body = std::move(body),
                               .content_type = std::move(content_type),
+                              .headers = {},
                               .connect_timeout = options_.connect_timeout,
                               .total_timeout = timeout,
                               .trace_id = std::move(trace),

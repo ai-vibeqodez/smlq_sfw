@@ -23,12 +23,17 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace aw::smlq_sfw::infra::http {
 
 struct HttpResponse {
     std::int64_t status = 0;
     std::string body;
+    /* The `Location` header of a 3xx answer, empty for every other status and for a redirect that names none. The
+       transport never follows a redirect — where one may go is the caller's rule (the web source holds every hop to
+       its HTTPS address rule) — so this is all it needs to decide. */
+    std::string location;
 };
 
 /* The transport's clock, for the two stream deadlines libcurl has no option of its own for. The composition root
@@ -47,6 +52,11 @@ struct HttpRequest {
     std::string body;
     /* What the body is. A multipart body names its own boundary here, the same one its parts are built with. */
     std::string content_type = "application/json";
+    /* Further request headers, each one `Name: value` line as libcurl takes it, sent as written beside the
+       Content-Type of a POST or alone on a GET: the agent a public server is told about, the media types a document
+       is accepted in. A line carrying a control byte is refused before any connection, since it would forge a second
+       header. */
+    std::vector<std::string> headers;
     std::chrono::milliseconds connect_timeout{2000};
     std::chrono::milliseconds total_timeout{45000};
     /* A stream's two deadlines beside the total one, 0 meaning none; `post_stream` is the only call that reads
@@ -70,8 +80,9 @@ public:
     virtual ~IHttpTransport() = default;
     /* Fails only when no HTTP response arrived (DNS, connect, reset, deadline); an HTTP error status is a
        successful response with that status, for the caller to classify. A failure carries `http_timeout` when a
-       deadline was what ended it and `http_unavailable` otherwise; turning either into its own vocabulary is the
-       caller's, because the transport belongs to no one client. */
+       deadline was what ended it, `http_body_too_large` when the body crossed the request's cap, and
+       `http_unavailable` otherwise; turning either into its own vocabulary is the caller's, because the transport
+       belongs to no one client. */
     [[nodiscard]] virtual std::expected<HttpResponse, core::Error> post(HttpRequest request) = 0;
 
     /* `post`, with a 2xx body handed to `read` piece by piece instead of returned whole; any other status is a
@@ -88,10 +99,11 @@ public:
     }
 
     /* One blocking GET: the same call as `post` with no body and no media type, its answer read whole and capped at
-       the request's `max_body_bytes`. The failure contract is `post`'s: no HTTP response is `http_unavailable`, a
-       deadline `http_timeout`, and an error status is the caller's to classify. The default is a transport that
-       cannot GET — the call fails as `http_unavailable` rather than travelling as a POST — so a fake that was never
-       given the verb refuses loudly instead of answering the wrong request. */
+       the request's `max_body_bytes`. A redirect is not followed: the 3xx is the answer, its `location` set. The
+       failure contract is `post`'s, and a body that crosses the cap ends the call as `http_body_too_large` with none
+       of it returned. The default is a transport that cannot GET — the call fails as `http_unavailable` rather than
+       travelling as a POST — so a fake that was never given the verb refuses loudly instead of answering the wrong
+       request. */
     [[nodiscard]] virtual std::expected<HttpResponse, core::Error> get(HttpRequest request) {
         return std::unexpected(
             core::Error{core::ErrorCode::http_unavailable, "this transport cannot GET", std::move(request.trace_id)});

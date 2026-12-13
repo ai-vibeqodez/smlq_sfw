@@ -27,11 +27,11 @@ inline std::string envelope(std::string content, std::string finish_reason = "st
                               {"message", {{"role", "assistant"}, {"content", std::move(content)}}}}}},
                            {"model", "/models/x.gguf"},
                            {"usage", {{"prompt_tokens", 7}, {"completion_tokens", 3}, {"total_tokens", 10}}}};
-    return http::HttpResponse{status, body.dump()}.body;
+    return http::HttpResponse{status, body.dump(), {}}.body;
 }
 
 inline http::HttpResponse ok(std::string content) {
-    return {200, envelope(std::move(content))};
+    return {200, envelope(std::move(content)), {}};
 }
 
 /* An envelope whose message carries `calls` as its raw `tool_calls` value and `content` as its text: the shape a
@@ -43,7 +43,7 @@ inline http::HttpResponse tool_turn(const nlohmann::json& content, nlohmann::jso
         {"finish_reason", std::move(finish_reason)}, {"index", 0}, {"message", std::move(message)}};
     nlohmann::json body = {{"choices", nlohmann::json::array({std::move(choice)})},
                            {"usage", {{"prompt_tokens", 7}, {"completion_tokens", 3}}}};
-    return {200, body.dump()};
+    return {200, body.dump(), {}};
 }
 
 /* One call as a server writes it: `arguments` is the wire value, a JSON string or an object. */

@@ -15,6 +15,7 @@
 #include "core/config/storage.hpp"
 #include "core/config/telegram.hpp"
 #include "core/config/voice.hpp"
+#include "core/config/web.hpp"
 #include "core/error.hpp"
 
 #include <cstdint>
@@ -48,6 +49,9 @@ struct Config {
     ImageConfig image;
     /* Speech: whether she speaks, the engine, where it listens and the text bound one voice note is cut at. */
     VoiceConfig voice;
+    /* The web: whether public content is read at all, the feeds polled for it, one fetch's time and body caps, and
+       the window the store remembers a document inside. */
+    WebConfig web;
     bool telemetry_enabled = true;
     MetricsBind metrics_bind = MetricsBind::parse("127.0.0.1:9090").value();
 };

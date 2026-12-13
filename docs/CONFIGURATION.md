@@ -58,6 +58,11 @@ are read-only.
 | `voice.cache_dir` | Where the notes the synthesizer made are kept between requests and across restarts, default `/var/lib/smlq/tts-cache` on the state volume; a bot run on the host writes `data/tts-cache`. One file per note, named by the SHA-256 of the engine, the engine's version as the service names it, the voice, the speed and the text — never by who asked ([LLM § Speech](LLM.md#speech-the-synthesizer)). Empty is the documented "no cache": every request is synthesized. A non-empty value must carry no control byte, because it is logged. Checked whether or not voice is enabled. |
 | `voice.cache_max_entries` | The most notes the cache keeps, default `2000`; past it, the oldest written is evicted first. A whole number `>= 1`; the cache's off switch is the empty `voice.cache_dir`, not a zero here. |
 | `voice.cache_max_bytes` | The most bytes of notes the cache keeps, default `2147483648` (2 GiB), evicting oldest-first past it; a note bigger than the whole bound is not kept rather than evicting everything for it. A whole number `>= 1`. |
+| `web.enabled` | Whether the bot reads the public web at all, default `false`: off is the documented "no web" — no source is built, so nothing is ever fetched from a third-party site. On, the configured feeds are polled for documents and a public page can be read on demand ([EVENT_FLOW § A web document](EVENT_FLOW.md#a-web-document)). |
+| `web.feeds` | The RSS 2.0 and Atom feeds polled for documents, default `[]` (none). Each a public HTTPS address — `https://` with a DNS name or IPv4 host, an optional port in 1–65535, and no userinfo, whitespace or control bytes; a fragment is dropped, since a server never sees it. Checked by key, each feed named by its index, whether or not web is enabled; the reason never echoes the address, which may carry a credential in its query. The only addresses read as feeds: a feed is never discovered from a page, and no link inside a page is followed. |
+| `web.fetch_timeout_sec` | One fetch's whole time in seconds, default `10`, its redirects included — at most three, each hop held to the feeds' address rule. A whole number `>= 1`; web's off switch is `web.enabled`, not a zero here. |
+| `web.max_body_bytes` | The largest body one fetch holds before any parsing, default `1048576` (1 MiB). The transport stops reading past it and the page is refused whole, never cut. A whole number `>= 1`. |
+| `web.dedup_minutes` | How long the store remembers a document's canonical address, default `60`: a fetch of the same address inside the window adds nothing ([EVENT_FLOW § A web document](EVENT_FLOW.md#a-web-document)). A whole number `>= 1`; read by the store the Web phase's next task adds. |
 | `llm.model` | The model name sent as `model` in `/v1/chat/completions`, default `gemma-3-12b-it-abliterated.q4_k_m.gguf` (the file the Compose servers load). Non-empty. llama.cpp serves its one loaded model whatever the name, so this is what the request and the log say, not a lookup. |
 | `llm.system_prompt` | The persona every reply is built on, sent as the `system` message before the husband's. The default is Samantha's character (Russian, messenger-short, never out of role) and `config.base.json` carries it verbatim; non-empty. ~1,100 characters, inside the 1,200-token system budget of the 8,192-token context ([LLM § The reply contract](LLM.md#the-reply-contract)) — a longer replacement is paid on every turn. |
 | `llm.embedding_endpoint` | Base URL of the embedding model server, default `http://llama-embed-cpu:6969` (the Compose service name). Under the `gpu` profile set `http://llama-embed-gpu:6969`; a bot run on the host uses `http://127.0.0.1:6970` ([DOCKER § Profiles](DOCKER.md#profiles)). Same URL rule as `llm.endpoint`. |
@@ -121,7 +126,9 @@ the same base URL rule as `llm.endpoint`, and `image.workflow_dir` and `image.ou
 no control byte, because both are logged. `voice.endpoint` must be `tcp://host:port` with a DNS name or IPv4 host and a
 port in 1–65535, `voice.engine` must be `piper`, `voice.max_chars`, `voice.cache_max_entries` and
 `voice.cache_max_bytes` whole numbers `>= 1`, and a non-empty `voice.cache_dir` free of control bytes, because it is
-logged. Each file is capped at 1 MiB: a larger one is a `config_read_fail` before it is read, as is one the process cannot allocate. Validation
+logged. `web.fetch_timeout_sec`, `web.max_body_bytes` and `web.dedup_minutes` are whole numbers `>= 1`, and every
+`web.feeds` entry a public HTTPS address — `https://` with a DNS name or IPv4 host, an optional port in 1–65535, and no
+userinfo, whitespace or control bytes — named by its index and never echoed. Each file is capped at 1 MiB: a larger one is a `config_read_fail` before it is read, as is one the process cannot allocate. Validation
 messages name the setting and never the value — `telegram.phone` is checked for its shape (`+` then 5–15 digits, the
 first not zero) and is never echoed.
 
@@ -140,7 +147,8 @@ startup because credentials have no built-in defaults.
 The whole surface is `core::Config` ([lib/core/include/core/config.hpp](../lib/core/include/core/config.hpp)): one
 section header under `core/config/` each, parsed and validated beside its struct in `lib/core/src/config/`. The sections
 are `telegram`, `llm` (with `use_mock`), `http_mock`, `storage`, `facts` and `brain`, `quiet_hours`, `proactive`,
-`presence`, `media`, `image`, `voice`, `logging`, `telemetry_enabled` and `metrics_bind` — that is the whole surface.
+`presence`, `media`, `image`, `voice`, `web`, `logging`, `telemetry_enabled` and `metrics_bind` — that is the whole
+surface.
 
 `core::parse_config` uses nlohmann's `..._WITH_DEFAULT`, so the defaults are the struct initialisers, and it does three
 more things before the graph is built. It rejects an unknown key by its dot path (`unknown key 'telegram.nmae'`,

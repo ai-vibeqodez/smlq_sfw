@@ -18,7 +18,8 @@ lib/shared/       leaf utilities, link nothing smlq_sfw::: platform (OS primitiv
                   caches and the history import key by)
 lib/infra/        implementations behind a core interface, never on the bus: telemetry (logging, metrics,
                   health), llm (the llama.cpp HTTP adapter), speech, comfy (the ComfyUI job client), storage (the one SQLite
-                   conversation store), character_spec (the character brief, embedded at build time). A module
+                   conversation store), web (the allowlisted fetcher behind core::web::IWebContentSource),
+                   character_spec (the character brief, embedded at build time). A module
                   arrives with the phase that first calls it, never ahead of it as a stub
 lib/domains/      isolated from one another, each reached only through core contracts: channel_tg (TDLib ↔ IChannel),
                   brain (business logic orchestrator), tools (the tool registry, validation and execution behind

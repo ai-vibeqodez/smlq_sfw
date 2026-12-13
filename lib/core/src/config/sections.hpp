@@ -16,6 +16,7 @@
 #include "core/config/storage.hpp"
 #include "core/config/telegram.hpp"
 #include "core/config/voice.hpp"
+#include "core/config/web.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -40,9 +41,10 @@ namespace aw::smlq_sfw::core::config_detail {
 [[nodiscard]] std::expected<MediaConfig, std::string> parse_media(const nlohmann::json& doc);
 [[nodiscard]] std::expected<ImageConfig, std::string> parse_image(const nlohmann::json& doc);
 [[nodiscard]] std::expected<VoiceConfig, std::string> parse_voice(const nlohmann::json& doc);
+[[nodiscard]] std::expected<WebConfig, std::string> parse_web(const nlohmann::json& doc);
 
 /* The rule text of a section already decoded, or empty. validate_config() calls them in this order: telegram, llm,
-   storage, logging, facts, quiet_hours, proactive, presence, media, image, voice. */
+   storage, logging, facts, quiet_hours, proactive, presence, media, image, voice, web. */
 [[nodiscard]] std::string validate_telegram(const TelegramConfig& cfg);
 [[nodiscard]] std::string validate_llm(const LlmConfig& cfg);
 [[nodiscard]] std::string validate_logging(const LoggingConfig& cfg);
@@ -54,6 +56,7 @@ namespace aw::smlq_sfw::core::config_detail {
 [[nodiscard]] std::string validate_media(const MediaConfig& cfg);
 [[nodiscard]] std::string validate_image(const ImageConfig& cfg);
 [[nodiscard]] std::string validate_voice(const VoiceConfig& cfg);
+[[nodiscard]] std::string validate_web(const WebConfig& cfg);
 
 } // namespace aw::smlq_sfw::core::config_detail
 

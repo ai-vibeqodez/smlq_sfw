@@ -26,7 +26,7 @@ http::HttpResponse ok(std::string content) {
                               {"message", {{"role", "assistant"}, {"content", std::move(content)}}}}}},
                            {"model", "/models/x.gguf"},
                            {"usage", {{"prompt_tokens", 7}, {"completion_tokens", 3}, {"total_tokens", 10}}}};
-    return {200, body.dump()};
+    return {200, body.dump(), {}};
 }
 
 LlamaClientOptions options() {

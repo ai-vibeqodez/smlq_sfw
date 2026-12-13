@@ -79,6 +79,18 @@ void Telemetry::generated_media_bytes(core::GeneratedMediaKind kind, std::uint64
     impl_->generated_media.at(static_cast<std::size_t>(kind))->Increment(static_cast<double>(bytes));
 }
 
+void Telemetry::web_fetch(core::WebFetchStatus status) {
+    impl_->web_fetches.at(static_cast<std::size_t>(status))->Increment();
+}
+
+void Telemetry::observe_web_fetch_latency(std::chrono::duration<double> elapsed) {
+    impl_->web_fetch_latency->Observe(elapsed.count());
+}
+
+void Telemetry::web_bytes(std::uint64_t bytes) {
+    impl_->web_bytes->Increment(static_cast<double>(bytes));
+}
+
 void Telemetry::message_sent(core::SendStatus status) {
     impl_->sent.at(static_cast<std::size_t>(status))->Increment();
     if (status == core::SendStatus::ok) impl_->health.stamp_sent();

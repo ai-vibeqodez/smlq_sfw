@@ -445,6 +445,7 @@ std::expected<std::unique_ptr<Telemetry>, core::Error> Telemetry::create(std::st
     }
 
     build_image_families(*impl);
+    build_web_families(*impl);
 
     try {
         /* The exposer's defaults are two worker threads and no request deadline, and /health shares this server: two

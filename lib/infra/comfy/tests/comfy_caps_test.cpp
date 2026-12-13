@@ -37,14 +37,14 @@ using testing::Rig;
 /* A job held in its poll: the submission and one empty history are answered, and nothing after — the clock stands
    still, so only the case lets it finish. */
 void hold_in_poll(Rig& rig) {
-    rig.transport->answer_post(http::HttpResponse{200, std::string{kSubmission}});
-    rig.transport->answer_get(http::HttpResponse{200, "{}"});
+    rig.transport->answer_post(http::HttpResponse{200, std::string{kSubmission}, {}});
+    rig.transport->answer_get(http::HttpResponse{200, "{}", {}});
 }
 
 /* What lets a held job finish: the history that says it is done, and its file. */
 void let_finish(Rig& rig) {
-    rig.transport->answer_get(http::HttpResponse{200, history("success")});
-    rig.transport->answer_get(http::HttpResponse{200, png_header(1024, 1024)});
+    rig.transport->answer_get(http::HttpResponse{200, history("success"), {}});
+    rig.transport->answer_get(http::HttpResponse{200, png_header(1024, 1024), {}});
 }
 
 } // namespace
@@ -67,8 +67,8 @@ TEST_CASE("comfy: one job runs at a time; a request of another chat is submitted
 
     /* The first job's answers, then the second's: the second POST can only pop its own. */
     let_finish(rig);
-    rig.transport->answer_post(http::HttpResponse{200, std::string{kSubmission}});
-    rig.transport->answer_get(http::HttpResponse{200, "{}"});
+    rig.transport->answer_post(http::HttpResponse{200, std::string{kSubmission}, {}});
+    rig.transport->answer_get(http::HttpResponse{200, "{}", {}});
     let_finish(rig);
     const auto first_picture = first.result();
     const auto second_picture = second.result();
@@ -117,7 +117,7 @@ TEST_CASE("comfy: the fifth request inside the hour gets no turn and submits not
 
 TEST_CASE("comfy: a shutdown gives a job in flight up at ComfyUI and throws", "[comfy][RULE-RATE-10]") {
     Rig rig{std::chrono::milliseconds{0}, testing::brief_sleep};
-    rig.transport->answer_post(http::HttpResponse{200, std::string{kSubmission}});
+    rig.transport->answer_post(http::HttpResponse{200, std::string{kSubmission}, {}});
     rig.transport->script_abandon();
     aw::tpl::threading::CancellationTokenSource source;
     auto job = rig.client->generate(request(), source.token());

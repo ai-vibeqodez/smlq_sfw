@@ -33,7 +33,7 @@ std::vector<double> values(std::size_t dimension) {
 http::HttpResponse embedding_ok(std::size_t dimension) {
     nlohmann::json item = {{"object", "embedding"}, {"index", 0}, {"embedding", values(dimension)}};
     nlohmann::json body = {{"object", "list"}, {"model", "whatever-the-server-says"}, {"data", {item}}};
-    return {200, body.dump()};
+    return {200, body.dump(), {}};
 }
 
 LlamaClientOptions options() {
@@ -111,7 +111,7 @@ TEST_CASE("llm: an embedding HTTP failure maps to the same codes as a completion
                                                                {404, core::ErrorCode::llm_invalid_response}}) {
         INFO(status);
         auto transport = std::make_shared<testing::ScriptedTransport>();
-        transport->replies.emplace_back(http::HttpResponse{status, R"({"error":{"message":"no"}})"});
+        transport->replies.emplace_back(http::HttpResponse{status, R"({"error":{"message":"no"}})", {}});
         LlamaClient client(transport, options(), 1);
         auto result = client.embed(embedding_request("hello")).result();
         REQUIRE(!result);
@@ -134,7 +134,7 @@ TEST_CASE("llm: a malformed embedding envelope is llm_invalid_response", "[llm][
     for (const auto& body : bodies) {
         INFO(body);
         auto transport = std::make_shared<testing::ScriptedTransport>();
-        transport->replies.emplace_back(http::HttpResponse{200, body});
+        transport->replies.emplace_back(http::HttpResponse{200, body, {}});
         auto local = options();
         local.embedding_dimension = 1;
         LlamaClient client(transport, local, 1);

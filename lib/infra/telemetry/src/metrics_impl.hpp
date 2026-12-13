@@ -62,6 +62,10 @@ struct Telemetry::Impl {
     prometheus::Histogram* image_job_latency = nullptr;
     prometheus::Gauge* image_queue_depth = nullptr;
     std::array<prometheus::Counter*, kGeneratedMediaKinds.size()> generated_media{};
+    /* The web source's three: one fetch's outcome, its time, and the body bytes read from the web. */
+    std::array<prometheus::Counter*, kWebFetchStatuses.size()> web_fetches{};
+    prometheus::Histogram* web_fetch_latency = nullptr;
+    prometheus::Counter* web_bytes = nullptr;
     std::array<prometheus::Counter*, kSendStatuses.size()> sent{};
     prometheus::Histogram* processing = nullptr;
     std::array<prometheus::Counter*, kLlmStatuses.size()> llm{};

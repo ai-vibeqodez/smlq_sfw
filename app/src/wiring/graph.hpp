@@ -17,6 +17,7 @@
 #include "core/storage/deferred_turn_store.hpp"
 #include "core/storage/memory_store.hpp"
 #include "core/tools/executor.hpp"
+#include "core/web/iweb_content_source.hpp"
 #include "core/trace/turn_trace.hpp"
 
 #include <aw/tobus/subscription.hpp>
@@ -72,6 +73,9 @@ struct Graph {
        has no shutdown step of its own — its one worker thread finishes the request it was given, and a read that has
        not been answered is cut within one slice of a cancellation. Empty, and the catalog has no `record_audio`. */
     std::shared_ptr<core::media::ITTSClient> tts;
+    /* The web source, built only while `web.enabled` is on: the allowlisted fetcher behind `core`'s query, reading
+       the `web` section's feeds, deadline and body cap. Empty, and nothing is ever fetched from the web. */
+    std::shared_ptr<core::web::IWebContentSource> web;
     std::unique_ptr<core::channel::IChannel> channel;
     std::unique_ptr<brain::Orchestrator> orchestrator;
     /* The engine that writes first: it publishes one intent and subscribes to nothing, so it is not one of the

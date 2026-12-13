@@ -31,7 +31,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         llm::CompletionStream stream{trace_id, {}, [](std::string_view) {}};
         (void)(stream.feed(bytes.substr(0, split)) && stream.feed(bytes.substr(split)));
         const auto failure = std::unexpected(core::Error{core::ErrorCode::http_unavailable, "fuzz", trace_id});
-        const std::expected<http::HttpResponse, core::Error> answers[2] = {http::HttpResponse{200, {}}, failure};
+        const std::expected<http::HttpResponse, core::Error> answers[2] = {http::HttpResponse{200, {}, {}}, failure};
         for (const auto& answer : answers)
             (void)stream.finish(answer);
     }

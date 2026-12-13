@@ -150,8 +150,8 @@ TEST_CASE("comfy: an output this client will not take is refused before it is wr
 
     /* The job names a temporary preview rather than its saved output: refused before the download. */
     SECTION("an output of another type") {
-        rig.transport->answer_post(http::HttpResponse{200, std::string{kSubmission}});
-        rig.transport->answer_get(http::HttpResponse{200, history("success", "temp")});
+        rig.transport->answer_post(http::HttpResponse{200, std::string{kSubmission}, {}});
+        rig.transport->answer_get(http::HttpResponse{200, history("success", "temp"), {}});
         const auto refused = rig.run(request());
         REQUIRE_FALSE(refused);
         CHECK(refused.error().code == core::ErrorCode::comfy_output_invalid);
@@ -178,7 +178,7 @@ TEST_CASE("comfy: an output this client will not take is refused before it is wr
     /* The download itself: a status or a transport failure is the output's fault, not a reason to ask again. */
     SECTION("a download the server refuses") {
         rig.transport->script_job();
-        rig.transport->reanswer_last_get(http::HttpResponse{404, {}});
+        rig.transport->reanswer_last_get(http::HttpResponse{404, {}, {}});
         const auto refused = rig.run(request());
         REQUIRE_FALSE(refused);
         CHECK(refused.error().code == core::ErrorCode::comfy_output_invalid);
@@ -210,7 +210,7 @@ TEST_CASE("comfy: a job past its deadline is cancelled and purged, and nothing i
           "[comfy][e2e][E2E-PHOTO-04][RULE-RATE-10]") {
     Rig rig;
     /* The submission is answered; no history ask ever is; the two calls that give the job up are. */
-    rig.transport->answer_post(http::HttpResponse{200, std::string{kSubmission}});
+    rig.transport->answer_post(http::HttpResponse{200, std::string{kSubmission}, {}});
     rig.transport->script_abandon();
     LogCapture logs;
     const auto timed_out = rig.run(request());
@@ -275,7 +275,7 @@ TEST_CASE("comfy: a request that cannot run is a job failure before, at or after
         Case{"a submission ComfyUI refuses", "ComfyUI refused the submission: HTTP 400",
              [](Rig& rig) {
                  rig.transport->answer_post(
-                     http::HttpResponse{400, R"({"error":{"type":"prompt_validation_failed"},"node_errors":{}})"});
+                     http::HttpResponse{400, R"({"error":{"type":"prompt_validation_failed"},"node_errors":{}})", {}});
                  return request();
              }},
         Case{"a submission that gets no answer",
@@ -287,7 +287,7 @@ TEST_CASE("comfy: a request that cannot run is a job failure before, at or after
              }},
         Case{"a submission that names no job", "the submission named no prompt id this client can follow",
              [](Rig& rig) {
-                 rig.transport->answer_post(http::HttpResponse{200, "{}"});
+                 rig.transport->answer_post(http::HttpResponse{200, "{}", {}});
                  return request();
              }},
         /* After the job: the file. */

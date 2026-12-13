@@ -91,6 +91,8 @@ std::string_view Error::code_name() const noexcept {
         return "http_unavailable";
     case ErrorCode::http_timeout:
         return "http_timeout";
+    case ErrorCode::http_body_too_large:
+        return "http_body_too_large";
     case ErrorCode::media_too_large:
         return "media_too_large";
     case ErrorCode::media_download_fail:
@@ -113,6 +115,10 @@ std::string_view Error::code_name() const noexcept {
         return "tts_synthesis_fail";
     case ErrorCode::tts_cache_error:
         return "tts_cache_error";
+    case ErrorCode::web_content_rejected:
+        return "web_content_rejected";
+    case ErrorCode::web_fetch_fail:
+        return "web_fetch_fail";
     }
     return "unknown";
 }

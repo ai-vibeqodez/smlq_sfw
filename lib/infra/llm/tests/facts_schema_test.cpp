@@ -28,7 +28,7 @@ http::HttpResponse ok(std::string content, std::string finish_reason = "stop") {
                               {"message", {{"role", "assistant"}, {"content", std::move(content)}}}}}},
                            {"model", "/models/x.gguf"},
                            {"usage", {{"prompt_tokens", 7}, {"completion_tokens", 3}, {"total_tokens", 10}}}};
-    return {200, body.dump()};
+    return {200, body.dump(), {}};
 }
 
 LlamaClientOptions options() {
@@ -119,7 +119,7 @@ TEST_CASE("llm: the request's bound sets the deadline and can only narrow the re
     {
         auto transport = std::make_shared<testing::ScriptedTransport>();
         for (int i = 0; i < 3; ++i)
-            transport->replies.emplace_back(http::HttpResponse{500, ""});
+            transport->replies.emplace_back(http::HttpResponse{500, "", {}});
         LlamaClient client(transport, options(), 1);
         auto bounded = facts_request();
         bounded.bound = cllm::GenerateBound{std::chrono::milliseconds{10'000}, 1};
@@ -135,7 +135,7 @@ TEST_CASE("llm: the request's bound sets the deadline and can only narrow the re
     {
         auto transport = std::make_shared<testing::ScriptedTransport>();
         for (int i = 0; i < 3; ++i)
-            transport->replies.emplace_back(http::HttpResponse{500, ""});
+            transport->replies.emplace_back(http::HttpResponse{500, "", {}});
         LlamaClient client(transport, options(), 1);
         auto wider = facts_request();
         wider.bound = cllm::GenerateBound{std::chrono::milliseconds{1'000}, 99};

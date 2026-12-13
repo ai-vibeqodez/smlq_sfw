@@ -62,6 +62,7 @@ LlamaClient::generate_streaming(core::llm::GenerateRequest request, aw::tpl::thr
         return transport_->post_stream(http::HttpRequest{.url = url,
                                                          .body = body,
                                                          .content_type = "application/json",
+                                                         .headers = {},
                                                          .connect_timeout = options_.connect_timeout,
                                                          .total_timeout = timeout,
                                                          .first_chunk_timeout = options_.stream_first_chunk_timeout,
@@ -88,6 +89,7 @@ LlamaClient::embed(core::llm::EmbeddingRequest request) {
         return transport_->post(http::HttpRequest{.url = url,
                                                   .body = body,
                                                   .content_type = "application/json",
+                                                  .headers = {},
                                                   .connect_timeout = options_.embedding_connect_timeout,
                                                   .total_timeout = options_.embedding_total_timeout,
                                                   .trace_id = trace});
@@ -115,6 +117,7 @@ LlamaClient::generate(core::llm::GenerateRequest request, aw::tpl::threading::Ca
             return transport_->post(http::HttpRequest{.url = url,
                                                       .body = body,
                                                       .content_type = "application/json",
+                                                      .headers = {},
                                                       .connect_timeout = options_.connect_timeout,
                                                       .total_timeout = timeout,
                                                       .trace_id = trace});

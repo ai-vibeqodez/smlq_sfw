@@ -51,6 +51,13 @@ TEST_CASE("telemetry: media, hearing, seeing and speech are counted by kind and 
         /* The speech cache's pair: the hits before the first one, and the bytes before the first note is kept. */
         REQUIRE(has(text, "tts_cache_hits_total 0\n"));
         REQUIRE(has(text, "tts_cache_bytes 0\n"));
+        /* The web source's three exist before the first fetch: every outcome, the fetch's time and the bytes read. */
+        REQUIRE(has(text, R"(web_fetch_total{status="ok"} 0)"));
+        REQUIRE(has(text, R"(web_fetch_total{status="rejected"} 0)"));
+        REQUIRE(has(text, R"(web_fetch_total{status="error"} 0)"));
+        REQUIRE(has(text, R"(web_fetch_total{status="timeout"} 0)"));
+        REQUIRE(has(text, "web_fetch_latency_seconds_count 0"));
+        REQUIRE(has(text, "web_bytes 0\n"));
         /* The image generator's four exist before the first picture is asked for: one series per outcome, the job's
            time, the queue's depth and the one kind of generated media this build can send. */
         REQUIRE(has(text, R"(image_generation_total{status="ok"} 0)"));
@@ -139,6 +146,23 @@ TEST_CASE("telemetry: media, hearing, seeing and speech are counted by kind and 
         REQUIRE(has(telemetry.render(), "tts_cache_bytes 4096\n"));
         REQUIRE(has(telemetry.render(), "tts_requests_total{status=\"ok\"} 1"));
         REQUIRE(has(telemetry.render(), "tts_latency_seconds_count 1"));
+        /* The web source's three: each outcome once, one observed time inside its bucket, and the bytes of the one
+           body taken — summed, never labelled by the address. */
+        telemetry.web_fetch(core::WebFetchStatus::ok);
+        telemetry.web_fetch(core::WebFetchStatus::rejected);
+        telemetry.web_fetch(core::WebFetchStatus::error);
+        telemetry.web_fetch(core::WebFetchStatus::timeout);
+        telemetry.observe_web_fetch_latency(std::chrono::milliseconds(250));
+        telemetry.web_bytes(1048576);
+        telemetry.web_bytes(10);
+        const auto web = telemetry.render();
+        REQUIRE(has(web, R"(web_fetch_total{status="ok"} 1)"));
+        REQUIRE(has(web, R"(web_fetch_total{status="rejected"} 1)"));
+        REQUIRE(has(web, R"(web_fetch_total{status="error"} 1)"));
+        REQUIRE(has(web, R"(web_fetch_total{status="timeout"} 1)"));
+        REQUIRE(has(web, R"(web_fetch_latency_seconds_bucket{le="0.25"} 1)"));
+        REQUIRE(has(web, R"(web_fetch_latency_seconds_bucket{le="10"} 1)"));
+        REQUIRE(has(web, "web_bytes 1048586\n"));
     }
 
     /* An image job is bounded by the generator's ten-minute deadline, queue wait included, so the histogram resolves

@@ -153,11 +153,12 @@ The service exposes HTTP on `metrics_bind`.
 |---|---|
 | `/health` | `tg_health_authorized`, `tg_health_connected`, `tg_health_uptime_seconds`, `tg_health_last_received_timestamp_seconds`, `tg_health_last_sent_timestamp_seconds`, and `llm_health_last_ok_timestamp_seconds` |
 | `/metrics` | Health gauges, the received and sent counters, the `tg_message_processing_seconds`, `llm_generation_latency_seconds` and `llm_tool_rounds` histograms, `llm_requests_total` by outcome, the brain lane's `brain_waiting_chats` gauge and `brain_messages_dropped_total` counter, the conversation store's `memory_save_total` / `memory_read_total` / `memory_delete_total` counters with `sqlite_errors_total{kind}`, Recall's `embedding_requests_total` counter with the `memory_search_latency_seconds` and `memory_search_hits` histograms, the facts' `facts_written_total`, `facts_rejected_total` and `facts_used_total` counters, History import's `history_import_records_total{status}` and `history_import_batches_total` counters, the personality's `personality_profile_load_total{version}` and `personality_redaction_total` counters with the `personality_version`, `personality_examples` and `personality_approved_timestamp_seconds` gauges, the reload's `config_reload_total{result}` counter with `config_watch_ready`, `config_watch_changes_total` and `config_watch_last_change_timestamp_seconds`, the mood's `mood_updates_total{label}` and `mood_proposals_total{outcome}` counters with `mood_state_load_total` and the `mood_valence` / `mood_arousal` / `mood_energy` / `mood_label{mood}` gauges, the tools' `tool_calls_total{tool,status}` counter and `tool_latency_seconds{tool}` histogram with the retrieval metatool's `tool_lookup_total{status}` counter, the streamed reply's
-`llm_first_token_seconds` histogram, `reply_stream_failures_total` counter and `reply_chunks_total{status}` counter, the media's `media_received_total{kind,status}` counter with hearing's `transcription_requests_total{status}` counter and `transcription_latency_seconds` histogram seeing's `vision_requests_total{status}` counter and `vision_latency_seconds` histogram, speech's `tts_requests_total{status}` counter and `tts_latency_seconds` histogram with the speech cache's `tts_cache_hits_total` counter and `tts_cache_bytes` gauge, and Initiative's `proactive_attempts_total`, `proactive_sent_total` and `proactive_suppressed_total{reason}` counters |
+`llm_first_token_seconds` histogram, `reply_stream_failures_total` counter and `reply_chunks_total{status}` counter, the media's `media_received_total{kind,status}` counter with hearing's `transcription_requests_total{status}` counter and `transcription_latency_seconds` histogram seeing's `vision_requests_total{status}` counter and `vision_latency_seconds` histogram, speech's `tts_requests_total{status}` counter and `tts_latency_seconds` histogram with the speech cache's `tts_cache_hits_total` counter and `tts_cache_bytes` gauge, the web's `web_fetch_total{status}` counter, `web_fetch_latency_seconds` histogram and `web_bytes` counter, and Initiative's `proactive_attempts_total`, `proactive_sent_total` and `proactive_suppressed_total{reason}` counters |
 
 The histograms run to the bound each path has: `tg_message_processing_seconds` to 60 s, `llm_generation_latency_seconds`
 to the 45 s deadline, `tool_latency_seconds` to the 10 s per-call deadline, `transcription_latency_seconds` to the 20
-s deadline, `vision_latency_seconds` to the 30 s one, `tts_latency_seconds` to the 120 s deadline and `llm_first_token_seconds` to the 30 s first-chunk deadline of a
+s deadline, `vision_latency_seconds` to the 30 s one, `tts_latency_seconds` to the 120 s deadline, `web_fetch_latency_seconds` to
+the 10 s `web.fetch_timeout_sec` deadline and `llm_first_token_seconds` to the 30 s first-chunk deadline of a
 stream. `media_received_total`'s series exist at zero before the first message, and the `unknown` one stays zero,
 because a message this build cannot read at all — a service message, an image Telegram sent no file for — is dropped
 as non-text without being counted as media.
@@ -167,8 +168,8 @@ Every label value is a fixed enum:
 - `tg_messages_received_total{status="accepted|filtered"}` and `tg_messages_sent_total{status="ok|error|dropped"}`;
 - `llm_requests_total{status="ok|unavailable|timeout|rate_limited|invalid_response"}`;
 - `media_received_total{kind="voice|photo|sticker|video_note|video|document|unknown",status="accepted|dropped"}` and
-  `transcription_requests_total{status="ok|error|timeout"}`, `vision_requests_total{status="ok|error|timeout"}` and
-  `tts_requests_total{status="ok|error|timeout"}`;
+  `transcription_requests_total{status="ok|error|timeout"}`, `vision_requests_total{status="ok|error|timeout"}`,
+  `tts_requests_total{status="ok|error|timeout"}` and `web_fetch_total{status="ok|rejected|error|timeout"}`;
 - `tool_calls_total{tool="list_chats|view_messages_around|search_messages|search_chats|react_with_emoji|remember_note|search_notes|take_photo|record_audio|find_tools|unknown",status="ok|refused|error"}`
   — the tool label is the registry's own enum, plus Brain's `find_tools` metatool, never a name, an argument or a result
   the model wrote;
@@ -267,6 +268,15 @@ under the same engine, version, voice, speed and text — and `tts_cache_bytes` 
 every note the cache keeps, evicts or drops. A hit is no synthesis: it moves this counter alone. A cache that cannot
 take its part is one `Warn` under `tts_cache_error` (910) and a note synthesized uncached — never a failed reply and
 never a retry.
+
+`web_fetch_total{status}` counts every fetch the web source answered, by what became of it: `ok` is at least one
+document, `rejected` a page the address rule, a redirect off HTTPS or one of the two caps refused whole
+(`WEB_CONTENT_REJECTED`, `web_content_rejected`), `error` a fetch with no usable answer — no response, a status outside
+2xx, a redirect chain that would not end (`WEB_FETCH_FAIL`) — and `timeout` one the `web.fetch_timeout_sec` deadline
+ended. An address refused before any request is counted too, and moves no latency. `web_fetch_latency_seconds` is a
+fetch's whole time, redirects included, for every call that reached the transport, and `web_bytes` the body bytes the
+process read from the web, by the size of each 2xx answer it took. Nothing is retried, and no series carries an address,
+a title or a line of a page ([EVENT_FLOW § A web document](EVENT_FLOW.md#a-web-document)).
 
 `image_generation_total{status}` counts every picture request the image generator answered, by what became of it:
 `ok` is a picture, `job_fail` a job that yielded none — a template refused or unreadable, a submission refused or

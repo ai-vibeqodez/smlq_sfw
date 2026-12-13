@@ -1,5 +1,6 @@
-/** @file http_transport.cpp libcurl easy handle per call, POST or GET; NOSIGNAL; deadline -> http_timeout; a stream's
-    body read as it arrives and cut by its two extra deadlines, measured on the injected clock */
+/** @file http_transport.cpp libcurl easy handle per call, POST or GET; the caller's headers and the redirect's
+    Location; NOSIGNAL; deadline -> http_timeout, a body past its cap -> http_body_too_large; a stream's body read as
+    it arrives and cut by its two extra deadlines, measured on the injected clock */
 
 #include "http/http_transport.hpp"
 
@@ -11,29 +12,79 @@
 #include <curl/curl.h>
 #include <fmt/core.h>
 
+#include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace tel = aw::smlq_sfw::telemetry;
 
 namespace aw::smlq_sfw::infra::http {
 namespace {
 
-/* What one buffered call keeps between libcurl's callbacks: the body and the ceiling its request named. */
+/* What one buffered call keeps between libcurl's callbacks: the body, the ceiling its request named, and whether
+   the ceiling was what refused a piece. */
 struct BodySink {
-    std::string* body;
-    std::size_t limit;
+    std::string* body = nullptr;
+    std::size_t limit = 0;
+    bool refused = false;
 };
 
 /* libcurl hands over decompressed bytes, so the ceiling applies to what the server inflated to, not to what it
-   sent. Returning a short count is libcurl's only failure signal from a write callback. */
+   sent. Returning a short count is libcurl's only failure signal from a write callback; the flag is what tells the
+   ceiling's refusal from a libcurl failure afterwards. */
 size_t append_body(char* data, size_t size, size_t count, void* context) {
-    const auto& sink = *static_cast<BodySink*>(context);
-    return append_capped(*sink.body, data, size * count, sink.limit);
+    auto& sink = *static_cast<BodySink*>(context);
+    const auto taken = append_capped(*sink.body, data, size * count, sink.limit);
+    if (taken == 0 && size * count > 0) sink.refused = true;
+    return taken;
+}
+
+/* The header callback, one line at a time: the one header a caller ever needs back is the redirect's target, and
+   only a 3xx has one. The value is trimmed of its end of line, which is what libcurl hands over. */
+size_t read_header(char* data, size_t size, size_t count, void* context) {
+    auto& location = *static_cast<std::string*>(context);
+    std::string_view line{data, size * count};
+    constexpr std::string_view name = "location:";
+    if (line.size() > name.size() && std::ranges::equal(line.substr(0, name.size()), name, [](char a, char b) {
+            return std::tolower(static_cast<unsigned char>(a)) == b;
+        })) {
+        const auto value = line.substr(name.size());
+        const auto start = value.find_first_not_of(" \t");
+        const auto end = value.find_last_not_of("\r\n \t");
+        location = start != std::string_view::npos && end != std::string_view::npos
+                       ? std::string{value.substr(start, end - start + 1)}
+                       : std::string{};
+    }
+    return size * count;
+}
+
+/* The request's headers as libcurl takes them, every line checked: a control byte would end the line early and
+   forge a second header, so one is refused before any connection rather than sent. */
+[[nodiscard]] std::expected<std::unique_ptr<curl_slist, decltype(&curl_slist_free_all)>, std::string>
+header_list(const std::vector<std::string>& lines, const std::string& content_type, bool get) {
+    std::unique_ptr<curl_slist, decltype(&curl_slist_free_all)> headers{nullptr, curl_slist_free_all};
+    /* curl_slist_append answers with the list's head — the first node when the list was empty, the same head
+       otherwise — and with null when it fails, leaving the list where the unique_ptr can free it. */
+    const auto append = [&headers](const std::string& line) {
+        auto* head = curl_slist_append(headers.get(), line.c_str());
+        if (head == nullptr) return false;
+        if (head != headers.get()) headers.reset(head);
+        return true;
+    };
+    if (!get && !append("Content-Type: " + content_type)) return std::unexpected("curl_slist_append failed");
+    for (const auto& line : lines) {
+        if (std::ranges::any_of(line, [](char c) { return std::iscntrl(static_cast<unsigned char>(c)) != 0; })) {
+            return std::unexpected("a request header carries a control byte");
+        }
+        if (!append(line)) return std::unexpected("curl_slist_append failed");
+    }
+    return headers;
 }
 
 /* libcurl's global state, started once per process. curl_global_init is thread-safe to call repeatedly but
@@ -123,30 +174,35 @@ public:
 
     std::expected<HttpResponse, core::Error> post_stream(HttpRequest request, const BodyReader& read) override {
         StreamSink sink{now_, &read, request};
-        auto status = perform(request, read_stream, &sink, &sink, false);
+        std::string location;
+        auto status = perform(request, read_stream, &sink, &sink, false, location, nullptr);
         /* The reader ended the body on its own word: not a failure, and the status it was reading under is the
            answer, since libcurl's is unreliable after a short write. */
         if (!status && sink.stopped) status = sink.status;
         if (!status) return std::unexpected(std::move(status.error()));
-        return HttpResponse{*status, std::move(sink.buffered)};
+        return HttpResponse{*status, std::move(sink.buffered), std::move(location)};
     }
 
 private:
-    /* A POST or a GET whose body is read whole: the status and the body, or the transport's own failure. */
+    /* A POST or a GET whose body is read whole: the status, the body and a redirect's target, or the transport's
+       own failure. */
     [[nodiscard]] std::expected<HttpResponse, core::Error> buffered(HttpRequest request, bool get) {
         std::string response;
         BodySink sink{&response, request.max_body_bytes};
-        auto status = perform(request, append_body, &sink, nullptr, get);
+        std::string location;
+        auto status = perform(request, append_body, &sink, nullptr, get, location, &sink.refused);
         if (!status) return std::unexpected(std::move(status.error()));
-        return HttpResponse{*status, std::move(response)};
+        return HttpResponse{*status, std::move(response), std::move(location)};
     }
 
     /* One perform on a handle set up for `request`: the options every call shares, then `write` for the body and —
-       for a stream — the deadline check. The answer is the HTTP status; every failure is logged here, once, in the
-       transport's own vocabulary. */
+       for a stream — the deadline check. The answer is the HTTP status, with a redirect's target written to
+       `location`; every failure is logged here, once, in the transport's own vocabulary. `body_refused` is the
+       buffered sink's flag, and names the ceiling when it, not libcurl, ended the transfer. */
     template <typename Sink>
     [[nodiscard]] std::expected<std::int64_t, core::Error>
-    perform(const HttpRequest& request, curl_write_callback write, Sink* sink, StreamSink* stream, bool get) {
+    perform(const HttpRequest& request, curl_write_callback write, Sink* sink, StreamSink* stream, bool get,
+            std::string& location, const bool* body_refused) {
         const auto fail = [&request](core::ErrorCode code, std::string what) {
             tel::Error("http: transport failed trace_id={} code={}: {}", request.trace_id,
                        core::Error{code, what}.code_name(), what);
@@ -154,14 +210,11 @@ private:
         };
         std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> curl{curl_easy_init(), curl_easy_cleanup};
         if (!curl) return fail(core::ErrorCode::http_unavailable, "curl_easy_init failed");
-        /* The caller's media type, verbatim: a multipart body names the boundary its parts were built with, and only
-           the caller knows it. A GET has no body to describe, so it sends no Content-Type at all. */
-        std::unique_ptr<curl_slist, decltype(&curl_slist_free_all)> headers{nullptr, curl_slist_free_all};
-        if (!get) {
-            const std::string header = "Content-Type: " + request.content_type;
-            headers.reset(curl_slist_append(nullptr, header.c_str()));
-            if (!headers) return fail(core::ErrorCode::http_unavailable, "curl_slist_append failed");
-        }
+        /* The caller's media type, verbatim — a multipart body names the boundary its parts were built with, and
+           only the caller knows it — and then the caller's own lines: a GET sends those alone, since it has no body
+           to describe. */
+        auto headers = header_list(request.headers, request.content_type, get);
+        if (!headers) return fail(core::ErrorCode::http_unavailable, std::move(headers.error()));
 
         /* Every option is checked. A rejected option is silent — libcurl keeps the default, so a misspelled or
            unsupported value would leave the handle with no deadline or with a proxy nobody configured — and the
@@ -181,10 +234,12 @@ private:
                body and the media type the request carries are not sent. */
             set(CURLOPT_HTTPGET, 1L);
         } else {
-            set(CURLOPT_HTTPHEADER, headers.get());
             set(CURLOPT_POSTFIELDS, request.body.c_str());
             set(CURLOPT_POSTFIELDSIZE_LARGE, static_cast<curl_off_t>(request.body.size()));
         }
+        set(CURLOPT_HTTPHEADER, headers->get());
+        set(CURLOPT_HEADERFUNCTION, read_header);
+        set(CURLOPT_HEADERDATA, &location);
         set(CURLOPT_WRITEFUNCTION, write);
         set(CURLOPT_WRITEDATA, sink);
         set(CURLOPT_CONNECTTIMEOUT_MS, millis(request.connect_timeout));
@@ -216,6 +271,14 @@ private:
         /* A reader that ended the body leaves a short write behind, which is its decision and not libcurl's
            failure. */
         if (result != CURLE_OK && !(stream && stream->stopped)) {
+            /* The ceiling refused a piece and libcurl reported its short write: the body is over the request's cap,
+               which is the caller's fact to know, not a transport that failed — so one Warn, and the code. */
+            if (body_refused != nullptr && *body_refused) {
+                const auto what = fmt::format("the response body crossed the {}-byte ceiling", request.max_body_bytes);
+                tel::Warn("http: response body refused trace_id={} code={}: {}", request.trace_id,
+                          core::Error{core::ErrorCode::http_body_too_large, what}.code_name(), what);
+                return std::unexpected(core::Error(core::ErrorCode::http_body_too_large, what, request.trace_id));
+            }
             if (stream && stream->deadline != StreamDeadline::none) {
                 /* Which of the two is in the message, because both are `http_timeout` to a caller. */
                 const auto wait_ms = stream->deadline == StreamDeadline::first_chunk

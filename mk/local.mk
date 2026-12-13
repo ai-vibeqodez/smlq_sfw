@@ -41,7 +41,7 @@ local-lock: $(DEPS_STAMP)
 # Every domain `local-quick` accepts: `<domain>_tests` is the target, app's is smlq_sfw_app_tests. An unknown DOMAIN
 # is a typo in the command line, not a ctest filter, so it fails while the makefiles are read — before configure,
 # build or ctest. The empty one the recipe's first line catches.
-QUICK_DOMAINS := core platform qr telemetry comfy http llm speech storage character_spec channel_tg brain tools app
+QUICK_DOMAINS := core platform qr telemetry comfy http llm speech storage web character_spec channel_tg brain tools app
 QUICK_TARGET  = $(if $(filter app,$(DOMAIN)),smlq_sfw_app_tests,$(DOMAIN)_tests)
 ifneq ($(DOMAIN),)
   ifeq ($(filter $(DOMAIN),$(QUICK_DOMAINS)),)

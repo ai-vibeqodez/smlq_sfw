@@ -185,6 +185,7 @@ LlamaDescriber::describe(core::media::ImageRequest request, aw::tpl::threading::
             return transport_->post(http::HttpRequest{.url = url,
                                                       .body = body,
                                                       .content_type = "application/json",
+                                                      .headers = {},
                                                       .connect_timeout = options_.connect_timeout,
                                                       .total_timeout = options_.total_timeout,
                                                       .trace_id = trace});

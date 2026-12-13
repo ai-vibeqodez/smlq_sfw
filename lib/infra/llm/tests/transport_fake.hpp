@@ -74,7 +74,7 @@ public:
         idle_timeouts.push_back(request.idle_timeout);
         auto script = std::move(streams.front());
         streams.pop_front();
-        http::HttpResponse response{script.status, {}};
+        http::HttpResponse response{script.status, {}, {}};
         for (const auto& piece : script.pieces) {
             if (script.status < 200 || script.status >= 300) {
                 response.body += piece;
