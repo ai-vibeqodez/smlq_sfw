@@ -131,6 +131,6 @@ jobs:
       - name: Publish the site index
         uses: ai-warevo/.github/.github/actions/common__deploy_to_branch_io@main
         with:
-          source_path: .github/pages/index.html
+          source_path: .github/pages
           target_branch: gh-pages
           token: ${{ secrets.GITHUB_TOKEN }}
