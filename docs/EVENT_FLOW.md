@@ -397,6 +397,31 @@ the burst. The delete comes before the publish: a crash between the two loses th
 A schedule that cannot be made — a store error, or a zone that names no due time — is one `Warn` and the message is
 answered now, so the queue changes when a reply is written, never whether (`RULE-BRAIN-05`).
 
+## The owner command
+
+A management operation does not travel as an event: the owner's command reaches `channel_tg` directly and the channel
+answers it, because an operation Telegram may refuse or make wait is a request with an answer and not a fact the rest
+of the process reads. The command handler builds one `core::ManagementCommand` — the trace, the actor, the operation,
+the typed target, the idempotency key and, on a second call, the nonce — and hands it with the operation's body to
+`ConfirmationGate`; the tool path reaches the same gate through `core::IChannelManagement`, so an operation is never a
+second implementation behind the model's words.
+
+The gate decides in one order, and each step is what makes the next one safe. A sender that is not
+`telegram.husband_user_id` is `permission_denied` (106) — `permission_denied_total` moves, one `Warn` names the trace and
+the actor, and no store call or request follows. The key is looked up next: a row already recorded answers with its own
+status and code, so a retried command — the outcome of a crash or a timeout unknown — never runs the operation twice. A
+row still `pending` is a claim whose process did not finish, and the operation is refused with `invalid_operation`
+rather than repeated.
+
+A destructive or privileged operation then needs its second step: the call without a nonce opens one in
+`pending_confirmations` and answers `confirmation_required` (107) with it, five minutes of life and nothing run; the
+call carrying it consumes it once and proceeds. An expired, already consumed or never issued nonce is
+`confirmation_expired` (108). Only then is the key claimed, and the claim is on disk before the operation's request:
+the operation runs, its outcome is written into the claimed row (`applied`, or `failed` with the operation's own code),
+and the answer is the same status. A store that cannot claim, consume or finish answers the operation `failed` with the
+store's code — a destructive call never looks applied past an audit it could not write. The operation's own time is
+`management_latency_seconds{op}`, its answer is `management_ops_total{op,status}`, and a replay moves neither.
+
 ## A web document
 
 Public content the operator allows becomes bounded documents she can talk about, and nothing else does: the Web phase

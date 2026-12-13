@@ -434,6 +434,7 @@ std::expected<std::unique_ptr<Telemetry>, core::Error> Telemetry::create(std::st
                                   .Add({});
 
     build_tool_families(*impl);
+    build_management_families(*impl);
     build_image_families(*impl);
     build_web_families(*impl);
 

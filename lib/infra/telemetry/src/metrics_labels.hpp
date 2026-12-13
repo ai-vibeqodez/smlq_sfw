@@ -76,6 +76,15 @@ inline constexpr std::array<core::ToolStatus, 3> kToolStatuses{core::ToolStatus:
 /* What a `find_tools` lookup ranked: the metatool's own family, with the two fallbacks it can end in. */
 inline constexpr std::array<core::ToolLookupStatus, 3> kToolLookupStatuses{
     core::ToolLookupStatus::ok, core::ToolLookupStatus::empty, core::ToolLookupStatus::fallback};
+/* The management op's two dimensions: every operation the contract names and every answer the gate gives. A target's
+   id and a command's arguments are never labels, and the series exist before the first owner command. */
+inline constexpr std::array<core::ManagementOp, 8> kManagementOps{
+    core::ManagementOp::add_contact, core::ManagementOp::delete_contacts,  core::ManagementOp::import_contacts,
+    core::ManagementOp::block,       core::ManagementOp::unblock,          core::ManagementOp::set_username,
+    core::ManagementOp::set_bio,     core::ManagementOp::set_profile_photo};
+inline constexpr std::array<core::ManagementStatus, 4> kManagementStatuses{
+    core::ManagementStatus::applied, core::ManagementStatus::refused, core::ManagementStatus::denied,
+    core::ManagementStatus::failed};
 /* Every kind a message can carry, `unknown` included, and the two outcomes the inbound filter has. The series exist
    before the first media arrives; `unknown` is an attachment nobody typed, which the filter drops as non-text. */
 inline constexpr std::array<core::channel::MediaKind, 7> kMediaKinds{
@@ -336,6 +345,14 @@ inline const char* label(core::WebFetchStatus status) {
 
 inline const char* label(core::WebItemStatus status) {
     return core::web_item_status_name(status).data();
+}
+
+inline const char* label(core::ManagementOp op) {
+    return core::management_op_name(op).data();
+}
+
+inline const char* label(core::ManagementStatus status) {
+    return core::management_status_name(status).data();
 }
 
 } // namespace aw::smlq_sfw::telemetry

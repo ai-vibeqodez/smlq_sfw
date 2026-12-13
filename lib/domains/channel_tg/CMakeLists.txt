@@ -14,6 +14,7 @@ aw_smlq_sfw__add_domain(channel_tg
         src/limits/sender_limiter.cpp
         src/limits/token_bucket.cpp
         src/requests/request_tracker.cpp
+        src/management/confirmation_gate.cpp
         src/queries/channel_queries.cpp
         src/queries/pending_downloads.cpp
         src/queries/pending_queries.cpp
@@ -45,6 +46,7 @@ aw_smlq_sfw__add_domain(channel_tg
         tests/test_roster.cpp
         tests/test_request_tracker.cpp
         tests/test_lifecycle.cpp
+        tests/test_management.cpp
         tests/test_shutdown_race.cpp
         tests/test_receive_boundary.cpp
         tests/test_connection.cpp
@@ -75,7 +77,7 @@ aw_smlq_sfw__add_fuzz_target(channel_tg outbound_text
 # earlier ones only, so a policy can never reach into the channel class that composes it. The include is the edge and
 # the check reads the tree on every build that reaches the library — a header-only edit needs no reconfigure for it to
 # run (ARCHITECTURE § Domain Boundaries).
-set(CHANNEL_TG_SRC_LAYERS td inbound auth outbound limits requests queries channel)
+set(CHANNEL_TG_SRC_LAYERS td inbound auth outbound limits requests queries management channel)
 add_custom_target(channel_tg_src_ladder
     COMMAND ${CMAKE_COMMAND} "-DSRC_DIR=${CMAKE_CURRENT_SOURCE_DIR}/src" "-DMODULE=channel_tg"
             "-DLAYERS=${CHANNEL_TG_SRC_LAYERS}"

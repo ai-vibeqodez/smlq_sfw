@@ -23,6 +23,12 @@ std::string_view Error::code_name() const noexcept {
         return "channel_send_fail";
     case ErrorCode::channel_query_fail:
         return "channel_query_fail";
+    case ErrorCode::permission_denied:
+        return "permission_denied";
+    case ErrorCode::confirmation_required:
+        return "confirmation_required";
+    case ErrorCode::confirmation_expired:
+        return "confirmation_expired";
     case ErrorCode::bus_handler_fail:
         return "bus_handler_fail";
     case ErrorCode::bus_publish_fail:
@@ -57,6 +63,8 @@ std::string_view Error::code_name() const noexcept {
         return "note_limit_reached";
     case ErrorCode::note_text_invalid:
         return "note_text_invalid";
+    case ErrorCode::management_store_failed:
+        return "management_store_failed";
     case ErrorCode::brain_processing_fail:
         return "brain_processing_fail";
     case ErrorCode::personality_data_unavailable:

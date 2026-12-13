@@ -22,14 +22,15 @@ code.
 
 ## Inside a domain: the `src/` ladders
 
-**`channel_tg`'s private `src/` is a ladder.** Its files live in eight directories, and that list is the dependency
+**`channel_tg`'s private `src/` is a ladder.** Its files live in nine directories, and that list is the dependency
 order: `td` (the `ITdClient` seam, and the one TU naming `td::ClientManager`), `inbound` (the roster, the filter's
 decision, the dedup cache), `auth` (the credential seam, the prompt thread, TDLib's auth vocabulary), `outbound` (the
 send contract, the photo command's file checks and Telegram's 4096-unit split), `limits` (the token bucket and its two
 limiters), `requests` (the request table, its kinds and the provisional-send traces), `queries` (the read side:
-`ChannelQueries` over the request table, the slots a query coroutine waits in, and the chat-scoped DTOs they answer with)
-and `channel` (the `TgChannel` class across its TUs — the lifecycle, the loop, the auth dispatcher, the traffic, the
-photo send, the read side's sends and the factory).
+`ChannelQueries` over the request table, the slots a query coroutine waits in, and the chat-scoped DTOs they answer with),
+`management` (the one owner-command path: the gate that checks the owner, the idempotency key, the confirmation nonce
+and the audit claim before an operation runs) and `channel` (the `TgChannel` class across its TUs — the lifecycle, the
+loop, the auth dispatcher, the traffic, the photo send, the read side's sends and the factory).
 
 A file includes its own directory or an earlier one, never a later one, and a file directly under `src/` has no layer at
 all. The include is the edge, so
@@ -38,8 +39,9 @@ all. The include is the edge, so
 on an upward include, the way `aw_smlq_sfw__check_domain_graph()` fails the configure on a back-link.
 
 The split is what makes the parts testable on their own: only `channel/` genuinely shares one receive thread and a
-handful of atomics. A phase's new area is a new directory inserted before `channel/` — the management area the Contacts,
-Messages and Groups phases share is the next one — never a reason to reshuffle the ones already there.
+handful of atomics. A phase's new area is a new directory inserted before `channel/` — the Messages and Groups phases
+extend the `management/` area Contacts created, and the class that composes their operations is `channel/`'s — never a
+reason to reshuffle the ones already there.
 
 **`brain`'s private `src/` is a ladder too.** Its files live in `character` (the derived activity state, the mood engine
 and its proposal's parse, the approved personality's reader and redactor, the reply's typo pass, and the proactive

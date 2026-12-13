@@ -23,7 +23,7 @@ TEST_CASE("core: error codes have names", "[core]") {
 }
 
 TEST_CASE("core: every error code has a stable name", "[core]") {
-    const std::array<std::pair<ErrorCode, std::string_view>, 56> table{{
+    const std::array<std::pair<ErrorCode, std::string_view>, 60> table{{
         {ErrorCode::success, "success"},
         {ErrorCode::channel_auth_fail, "channel_auth_fail"},
         {ErrorCode::channel_connection_fail, "channel_connection_fail"},
@@ -31,6 +31,9 @@ TEST_CASE("core: every error code has a stable name", "[core]") {
         {ErrorCode::channel_rate_limit, "channel_rate_limit"},
         {ErrorCode::channel_send_fail, "channel_send_fail"},
         {ErrorCode::channel_query_fail, "channel_query_fail"},
+        {ErrorCode::permission_denied, "permission_denied"},
+        {ErrorCode::confirmation_required, "confirmation_required"},
+        {ErrorCode::confirmation_expired, "confirmation_expired"},
         {ErrorCode::bus_handler_fail, "bus_handler_fail"},
         {ErrorCode::bus_publish_fail, "bus_publish_fail"},
         {ErrorCode::llm_unavailable, "llm_unavailable"},
@@ -48,6 +51,7 @@ TEST_CASE("core: every error code has a stable name", "[core]") {
         {ErrorCode::deferred_turn_store_failed, "deferred_turn_store_failed"},
         {ErrorCode::note_limit_reached, "note_limit_reached"},
         {ErrorCode::note_text_invalid, "note_text_invalid"},
+        {ErrorCode::management_store_failed, "management_store_failed"},
         {ErrorCode::brain_processing_fail, "brain_processing_fail"},
         {ErrorCode::personality_data_unavailable, "personality_data_unavailable"},
         {ErrorCode::mood_state_invalid, "mood_state_invalid"},

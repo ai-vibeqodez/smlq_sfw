@@ -98,6 +98,10 @@ public:
     void observe_tool_execution(core::ToolName tool, std::chrono::duration<double> elapsed) override;
     void tool_scope_refused(core::ToolName tool) override;
     void tool_lookup(core::ToolLookupStatus status) override;
+    void management_op(core::ManagementOp op, core::ManagementStatus status) override;
+    void observe_management_op(core::ManagementOp op, std::chrono::duration<double> elapsed) override;
+    void permission_denied() override;
+    void flood_wait() override;
     void set_waiting_chats(std::size_t chats) override;
     void brain_message_dropped(core::BrainDropReason reason) override;
     void memory_save(core::MemoryStatus status) override;
@@ -146,6 +150,9 @@ private:
     static void build_web_families(Impl& impl);
     /* The tools' four, likewise split into metrics_tools.cpp: what one call, one refused scope and one lookup report. */
     static void build_tool_families(Impl& impl);
+    /* The management path's four, split into metrics_management.cpp: one owner command's outcome and time, and the two
+       counters a refusal and a flood wait move. */
+    static void build_management_families(Impl& impl);
     explicit Telemetry(std::unique_ptr<Impl> impl);
     std::unique_ptr<Impl> impl_;
 };

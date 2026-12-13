@@ -99,6 +99,19 @@ public:
     /* One call the scope guard refused before a provider ran, by its bounded label: the argument's value — a chat or
        a user id — is never a label, and the call is counted by `tool_call` as refused beside this series. */
     virtual void tool_scope_refused(ToolName /*tool*/) {}
+    /* One management operation the channel's one gate answered, by the operation's bounded label and its outcome: the
+       target's id and the command's arguments are never labels. A replay of a recorded key moves nothing — the operation
+       ran once — and a confirmation's first call is `refused`. */
+    virtual void management_op(ManagementOp /*op*/, ManagementStatus /*status*/) {}
+    /* The operation's own time, from the claim to its answer: the Telegram call and not the two store calls around it.
+       A refused, denied or replayed call reports nothing here. */
+    virtual void observe_management_op(ManagementOp /*op*/, std::chrono::duration<double> /*elapsed*/) {}
+    /* One management call refused because the sender was not the owner: the count answers "how often did somebody try",
+       and no id, text or operation is a way to tell who. */
+    virtual void permission_denied() {}
+    /* One TDLib flood wait the channel honoured: the server named a delay and the operation was not sent again before
+       it ended. The delay's length is the server's and is never a label. */
+    virtual void flood_wait() {}
     /* One image-generation request, by what became of it: a picture, a failed job, an output not taken or a job past
        its deadline. The counter is how an unavailable image service or a refused template is noticed at all. */
     virtual void image_generation(ImageGenerationStatus /*status*/) {}

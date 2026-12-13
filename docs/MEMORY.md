@@ -192,6 +192,33 @@ CREATE TABLE web_chunk_embeddings (
   vector BLOB NOT NULL,
   created_at TEXT NOT NULL
 );
+
+CREATE TABLE management_audit (
+  id INTEGER PRIMARY KEY,
+  trace_id TEXT NOT NULL,
+  actor_user_id INTEGER NOT NULL,
+  operation TEXT NOT NULL,
+  target_type TEXT NOT NULL CHECK (target_type IN ('user', 'chat', 'profile')),
+  target_id INTEGER NOT NULL,
+  confirmation_id TEXT NOT NULL,
+  idempotency_key TEXT NOT NULL UNIQUE,
+  status TEXT NOT NULL CHECK (status IN ('pending', 'applied', 'failed')),
+  code TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX management_audit_created_at ON management_audit (created_at);
+
+CREATE TABLE pending_confirmations (
+  nonce TEXT PRIMARY KEY,
+  trace_id TEXT NOT NULL,
+  actor_user_id INTEGER NOT NULL,
+  operation TEXT NOT NULL,
+  target_type TEXT NOT NULL CHECK (target_type IN ('user', 'chat', 'profile')),
+  target_id INTEGER NOT NULL,
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX pending_confirmations_expiry ON pending_confirmations (expires_at);
 ```
 
 - `message_id` is Telegram's own id in both directions. A reply's id exists only in the send outcome, so the channel
@@ -285,6 +312,16 @@ CREATE TABLE web_chunk_embeddings (
   `kWebSearchCandidates` = 2,000 embedded chunks by cosine over the query's model and dimension — a BLOB of another
   length is skipped — and answers the best `kWebChunkHits` = 8 ([§ Prompt](#prompt)). The scan is application-side
   over the window — the ceiling docs/DEBT.md records, a vector extension the upgrade.
+- `management_audit` is one management operation that reached an action, keyed by the command's idempotency key: the
+  claim is written before the operation runs and the same row carries the outcome after it, so a retry reads the row
+  instead of repeating a destructive call. `status` is `pending` from the claim, then `applied` or `failed`, with the
+  `ErrorCode` name in `code`; `confirmation_id` is the nonce the confirmed call consumed, and `created_at` is the
+  caller's clock at the claim. The columns are the ids and the bounded names only — no phone number, name or message
+  text has one ([§ The management audit](#the-management-audit)).
+- `pending_confirmations` is one open nonce per destructive or privileged operation, the nonce being the key:
+  `expires_at` is 300 s after `created_at`, in the fixed-width text form the sweep's index compares, and the row is
+  deleted by the call that consumes it or swept by the next confirmation opened after it
+  ([§ The management audit](#the-management-audit)).
 
 ## Notes
 
@@ -754,6 +791,35 @@ The reply prompt carries what the store knows about the chat: `brain::TurnPipeli
 `lib/domains/brain/tests/test_prompt.cpp` pins the cap, the priority and the whole-fact cut;
 `test_facts_prompt.cpp` the floor the store is asked with, the fact below it that never reaches the prompt, and the
 failed read.
+
+## The management audit
+
+The owner-command path ([RULE-ACCESS-08](DOMAIN_RULES.md)) changes Telegram's state through `core::IChannelManagement`
+and never through Brain's words: an operation is one typed command, and it is one row in `management_audit`. The two
+tables are the channel's own — it asks `core::IAuditStore` and never `IMemoryStore` — and they live in the same
+`state.sqlite3` as everything else.
+
+- **One claim per key.** The command's idempotency key (1–128 characters, the command's own token and never its text) is
+  claimed before the operation runs, and the row it writes is the row it keeps: `pending` until the operation answers,
+  then `applied` or `failed` with the `ErrorCode` name in `code`. A retry of the key answers from that row and never
+  runs again, which is what makes an at-least-once retry safe for a destructive operation. A row still `pending` is a
+  claim whose process did not finish — its outcome is unknown, so the operation is refused (`invalid_operation`)
+  rather than repeated. A refused or denied call claims nothing, so the owner's corrected attempt with the same key
+  still runs.
+- **The second step.** A destructive or privileged operation — deleting contacts, an import, the block list, a profile
+  change — is requested first: the call without a nonce stores one in `pending_confirmations` and answers
+  `confirmation_required` (107) with it. The nonce is 16 hexadecimal characters from the channel's trace-id source,
+  lives `kConfirmationTtl` = 300 s from `created_at`, and is deleted by the call that consumes it, so the same command
+  cannot execute twice; a nonce that is expired, already consumed or never issued is `confirmation_expired` (108), and
+  the next confirmation opened sweeps the expired rows away. The message repeated with the nonce *is* the
+  confirmation — no chat dialogue resumes a pending operation ([ROADMAP](ROADMAP.md)).
+- **Redaction is the schema.** The columns are the ids, the operation's and the statuses' bounded names, the nonce and
+  the trace: no phone number, name or message text has a column to be written to, and the store's test pins the column
+  set so a phase that adds one adds its redaction in the same commit.
+- **The channel's only database seam.** Its failures are `management_store_failed` (409) for a statement that could not
+  run and `memory_schema_error` (403) for a row this build did not write, each one `Error` line and one
+  `sqlite_errors_total{kind}`; an audit the channel could not write answers the operation `failed` instead of letting a
+  destructive call look applied ([Runtime § Health endpoint](RUNTIME.md#health-endpoint)).
 
 ## Failures
 

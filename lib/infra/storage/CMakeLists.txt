@@ -4,6 +4,7 @@ aw_smlq_sfw__add_domain(storage
         src/history_export_parser.cpp
         src/history_importer.cpp
         src/sqlite_attitude_store.cpp
+        src/sqlite_audit_store.cpp
         src/sqlite_deferred_turn_store.cpp
         src/migrator.cpp
         src/sqlite_memory_store.cpp
@@ -16,6 +17,7 @@ aw_smlq_sfw__add_domain(storage
         src/turn_trace_store.cpp
     TEST_SOURCES
         tests/attitude_store_test.cpp
+        tests/audit_store_test.cpp
         tests/deferred_store_test.cpp
         tests/history_import_test.cpp
         tests/media_store_test.cpp

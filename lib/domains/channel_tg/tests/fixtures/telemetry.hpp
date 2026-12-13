@@ -6,6 +6,8 @@
 
 #include "core/telemetry/itelemetry.hpp"
 
+#include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <mutex>
 #include <utility>
@@ -41,6 +43,22 @@ struct RecordingTelemetry final : aw::smlq_sfw::core::ITelemetry {
         std::scoped_lock lock(m_);
         generated_.emplace_back(kind, bytes);
     }
+    void management_op(aw::smlq_sfw::core::ManagementOp op, aw::smlq_sfw::core::ManagementStatus status) override {
+        std::scoped_lock lock(m_);
+        management_.emplace_back(op, status);
+    }
+    void observe_management_op(aw::smlq_sfw::core::ManagementOp op, std::chrono::duration<double> elapsed) override {
+        std::scoped_lock lock(m_);
+        management_latency_.emplace_back(op, elapsed);
+    }
+    void permission_denied() override {
+        std::scoped_lock lock(m_);
+        ++permission_denied_;
+    }
+    void flood_wait() override {
+        std::scoped_lock lock(m_);
+        ++flood_waits_;
+    }
     [[nodiscard]] std::vector<bool> auth() const {
         std::scoped_lock lock(m_);
         return auth_;
@@ -66,6 +84,23 @@ struct RecordingTelemetry final : aw::smlq_sfw::core::ITelemetry {
         std::scoped_lock lock(m_);
         return generated_;
     }
+    [[nodiscard]] std::vector<std::pair<aw::smlq_sfw::core::ManagementOp, aw::smlq_sfw::core::ManagementStatus>>
+    management() const {
+        std::scoped_lock lock(m_);
+        return management_;
+    }
+    [[nodiscard]] std::size_t management_latency() const {
+        std::scoped_lock lock(m_);
+        return management_latency_.size();
+    }
+    [[nodiscard]] std::size_t permission_denied_count() const {
+        std::scoped_lock lock(m_);
+        return permission_denied_;
+    }
+    [[nodiscard]] std::size_t flood_wait_count() const {
+        std::scoped_lock lock(m_);
+        return flood_waits_;
+    }
 
 private:
     mutable std::mutex m_;
@@ -75,6 +110,10 @@ private:
     std::vector<aw::smlq_sfw::core::SendStatus> sent_;
     std::vector<std::pair<aw::smlq_sfw::core::channel::MediaKind, aw::smlq_sfw::core::MediaStatus>> media_;
     std::vector<std::pair<aw::smlq_sfw::core::GeneratedMediaKind, std::uint64_t>> generated_;
+    std::vector<std::pair<aw::smlq_sfw::core::ManagementOp, aw::smlq_sfw::core::ManagementStatus>> management_;
+    std::vector<std::pair<aw::smlq_sfw::core::ManagementOp, std::chrono::duration<double>>> management_latency_;
+    std::size_t permission_denied_ = 0;
+    std::size_t flood_waits_ = 0;
 };
 
 } // namespace channel_tg_test

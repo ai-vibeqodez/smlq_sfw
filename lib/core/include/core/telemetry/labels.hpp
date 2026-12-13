@@ -5,6 +5,10 @@
 #ifndef CORE_TELEMETRY_LABELS_HPP
 #define CORE_TELEMETRY_LABELS_HPP
 
+/* The management vocabulary — `ManagementOp` and `ManagementStatus`, with their one spelling — is the channel's own
+   contract rather than a second copy here, because a typed command, an audit row and this metric set spell an
+   operation the same way. */
+#include "core/channel/management.hpp"
 #include "core/channel/message.hpp"
 #include "core/error.hpp"
 

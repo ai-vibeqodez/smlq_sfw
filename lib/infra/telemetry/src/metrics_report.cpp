@@ -145,6 +145,22 @@ void Telemetry::tool_lookup(core::ToolLookupStatus status) {
     impl_->tool_lookups.at(static_cast<std::size_t>(status))->Increment();
 }
 
+void Telemetry::management_op(core::ManagementOp op, core::ManagementStatus status) {
+    impl_->management_ops.at(static_cast<std::size_t>(op)).at(static_cast<std::size_t>(status))->Increment();
+}
+
+void Telemetry::observe_management_op(core::ManagementOp op, std::chrono::duration<double> elapsed) {
+    impl_->management_latency.at(static_cast<std::size_t>(op))->Observe(elapsed.count());
+}
+
+void Telemetry::permission_denied() {
+    impl_->permission_denied->Increment();
+}
+
+void Telemetry::flood_wait() {
+    impl_->flood_wait->Increment();
+}
+
 void Telemetry::set_waiting_chats(std::size_t chats) {
     impl_->waiting_chats->Set(static_cast<double>(chats));
 }

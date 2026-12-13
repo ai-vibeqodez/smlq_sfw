@@ -23,6 +23,16 @@ enum class ErrorCode : std::uint16_t {
     /* A read-only query could not be answered: TDLib refused it, the session was gone before it was sent, or the
        implementation's own deadline passed. The caller is a tool, so the model reads an error result instead. */
     channel_query_fail = 105,
+    /* The one management command path refused a call: the sender is not `telegram.husband_user_id`, so no operation of
+       RULE-ACCESS-08 runs for it. One `Warn`, `permission_denied_total` and no request to Telegram. */
+    permission_denied = 106,
+    /* A destructive or privileged management operation arrived without its second step. One confirmation is opened and
+       answered with its nonce instead — nothing is executed, and the operation's audit row is not claimed until the
+       confirmed call. */
+    confirmation_required = 107,
+    /* A confirmation nonce that is not open: past its expiry, already consumed, or never issued. The operation does not
+       run and the owner commands it again; the audit row is not claimed. */
+    confirmation_expired = 108,
 
     // Bus errors (2xx)
     bus_handler_fail = 200,
@@ -61,6 +71,9 @@ enum class ErrorCode : std::uint16_t {
     /* A note that is not 1..2,000 code points: empty or over its ceiling, refused before any statement runs, never
        truncated and never logged. The tool of the notes phase checks the same bound; this is the store's own. */
     note_text_invalid = 408,
+    /* A row of the management audit store or of its pending confirmations could not be written or read: the channel
+       answers the operation as failed, so a destructive call never runs past an audit write it could not make. */
+    management_store_failed = 409,
 
     // Brain errors (5xx)
     brain_processing_fail = 501,

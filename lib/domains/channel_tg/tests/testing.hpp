@@ -8,6 +8,7 @@
 /* Test support for channel_tg. Lives in tests/, not include/: it pulls TDLib in through the private client seam,
    which must stay invisible to every domain that links channel_tg. */
 
+#include "fakes/audit_store.hpp"
 #include "fakes/bus.hpp"
 #include "fakes/clock.hpp"
 #include "fakes/log_capture.hpp"
