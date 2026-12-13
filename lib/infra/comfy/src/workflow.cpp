@@ -102,7 +102,7 @@ constexpr std::uint64_t kMaxLinkIndex = 63;
 constexpr std::string_view kSaverClass = "SaveImage";
 
 [[nodiscard]] const NodeRule* find_node(std::string_view node_class) {
-    const auto* const found = std::ranges::find(kNodes, node_class, &NodeRule::node_class);
+    const auto found = std::ranges::find(kNodes, node_class, &NodeRule::node_class);
     return found == kNodes.end() ? nullptr : &*found;
 }
 

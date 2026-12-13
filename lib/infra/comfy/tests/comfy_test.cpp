@@ -88,7 +88,7 @@ TEST_CASE("comfy: a job yields a validated picture", "[comfy][e2e][E2E-PHOTO-01]
        nothing of the editor. */
     const auto body = nlohmann::json::parse(calls.at(0).body);
     CHECK(body.at("client_id") == "smlq_sfw");
-    CHECK(body.at("prompt").at("107").at("inputs").at("text") == kPrompt);
+    CHECK(body.at("prompt").at("107").at("inputs").at("text") == std::string(kPrompt));
     CHECK(body.at("prompt").at("133").at("inputs").at("seed") == 1);
     CHECK(body.at("prompt").at("105").at("inputs").at("width") == 1024);
     CHECK(rig.seeds->load() == 1);
