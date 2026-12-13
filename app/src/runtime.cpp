@@ -85,6 +85,18 @@ int run_configured(const core::Config& config, ChannelFactory channel_factory, S
                                             if (ep) tel::Error("app: proactive tick failed: {}", wiring::describe(ep));
                                         });
 
+    /* The web poll, only while the run built one: its first pass is one interval in, and a pass that is storing when
+       the cancellation lands finishes the fetch it is in under the source's deadline. It publishes `WebContentEvent`,
+       so its cancellation below comes before Brain stops, like the two ticks above. */
+    aw::tpl::threading::CancellationTokenSource web_cancel;
+    aw::tpl::threading::tasks::TaskGroup web_tasks;
+    if (graph->web_ingest) {
+        aw::tpl::threading::tasks::co_spawn(web_tasks, graph->web_ingest->run(web_cancel.token()),
+                                            [](std::exception_ptr ep) {
+                                                if (ep) tel::Error("app: web poll failed: {}", wiring::describe(ep));
+                                            });
+    }
+
     /* The start guard is a detached task on a pool thread, so it is tracked: the run waits for it below, and its
        error handler captures the run state rather than this frame. */
     aw::tpl::threading::tasks::TaskGroup start_guard;
@@ -111,8 +123,9 @@ int run_configured(const core::Config& config, ChannelFactory channel_factory, S
     /* The order is the point, and each step depends on the one before: the channel stops adding to the bus, and the
        deferred tick — the root's publisher of resumed turns — stops with it, its last pass joined, so the turn it
        published on the way out is served before the lane stops; then the proactive tick — the root's second
-       publisher — stops too, so Brain can stop without a later event going unhandled; the intake then stops translating, so no request is published after its handler's subscriptions are
-       gone; Brain's stop() joins its handler and delivers what it published on the way out; the tool executor's stop
+       publisher — stops too, and the web poll — the third, of stored documents — with it, so Brain can stop without a
+       later event going unhandled; the intake then stops translating, so no request is published after its handler's
+       subscriptions are gone; Brain's stop() joins its handler and delivers what it published on the way out; the tool executor's stop
        then ends the photo jobs its turns left behind, the last publisher of a photo command; the drain is the root's own
        quiescence point, so no command delivery is in flight when the channel tears down. The channel's stop() then
        settles pending sends, closes TDLib and destroys the client, each bounded and logged. */
@@ -121,6 +134,8 @@ int run_configured(const core::Config& config, ChannelFactory channel_factory, S
     deferred_tasks.wait();
     proactive_cancel.cancel();
     proactive_tasks.wait();
+    web_cancel.cancel();
+    web_tasks.wait();
     graph->turn_intake->stop();
     graph->orchestrator->stop();
     /* A photo job a turn left running ends here, once the lane that could start one has stopped: the job is cancelled

@@ -157,6 +157,14 @@ struct FakeMemoryStore final : core::IMemoryStore {
                                                                                 core::MoodRecord) override {
         co_return std::expected<void, core::Error>{};
     }
+    [[nodiscard]] tasks::Task<std::expected<bool, core::Error>>
+    save_web_document(core::TraceId, core::web::ContentDocument, core::Timestamp) override {
+        co_return true;
+    }
+    [[nodiscard]] tasks::Task<std::expected<std::vector<core::web::ContentDocument>, core::Error>>
+    recent_web_documents(core::TraceId, std::size_t) override {
+        co_return std::vector<core::web::ContentDocument>{};
+    }
 };
 
 } // namespace tools_test

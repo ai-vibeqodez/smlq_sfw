@@ -160,6 +160,12 @@ enum class GeneratedMediaKind : std::uint8_t { image, audio };
    — and `timeout` one the `web.fetch_timeout_sec` deadline ended. An address refused before any request is counted
    too: it is the operator's or the model's, and the counter is how a wrong feed is noticed. Never the address. */
 enum class WebFetchStatus : std::uint8_t { ok, rejected, error, timeout };
+/* What became of one document the poll offered the store, for `web_items_total`: `stored` is a new row — an address
+   never seen, or a changed excerpt outside the dedup window — and a published `WebContentEvent`; `duplicate` is a
+   repeat the store already holds, inside `web.dedup_minutes` or with the same excerpt under that address, which
+   stores nothing and publishes nothing; `error` is a store refusal, after which the poll goes on at its next
+   interval. Never the address or the title. */
+enum class WebItemStatus : std::uint8_t { stored, duplicate, error };
 
 /* The spelling of a transcription's outcome in the metric set and in the log, the one table both use. */
 [[nodiscard]] constexpr std::string_view transcription_status_name(TranscriptionStatus status) noexcept {
@@ -228,6 +234,19 @@ enum class WebFetchStatus : std::uint8_t { ok, rejected, error, timeout };
         return "error";
     case WebFetchStatus::timeout:
         return "timeout";
+    }
+    return "error";
+}
+
+/* The spelling of a polled document's outcome in the metric set and in the log, the one table both use. */
+[[nodiscard]] constexpr std::string_view web_item_status_name(WebItemStatus status) noexcept {
+    switch (status) {
+    case WebItemStatus::stored:
+        return "stored";
+    case WebItemStatus::duplicate:
+        return "duplicate";
+    case WebItemStatus::error:
+        return "error";
     }
     return "error";
 }

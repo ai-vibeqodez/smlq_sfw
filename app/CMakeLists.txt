@@ -14,6 +14,7 @@ add_library(${PROJECT_NAME}_app STATIC
     src/wiring/retention.cpp
     src/wiring/signals.cpp
     src/wiring/turn_intake.cpp
+    src/wiring/web_ingest.cpp
 )
 aw_smlq_sfw__warn(${PROJECT_NAME}_app)
 
@@ -73,6 +74,7 @@ if(BUILD_TESTING)
         tests/test_retention.cpp
         tests/test_traces.cpp
         tests/test_turn_intake.cpp
+        tests/test_web_ingest.cpp
     )
     # The reload watches a real file through either half of the platform watch — inotify on POSIX, a stat poll on
     # Windows — so its cases run on both.

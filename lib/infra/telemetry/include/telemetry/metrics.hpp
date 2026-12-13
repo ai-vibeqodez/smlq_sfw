@@ -85,6 +85,7 @@ public:
     void web_fetch(core::WebFetchStatus status) override;
     void observe_web_fetch_latency(std::chrono::duration<double> elapsed) override;
     void web_bytes(std::uint64_t bytes) override;
+    void web_item(core::WebItemStatus status) override;
     void message_sent(core::SendStatus status) override;
     void observe_processing(std::chrono::duration<double> elapsed) override;
     void llm_request(core::LlmStatus status) override;
@@ -136,7 +137,7 @@ private:
     /* The image generator's four families, registered by create(): split into metrics_image.cpp by the file-size
        ceiling, and one responsibility — what a picture request reports. */
     static void build_image_families(Impl& impl);
-    /* The web source's three families, likewise split into metrics_web.cpp: what one fetch reports. */
+    /* The web's families, likewise split into metrics_web.cpp: what one fetch and one polled document report. */
     static void build_web_families(Impl& impl);
     explicit Telemetry(std::unique_ptr<Impl> impl);
     std::unique_ptr<Impl> impl_;

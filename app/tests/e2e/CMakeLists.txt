@@ -87,10 +87,12 @@ add_executable(${PROJECT_NAME}_e2e_tests EXCLUDE_FROM_ALL
     ${PROJECT_SOURCE_DIR}/lib/domains/tools/tests/test_record_audio.cpp
     ${PROJECT_SOURCE_DIR}/lib/domains/channel_tg/tests/test_outbound_voice.cpp
     ${PROJECT_SOURCE_DIR}/lib/infra/speech/tests/tts_test.cpp
-    # The web cases (docs/e2e/web.md): the source over the production extractor and a scripted transport.
+    # The web cases (docs/e2e/web.md): the source over the production extractor and a scripted transport, and the
+    # poll over a scripted source, the real store and a hand-set clock.
     ${PROJECT_SOURCE_DIR}/lib/infra/web/tests/web_content_source_test.cpp
     ${PROJECT_SOURCE_DIR}/lib/infra/web/tests/html_text_test.cpp
     ${PROJECT_SOURCE_DIR}/lib/infra/web/tests/web_url_test.cpp
+    ${PROJECT_SOURCE_DIR}/app/tests/test_web_ingest.cpp
     ${PROJECT_SOURCE_DIR}/lib/domains/channel_tg/tests/test_connection.cpp
     ${PROJECT_SOURCE_DIR}/lib/infra/telemetry/tests/telemetry_test.cpp
     ${PROJECT_SOURCE_DIR}/lib/domains/channel_tg/tests/test_receive_boundary.cpp

@@ -5,8 +5,10 @@ operator configured — to a bounded, sanitized document, with no crawler and no
 of the production `WebContentSource` and its extractor over a scripted `IHttpTransport`, with the recording
 `ITelemetry` and the log capture: the trace `0000000000000001`, the fetch deadline `7000` ms and the body cap `4096`
 bytes of the rig's options, a clock that advances `250` ms per read; the configured feed, where one is configured, is
-`https://example.com/feed`. E2E-WEB-11..12 are process runs of the app's own bootstrap. [Configuration](configuration.md)
-and [Observability](observability.md) hold the settings and the served families.
+`https://example.com/feed`. E2E-WEB-13..15 run the production `WebIngest` poll over a scripted `IWebContentSource`,
+the recording `ITelemetry`, the in-process bus with one `WebContentEvent` subscriber, a hand-set clock and a sleeper that
+never waits: one trace per poll, the window `60` minutes. E2E-WEB-11..12 are process runs of the app's own bootstrap.
+[Configuration](configuration.md) and [Observability](observability.md) hold the settings and the served families.
 
 **Sources:** [CONFIGURATION § Keys](../CONFIGURATION.md#keys), [CONFIGURATION § Validation](../CONFIGURATION.md#validation),
 [EVENT_FLOW § A web document](../EVENT_FLOW.md#a-web-document),
@@ -152,11 +154,47 @@ and [Observability](observability.md) hold the settings and the served families.
   - log: each refusal's one `Critical` record names its setting — `web.feeds[0]`, `web.fetch_timeout_sec`,
     `web.max_body_bytes`
 
-### E2E-WEB-12 — The web family is served at zero before the first fetch
+### E2E-WEB-12 — The web families are served at zero before the first fetch and the first poll
 - **Tag:** [auto-e2e] · drive=process · source: [RUNTIME § Health endpoint](../RUNTIME.md#health-endpoint)
 - **Setup:** `app/config.local-wiremock.json` (`llm.use_mock=true`, the double at `http://127.0.0.1:8080`); a fresh DB;
   `metrics_bind=127.0.0.1:9090`; `web.enabled=true` with one feed; no poll has run
 - **Action:** the runner scrapes `GET http://127.0.0.1:9090/metrics` once the run is up
 - **Assert:**
   - metrics: `web_fetch_total{status="ok"} 0`, and `0` as well for `status="rejected"`, `"error"` and `"timeout"`
-  - metrics: `web_fetch_latency_seconds_count 0`, its top bucket `le="10"`; `web_bytes 0`
+  - metrics: `web_fetch_latency_seconds_count 0`, its top bucket `le="10"`; `web_bytes 0`; `web_items_total{status="stored|duplicate|error"} 0`
+
+### E2E-WEB-13 — The feeds are polled every fifteen minutes and each stored document is published
+- **Tag:** [auto-e2e] · drive=graph · source: [EVENT_FLOW § A web document](../EVENT_FLOW.md#a-web-document)
+- **Setup:** two feeds; the source answering the first with two documents and the second with one, twice; the store
+  answering `stored`; two sleeps let by, the third cancelled; the clock at 00:15, then 00:30
+- **Action:** the poll runs to its cancellation
+- **Assert:**
+  - action: three sleeps of `15 min` asked for, the first before any fetch; each feed fetched once per poll, in order —
+    four fetches; the store offered every document with the cutoff `wake-up − 60 min`
+  - metrics: `web_items_total{status="stored"} += 6`; `duplicate` and `error` unchanged
+  - action: six `WebContentEvent` published — three under `0000000000000001`, three under `0000000000000002`
+  - log: one `Debug` line per poll — `web: poll trace_id=0000000000000001 feeds=2 stored=3 duplicate=0 error=0`
+
+### E2E-WEB-14 — A repeat inside the dedup window stores and publishes nothing; outside it, a changed excerpt is new
+- **Tag:** [auto-e2e] · drive=graph · source: [EVENT_FLOW § A web document](../EVENT_FLOW.md#a-web-document),
+  [MEMORY § Schema](../MEMORY.md#schema)
+- **Setup:** the feed `https://example.com/feed`; the real store on a temp file; the source answering two documents at
+  00:15, the same two at 00:30 and at 02:15, then the first with a changed excerpt at 04:15; four sleeps let by
+- **Action:** the poll runs to its cancellation
+- **Assert:**
+  - metrics: `web_items_total{status="stored"} += 3` and `status="duplicate" += 5`; `error` unchanged
+  - action: three `WebContentEvent` published — the two of the first poll, the changed one under `0000000000000004`
+  - db: `web_documents` holds `3` rows; `recent_web_documents(10)` answers the changed one first, `source_url` the
+    feed's address and `canonical_url` empty
+
+### E2E-WEB-15 — A store failure is one Warn and one counter, and the poll goes on at the next interval
+- **Tag:** [auto-e2e] · drive=graph · source: [EVENT_FLOW § A web document](../EVENT_FLOW.md#a-web-document)
+- **Setup:** one feed; the store refusing the first save with `storage_query_fail` and storing the next; the source
+  answering one document per poll; two sleeps let by
+- **Action:** the poll runs to its cancellation
+- **Assert:**
+  - metrics: `web_items_total{status="error"} += 1`, then `status="stored" += 1`; `duplicate` unchanged
+  - action: the feed fetched once per poll — two fetches, none between them; one `WebContentEvent`, under
+    `0000000000000002`
+  - log: one `Warn` line `web: WEB_DOCUMENT_UNSTORED trace_id=0000000000000001 code=storage_query_fail — the poll goes
+    on`; no line carries the address, the title or the text

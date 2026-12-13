@@ -66,6 +66,10 @@ public:
     /* The body bytes this process read from the web, by the size of each 2xx answer it took; a refused or a failed
        fetch adds nothing. */
     virtual void web_bytes(std::uint64_t /*bytes*/) {}
+    /* One document the poll offered the store, by what became of it: a new row and a published event, a repeat the
+       dedup window or an unchanged excerpt refused, or a store refusal. The address and the title never reach a
+       metric. */
+    virtual void web_item(WebItemStatus /*status*/) {}
     /* `ok` also stamps the last-sent time. */
     virtual void message_sent(SendStatus /*status*/) {}
     /* Brain handling time: message received -> reply published. */

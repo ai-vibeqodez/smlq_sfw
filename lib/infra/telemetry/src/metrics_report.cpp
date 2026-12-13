@@ -91,6 +91,10 @@ void Telemetry::web_bytes(std::uint64_t bytes) {
     impl_->web_bytes->Increment(static_cast<double>(bytes));
 }
 
+void Telemetry::web_item(core::WebItemStatus status) {
+    impl_->web_items.at(static_cast<std::size_t>(status))->Increment();
+}
+
 void Telemetry::message_sent(core::SendStatus status) {
     impl_->sent.at(static_cast<std::size_t>(status))->Increment();
     if (status == core::SendStatus::ok) impl_->health.stamp_sent();

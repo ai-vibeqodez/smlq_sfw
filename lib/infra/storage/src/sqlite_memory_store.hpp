@@ -68,6 +68,11 @@ public:
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::vector<core::NoteHit>, core::Error>>
     similar_notes(core::TraceId trace_id, core::ChatId chat_id, std::string model, std::vector<float> query,
                   std::size_t limit) override;
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<bool, core::Error>>
+    save_web_document(core::TraceId trace_id, core::web::ContentDocument document,
+                      core::Timestamp dedup_cutoff) override;
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::vector<core::web::ContentDocument>, core::Error>>
+    recent_web_documents(core::TraceId trace_id, std::size_t limit) override;
 
 private:
     std::expected<void, core::Error> save_now(const core::TraceId& trace_id, const core::MemoryMessage& message);
@@ -105,6 +110,11 @@ private:
     std::expected<std::vector<core::NoteHit>, core::Error>
     similar_notes_now(const core::TraceId& trace_id, core::ChatId chat_id, const std::string& model,
                       const std::vector<float>& query, std::size_t limit);
+    std::expected<bool, core::Error> save_web_document_now(const core::TraceId& trace_id,
+                                                           const core::web::ContentDocument& document,
+                                                           core::Timestamp dedup_cutoff);
+    std::expected<std::vector<core::web::ContentDocument>, core::Error>
+    recent_web_documents_now(const core::TraceId& trace_id, std::size_t limit);
 
     /* The one place a SQLite failure becomes a `core::Error`: it classifies the code, logs the line and counts
        `sqlite_errors_total`. The caller still reports the operation's own outcome. */

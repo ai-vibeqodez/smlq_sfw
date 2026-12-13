@@ -1,5 +1,5 @@
-/** @file metrics_web.cpp The web source's three families — its fetches by outcome, a fetch's time and the body bytes
-    read from the web — built into the registry metrics.cpp creates */
+/** @file metrics_web.cpp The web's families — the source's fetches by outcome, a fetch's time and the body bytes read
+    from the web, and the poll's offered documents by what became of them — built into the registry metrics.cpp creates */
 
 /* Split from metrics.cpp by the 500-line ceiling, as metrics_image.cpp was: the families one feature reports are one
    responsibility, apart from the exposer and from the calls a domain makes. */
@@ -39,6 +39,17 @@ void Telemetry::build_web_families(Impl& impl) {
                           .Help("Body bytes read from the web, by the size of each 2xx answer taken")
                           .Register(*impl.registry)
                           .Add({});
+    /* One document the poll offered the store, one outcome: a repeat is the ordinary answer of a quiet feed, so the
+       series exist before the first poll and an operator reads stored against duplicate. The address is never a
+       label. */
+    auto& items = prometheus::BuildCounter()
+                      .Name("web_items_total")
+                      .Help("Documents the feed poll offered the store: stored, duplicate (the dedup window or an "
+                            "unchanged excerpt) or error")
+                      .Register(*impl.registry);
+    for (const auto status : kWebItemStatuses) {
+        impl.web_items.at(static_cast<std::size_t>(status)) = &items.Add({{"status", label(status)}});
+    }
 }
 
 } // namespace aw::smlq_sfw::telemetry

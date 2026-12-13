@@ -228,7 +228,7 @@ std::expected<std::unique_ptr<Graph>, int> build_graph(const core::Config& confi
        could fetch. A transport of its own, for the same reason as the three above. Every address it is asked for,
        and every hop of a redirect, is held to core's public-HTTPS rule; the section's feeds are the only addresses
        read as feeds; one fetch is bounded by the section's deadline and body cap, and a document by the contract's
-       text cap. The poller of the Web phase's next task is its caller; the graph holds it for that. */
+       text cap. The poll built beside it is its caller. */
     if (config.web.enabled) {
         infra::web::WebSourceOptions web;
         web.feeds = config.web.feeds;
@@ -242,6 +242,15 @@ std::expected<std::unique_ptr<Graph>, int> build_graph(const core::Config& confi
         graph->web =
             std::make_shared<infra::web::WebContentSource>(std::move(web_transport), std::move(web), graph->telemetry,
                                                            [] { return std::chrono::steady_clock::now(); });
+        /* Its poller, over the same feeds and the section's dedup window: the one caller of the source until a turn
+           may name an address. One coroutine on the pool, cancelled and joined at shutdown like the retention job. */
+        graph->web_ingest = std::make_unique<WebIngest>(
+            graph->web, graph->memory, graph->bus, graph->telemetry, config.web.feeds,
+            std::chrono::minutes{config.web.dedup_minutes}, [] { return std::chrono::system_clock::now(); },
+            [](std::chrono::milliseconds delay, aw::tpl::threading::CancellationToken token) {
+                return aw::tpl::threading::tasks::async_sleep(delay, token);
+            },
+            core::make_random_trace_id_fn());
     }
     /* The tool executor: the domain owns the registry, the validation and the execution, the root only hands it the
      * channel's read side, the bus, the store and the client, and the catalog is the tools that build ships. The raw

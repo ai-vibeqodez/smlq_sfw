@@ -11,6 +11,7 @@
 #include "wiring/memory_writer.hpp"
 #include "wiring/retention.hpp"
 #include "wiring/turn_intake.hpp"
+#include "wiring/web_ingest.hpp"
 
 #include "core/image/iimage_generator.hpp"
 #include "core/media/imedia.hpp"
@@ -42,10 +43,10 @@ struct RunState {
     StopSource* stop_source;
 };
 
-/* The collaborators one run owns, in the order the shutdown disposes of them: the deferred tick, the proactive tick and
-   the turn intake are cancelled before the orchestrator stops, the orchestrator stops before the bus drains, the
-   tool executor's photo jobs end next, the writer's subscriptions are cancelled before the final drain, the channel
-   stops last, and the root's channel-error subscription is cancelled after the final drain. */
+/* The collaborators one run owns, in the order the shutdown disposes of them: the web poll, the deferred tick, the
+   proactive tick and the turn intake are cancelled before the orchestrator stops, the orchestrator stops before the bus
+   drains, the tool executor's photo jobs end next, the writer's subscriptions are cancelled before the final drain, the
+   channel stops last, and the root's channel-error subscription is cancelled after the final drain. */
 struct Graph {
     std::shared_ptr<core::ITelemetry> telemetry;
     std::shared_ptr<aw::tobus::IEventBus> bus;
@@ -76,6 +77,9 @@ struct Graph {
     /* The web source, built only while `web.enabled` is on: the allowlisted fetcher behind `core`'s query, reading
        the `web` section's feeds, deadline and body cap. Empty, and nothing is ever fetched from the web. */
     std::shared_ptr<core::web::IWebContentSource> web;
+    /* Its poller, built with the source and only with it: the root's third publisher — one `WebContentEvent` per
+       document the store kept — so the run owns its coroutine and cancels it before Brain stops. */
+    std::unique_ptr<WebIngest> web_ingest;
     std::unique_ptr<core::channel::IChannel> channel;
     std::unique_ptr<brain::Orchestrator> orchestrator;
     /* The engine that writes first: it publishes one intent and subscribes to nothing, so it is not one of the

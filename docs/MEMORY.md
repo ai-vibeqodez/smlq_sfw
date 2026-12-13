@@ -25,12 +25,14 @@ time behind a mutex, so the same thread never runs two statements at once. The r
 `IMemoryStore::facts_for` (the facts at or above a confidence floor, newest first),
 `IMemoryStore::current_personality` (the newest approved profile with its examples),
 `IMemoryStore::mood_state` (one chat's mood, or none), `IMemoryStore::notes_matching` (a chat's notes by keyword,
-newest first) and `IMemoryStore::similar_notes` (the notes by meaning); the write surface is `IMemoryStore::save`
+newest first), `IMemoryStore::similar_notes` (the notes by meaning) and `IMemoryStore::recent_web_documents` (the
+newest fetched web documents, newest first); the write surface is `IMemoryStore::save`
 (idempotent), `attach_media_text` (the transcript or description of a media message, upserted by its ids),
 `save_embedding` (the vector that follows a save), `upsert_fact` (the fact store, the one write Brain makes itself:
 only the handler knows what the extraction accepted), `save_personality_profile` (the operator's approval — an append,
-never an edit), `save_mood_state` (one row per chat, replaced), `save_note` (the next note of a chat) and
-`save_note_embedding` (the vector that follows a note), and `remove_older_than` for retention.
+never an edit), `save_mood_state` (one row per chat, replaced), `save_note` (the next note of a chat),
+`save_note_embedding` (the vector that follows a note), `save_web_document` (a fetched document, refused as a repeat
+inside the dedup window) and `remove_older_than` for retention.
 
 **Migrations.** `PRAGMA user_version` counts the migrations that ran. One migration is one file under
 `lib/infra/storage/src/migrations/`, named after what it creates and holding both halves: its `up` statements and the
@@ -38,8 +40,8 @@ never an edit), `save_mood_state` (one row per chat, replaced), `save_note` (the
 its own transaction, recording `user_version` in that same transaction. A step is appended, never edited: a shipped
 file already ran the earlier ones. The list is Memory's `conversation_messages`, Recall's `embeddings`, Facts'
 `facts`, History import's `import_cursor`, Personality's `personality_profile` and `personality_example`, Mood's
-`mood_state`, Tracing's `turn_traces`, Media's `kind` column, and Notes' `notes` and `note_embeddings` tables; later
-phases append their files the same way — Web's `web_documents`, Contacts' audit and confirmation tables. A file whose
+`mood_state`, Tracing's `turn_traces`, Media's `kind` column, Notes' `notes` and `note_embeddings` tables and Web's
+`web_documents`; later phases append their files the same way — Contacts' audit and confirmation tables. A file whose
 version is past this build's list is refused with `memory_schema_error`, never written. `rollback_to` runs the `down`
 statements newest first; the bot itself only migrates up, so rollback is the restore drill and the test that keeps
 every `down` inverse of its `up`.
@@ -152,6 +154,16 @@ CREATE TABLE note_embeddings (
   vector BLOB NOT NULL,
   created_at TEXT NOT NULL
 );
+
+CREATE TABLE web_documents (
+  id INTEGER PRIMARY KEY,
+  url_hash TEXT NOT NULL,
+  source_url TEXT NOT NULL,
+  title TEXT NOT NULL,
+  excerpt TEXT NOT NULL,
+  fetched_at TEXT NOT NULL
+);
+CREATE INDEX web_documents_hash_time_idx ON web_documents (url_hash, fetched_at DESC);
 ```
 
 - `message_id` is Telegram's own id in both directions. A reply's id exists only in the send outcome, so the channel
@@ -221,6 +233,16 @@ CREATE TABLE note_embeddings (
   no retention job has to know about it. `model`, `dimension`, `vector` and `created_at` follow the message
   embeddings' rules, and the semantic read ranks the chat's newest 500 embedded notes of the query's own model and
   size ([§ Notes](#notes)).
+- `web_documents` is a fetched document as the store keeps it — metadata and an excerpt, never a raw page: the body is
+  bounded and stripped before it is a document, so the table holds no HTML and nothing past 12,000 code points.
+  `url_hash` is the SHA-256 of the canonical address (an item's own link), `source_url` the address it was fetched
+  from (the feed's, for an item) and `fetched_at` the fetch's instant on the poll's clock, in the same fixed-width form.
+  The index serves the one statement that is both the dedup lookup and the insert: a document is a repeat — nothing
+  written, nothing published — when a row of its address was fetched at or after `web.dedup_minutes` before the poll,
+  or when any row of that address holds the same excerpt; a changed excerpt outside the window is a new row, and the
+  same canonical address through another feed is the same document. The canonical address is not read back:
+  `recent_web_documents` answers the source address as the provenance
+  ([EVENT_FLOW § A web document](EVENT_FLOW.md#a-web-document)).
 
 ## Notes
 

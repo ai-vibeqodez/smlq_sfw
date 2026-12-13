@@ -97,6 +97,9 @@ inline constexpr std::array<core::GeneratedMediaKind, 2> kGeneratedMediaKinds{co
 inline constexpr std::array<core::WebFetchStatus, 4> kWebFetchStatuses{
     core::WebFetchStatus::ok, core::WebFetchStatus::rejected, core::WebFetchStatus::error,
     core::WebFetchStatus::timeout};
+/* The poll's family: one offered document's outcome — a new row, a repeat the store refused, a store failure. */
+inline constexpr std::array<core::WebItemStatus, 3> kWebItemStatuses{
+    core::WebItemStatus::stored, core::WebItemStatus::duplicate, core::WebItemStatus::error};
 /* The processing path is the presence pause plus the generation, and a generation may run to its 45-second
    deadline: the histogram has to resolve that range, or every slow reply lands in +Inf. */
 inline constexpr std::array<double, 16> kProcessingBuckets{0.001, 0.005, 0.01, 0.025, 0.05, 0.1,  0.25, 0.5,
@@ -313,6 +316,10 @@ inline const char* label(core::GeneratedMediaKind kind) {
 
 inline const char* label(core::WebFetchStatus status) {
     return core::web_fetch_status_name(status).data();
+}
+
+inline const char* label(core::WebItemStatus status) {
+    return core::web_item_status_name(status).data();
 }
 
 } // namespace aw::smlq_sfw::telemetry

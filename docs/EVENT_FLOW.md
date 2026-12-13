@@ -391,15 +391,26 @@ has no crawler, follows no link inside a page, and reads RSS only for the feeds 
    the transport cut at the body cap.
 4. **The document.** A `ContentDocument`: the title, the source address (the one asked for; a feed's own address for an
    item), the canonical address (`rel=canonical` when it names an HTTPS one, else the final one; an item's link), the
-   excerpt and the fetch time. A configured feed is one document per item, at most 50, the first as listed. The
-   publisher of `WebContentEvent{trace_id, document}` and the store that keeps it — the canonical address hashed for
-   deduplication inside `web.dedup_minutes` — are the next tasks of the phase.
+   excerpt and the fetch time. A configured feed is one document per item, at most 50, the first as listed.
+5. **The poll.** `app::wiring::WebIngest` — the run's own coroutine, built only while `web.enabled` is on, cancelled
+   and joined at shutdown beside the two ticks — reads every configured feed once every fifteen minutes on the
+   injected clock, the first pass one interval after start: a restart is not a reason to read every feed again. Each
+   document goes to `IMemoryStore::save_web_document` with the cutoff `wake-up − web.dedup_minutes`, and the store's one
+   statement is both the lookup and the insert ([MEMORY § Schema](MEMORY.md#schema)): a document whose canonical address
+   (SHA-256) the store holds, fetched inside the window or with the same excerpt, is a repeat — nothing written, nothing
+   published — and a new one is a row of `web_documents` followed by one `WebContentEvent{trace_id, document}` on the
+   bus, under the poll's trace. A feed the source could not answer is already its one Warn and its one counter; a
+   store refusal is one `WEB_DOCUMENT_UNSTORED` `Warn` naming the code and the poll goes on at its next interval, never a
+   tight retry. A pass that is storing when the cancellation lands finishes the fetch it is in under the source's
+   deadline and skips the feeds after it.
 
 A rejected page is one `WEB_CONTENT_REJECTED` `Warn` naming the host and the reason, and one
 `web_fetch_total{status="rejected"}`; a fetch that could not be answered is one `WEB_FETCH_FAIL` `Warn` and `error`, or
-`timeout` when the deadline ended it ([RUNTIME § Health endpoint](RUNTIME.md#health-endpoint)). Neither is ever a
-retried job, and neither record carries the page: a host is the most any line names. The text is data a page authored —
-it reaches a prompt as a quoted document with its source, never as an instruction.
+`timeout` when the deadline ended it. The poll counts every document it offered the store as
+`web_items_total{status="stored|duplicate|error"}` and writes one `Debug` line per pass with the three counts
+([RUNTIME § Health endpoint](RUNTIME.md#health-endpoint)). None of them is ever a retried job, and no record carries the
+page, its title or its address: a host is the most any line names. The text is data a page authored — it reaches a
+prompt as a quoted document with its source, never as an instruction.
 
 ## Every arrow is an event
 

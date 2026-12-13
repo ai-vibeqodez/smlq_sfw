@@ -13,6 +13,7 @@
 
 #include "core/error.hpp"
 #include "core/types.hpp"
+#include "core/web/iweb_content_source.hpp"
 
 #include <aw/tpl/threading/tasks/task.hpp>
 
@@ -234,6 +235,19 @@ public:
        embedded notes only. A note whose stored model or dimension differs from the query's is skipped, never compared. */
     [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<std::vector<NoteHit>, Error>>
     similar_notes(TraceId trace_id, ChatId chat_id, std::string model, std::vector<float> query, std::size_t limit) = 0;
+
+    /* Stores one web document — metadata and an excerpt, never a page — under a hash of its canonical address, unless
+       the store already holds it: a row of the same address fetched at or after `dedup_cutoff` is a repeat inside the
+       window `web.dedup_minutes` names, and a row of the same address with an unchanged excerpt is the same document
+       whatever its age. Either way nothing is written and the answer is false; a new address, or a changed excerpt
+       outside the window, is a new row and true. The cutoff is the poll's clock, so a test never needs the store's. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<bool, Error>>
+    save_web_document(TraceId trace_id, web::ContentDocument document, Timestamp dedup_cutoff) = 0;
+
+    /* The newest `limit` stored web documents, newest first; a zero limit answers none. `canonical_url` comes back
+       empty: the address is kept hashed, as the dedup key, and `source_url` is the provenance a reader shows. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<std::vector<web::ContentDocument>, Error>>
+    recent_web_documents(TraceId trace_id, std::size_t limit) = 0;
 };
 
 } // namespace aw::smlq_sfw::core

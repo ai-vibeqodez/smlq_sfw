@@ -97,8 +97,10 @@ TEST_CASE("app: the graph builds with the tool executor, the image generator and
     REQUIRE(dynamic_cast<const aw::smlq_sfw::infra::speech::WyomingTtsClient*>(tts.get()) != nullptr);
 
     /* The web source is absent while `web.enabled` is off — the default, and the documented "no web": nothing is
-       built that could fetch. On, with a feed, it is `infra::web`'s client reading the section. */
+       built that could fetch, and no poll is built that could ask it. On, with a feed, it is `infra::web`'s client
+       reading the section, and the poll that reads the feeds into the store is built beside it. */
     REQUIRE((*graph)->web == nullptr);
+    REQUIRE((*graph)->web_ingest == nullptr);
     core::Config reading = config;
     reading.web.enabled = true;
     reading.web.feeds = {"https://example.com/feed"};
@@ -112,6 +114,7 @@ TEST_CASE("app: the graph builds with the tool executor, the image generator and
     INFO("build_graph exit code " << (reader ? 0 : reader.error()));
     REQUIRE(reader.has_value());
     REQUIRE(dynamic_cast<const aw::smlq_sfw::infra::web::WebContentSource*>((*reader)->web.get()) != nullptr);
+    REQUIRE((*reader)->web_ingest != nullptr);
 
     core::Config silent = config;
     silent.voice.enabled = false;

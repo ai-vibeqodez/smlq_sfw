@@ -86,7 +86,13 @@ struct Harness {
             });
     }
 
-    ~Harness() { executor->stop(); }
+    /* The executor stops first — it is the last publisher of a command — and the bus is drained after it: a delivery
+       still running on the pool is finished before the vectors it writes into are gone, so a case that never asked
+       what the bus heard still tears down in order. */
+    ~Harness() {
+        executor->stop();
+        bus->drain().wait();
+    }
 
     [[nodiscard]] std::expected<core::ToolResult, core::Error> call(std::string arguments, core::UserId sender,
                                                                     core::MessageId message = kMessage) const {

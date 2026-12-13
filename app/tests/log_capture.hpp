@@ -13,6 +13,7 @@
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -41,6 +42,19 @@ public:
         const auto found = std::ranges::find_if(
             lines, [&](const std::string& line) { return line.contains(what) && line.starts_with("[warning] "); });
         return found == lines.end() ? std::string{} : *found;
+    }
+
+    /* How many Warns contain `what`: "one Warn" is asserted as a count, not as the first line found. */
+    [[nodiscard]] std::size_t count_warnings_containing(std::string_view what) {
+        const auto lines = sink_->lines();
+        return static_cast<std::size_t>(std::ranges::count_if(
+            lines, [&](const std::string& line) { return line.contains(what) && line.starts_with("[warning] "); }));
+    }
+
+    /* True when any line, at any level, contains `what`: what the code must never log is asserted this way. */
+    [[nodiscard]] bool any_line_contains(std::string_view what) {
+        const auto lines = sink_->lines();
+        return std::ranges::any_of(lines, [what](const std::string& line) { return line.contains(what); });
     }
 
 private:

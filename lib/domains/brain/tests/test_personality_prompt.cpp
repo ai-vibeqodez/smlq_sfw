@@ -119,6 +119,15 @@ struct Store final : core::IMemoryStore {
     similar_notes(core::TraceId, core::ChatId, std::string, std::vector<float>, std::size_t) override {
         co_return std::vector<core::NoteHit>{};
     }
+    /* The web documents: not what this case scripts, so a document is "stored" and the read is empty. */
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<bool, core::Error>>
+    save_web_document(core::TraceId, core::web::ContentDocument, core::Timestamp) override {
+        co_return true;
+    }
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::vector<core::web::ContentDocument>, core::Error>>
+    recent_web_documents(core::TraceId, std::size_t) override {
+        co_return std::vector<core::web::ContentDocument>{};
+    }
 };
 
 /* The model, scripted: records the messages it was asked and answers one fixed reply — and the mood proposal, which

@@ -58,6 +58,10 @@ TEST_CASE("telemetry: media, hearing, seeing and speech are counted by kind and 
         REQUIRE(has(text, R"(web_fetch_total{status="timeout"} 0)"));
         REQUIRE(has(text, "web_fetch_latency_seconds_count 0"));
         REQUIRE(has(text, "web_bytes 0\n"));
+        /* The poll's family exists before the first poll: every outcome of a document it offered the store. */
+        REQUIRE(has(text, R"(web_items_total{status="stored"} 0)"));
+        REQUIRE(has(text, R"(web_items_total{status="duplicate"} 0)"));
+        REQUIRE(has(text, R"(web_items_total{status="error"} 0)"));
         /* The image generator's four exist before the first picture is asked for: one series per outcome, the job's
            time, the queue's depth and the one kind of generated media this build can send. */
         REQUIRE(has(text, R"(image_generation_total{status="ok"} 0)"));
@@ -182,5 +186,20 @@ TEST_CASE("telemetry: media, hearing, seeing and speech are counted by kind and 
         REQUIRE(has(text, R"(image_job_latency_seconds_bucket{le="1"} 0)"));
         REQUIRE(has(text, "image_job_queue_depth 2\n"));
         REQUIRE(has(text, R"(generated_media_bytes{kind="image"} 4096)"));
+    }
+
+    /* A polled document is counted by what the store did with it: a repeat is the ordinary answer of an unchanged
+       feed, a store failure the one an operator looks for. */
+    SECTION("a polled document moves its counter under its outcome") {
+        telemetry.web_item(core::WebItemStatus::stored);
+        telemetry.web_item(core::WebItemStatus::duplicate);
+        telemetry.web_item(core::WebItemStatus::duplicate);
+        telemetry.web_item(core::WebItemStatus::error);
+        const auto text = telemetry.render();
+        REQUIRE(has(text, R"(web_items_total{status="stored"} 1)"));
+        REQUIRE(has(text, R"(web_items_total{status="duplicate"} 2)"));
+        REQUIRE(has(text, R"(web_items_total{status="error"} 1)"));
+        /* The poll moves no fetch counter: the source counted the fetch already. */
+        REQUIRE(has(text, R"(web_fetch_total{status="ok"} 0)"));
     }
 }

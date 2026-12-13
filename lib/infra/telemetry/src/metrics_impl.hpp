@@ -66,6 +66,8 @@ struct Telemetry::Impl {
     std::array<prometheus::Counter*, kWebFetchStatuses.size()> web_fetches{};
     prometheus::Histogram* web_fetch_latency = nullptr;
     prometheus::Counter* web_bytes = nullptr;
+    /* The poll's one: every document it offered the store, by what became of it. */
+    std::array<prometheus::Counter*, kWebItemStatuses.size()> web_items{};
     std::array<prometheus::Counter*, kSendStatuses.size()> sent{};
     prometheus::Histogram* processing = nullptr;
     std::array<prometheus::Counter*, kLlmStatuses.size()> llm{};
