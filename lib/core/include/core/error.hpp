@@ -106,6 +106,11 @@ enum class ErrorCode : std::uint16_t {
     /* The model asked for more calls in one round than the loop executes (four). The extra calls are answered with
        this error result and never run. */
     tool_calls_exceeded = 705,
+    /* A call named a chat or a user outside the turn's scope — anything but the triggering chat and its sender. The
+       executor's one guard refuses it before any provider runs, so no query and no command reaches a chat the message
+       did not come from (RULE-ACCESS-09); the management path of RULE-ACCESS-08 answers with the same code. An error
+       result the model reads, never a failed turn. */
+    invalid_operation = 706,
 
     // HTTP transport errors (8xx)
     /* No HTTP response arrived: DNS, connect, reset, or a libcurl option the process refused. What that means for a

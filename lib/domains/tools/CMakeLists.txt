@@ -14,6 +14,7 @@ aw_smlq_sfw__add_domain(tools
         src/providers/view_messages_around.cpp
         src/registry/tool_registry.cpp
         src/validate/arguments.cpp
+        src/validate/scope.cpp
     TEST_SOURCES
         tests/test_channel_tools.cpp
         tests/test_executor.cpp

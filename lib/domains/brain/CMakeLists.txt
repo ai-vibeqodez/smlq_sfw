@@ -57,6 +57,7 @@ aw_smlq_sfw__add_domain(brain
         tests/test_proactive_turn.cpp
         tests/test_turn.cpp
         tests/test_reply_style.cpp
+        tests/test_scope.cpp
         tests/test_seeing.cpp
         tests/test_tool_index.cpp
         tests/test_tools.cpp

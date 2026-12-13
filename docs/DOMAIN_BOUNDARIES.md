@@ -84,10 +84,13 @@ implementation instead of the caller; `tools::create_tool_executor` is the only 
 is the only caller.
 
 The executor owns what every tool shares — the argument gate (a call whose arguments are not a JSON object is
-`tool_arguments_invalid` before any provider runs), the per-call deadline taken from `ToolInvocation::timeout` and the 8
-KiB result cap, cut at a code point boundary — so a provider owns only its own fields, its own range checks and its
-answer; a call's failure is one stable `ErrorCode` (`tool_unknown`, `tool_arguments_invalid`, `tool_timeout`,
-`tool_unavailable`) and one log line carrying the trace, the tool and the code, never the arguments or the result. A
+`tool_arguments_invalid` before any provider runs), the scope guard (an argument named `chat_id` or `user_id` that
+carries anything but the turn's own chat or its sender is `invalid_operation` before any provider runs, with one
+`Warn` and `tool_scope_refused_total{tool}`, [RULE-ACCESS-09](DOMAIN_RULES.md)), the per-call deadline taken from
+`ToolInvocation::timeout` and the 8 KiB result cap, cut at a code point boundary — so a provider owns only its own
+fields, its own range checks and its answer; a call's failure is one stable `ErrorCode` (`tool_unknown`,
+`tool_arguments_invalid`, `tool_timeout`, `tool_unavailable`) and one log line carrying the trace, the tool and the
+code, never the arguments or the result. A
 provider whose call answers before its work does — `take_photo`, whose picture is minutes of rendering — tracks that work
 and ends it in its `stop()`, which the executor's own forwards once the lane that issued the calls has stopped; a
 provider whose every call ends with `execute` needs nothing there, `record_audio` included, since a synthesis is

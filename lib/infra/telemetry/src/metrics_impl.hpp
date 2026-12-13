@@ -126,6 +126,8 @@ struct Telemetry::Impl {
     /* Two dimensions: the tool's bounded label and the call's outcome. */
     std::array<std::array<prometheus::Counter*, kToolStatuses.size()>, kToolNames.size()> tool_calls{};
     std::array<prometheus::Histogram*, kToolNames.size()> tool_latency{};
+    /* The scope guard's own family: one series per tool label. */
+    std::array<prometheus::Counter*, kToolNames.size()> tool_scope_refused{};
     /* The retrieval metatool's own family: one series per ranking outcome. */
     std::array<prometheus::Counter*, kToolLookupStatuses.size()> tool_lookups{};
     /* Declared last: the HTTP server stops first, before anything it reads is destroyed. */

@@ -89,6 +89,8 @@ std::string_view Error::code_name() const noexcept {
         return "tool_rounds_exceeded";
     case ErrorCode::tool_calls_exceeded:
         return "tool_calls_exceeded";
+    case ErrorCode::invalid_operation:
+        return "invalid_operation";
     case ErrorCode::http_unavailable:
         return "http_unavailable";
     case ErrorCode::http_timeout:

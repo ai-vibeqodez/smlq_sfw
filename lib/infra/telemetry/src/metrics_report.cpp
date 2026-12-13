@@ -137,6 +137,10 @@ void Telemetry::observe_tool_execution(core::ToolName tool, std::chrono::duratio
     impl_->tool_latency.at(static_cast<std::size_t>(tool))->Observe(elapsed.count());
 }
 
+void Telemetry::tool_scope_refused(core::ToolName tool) {
+    impl_->tool_scope_refused.at(static_cast<std::size_t>(tool))->Increment();
+}
+
 void Telemetry::tool_lookup(core::ToolLookupStatus status) {
     impl_->tool_lookups.at(static_cast<std::size_t>(status))->Increment();
 }

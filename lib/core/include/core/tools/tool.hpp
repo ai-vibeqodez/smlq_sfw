@@ -57,9 +57,11 @@ struct ToolCatalog {
     std::vector<ToolSpec> specs;
 };
 
-/* One execution: whose turn asked, under whose authority, with what deadline. `trace_id` comes first so the struct
-   can travel as the body of a command when execution moves to its own container; the chat is the triggering chat, so
-   a tool's scope is a property of what it is handed rather than of each provider's discipline. */
+/* One execution: whose turn asked, under what scope and authority, with what deadline. `trace_id` comes first so the
+   struct can travel as the body of a command when execution moves to its own container; the chat is the triggering
+   chat — in a private conversation its id is the peer the chat is with — and `sender_user_id` is whose authority the
+   call carries, so a tool's scope is a property of what it is handed rather than of each provider's discipline, and
+   the executor's guard refuses an argument that names any other chat or user (docs/DOMAIN_RULES.md, RULE-ACCESS-09). */
 struct ToolInvocation {
     TraceId trace_id;
     ChatId chat_id{};

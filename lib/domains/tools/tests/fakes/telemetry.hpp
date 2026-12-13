@@ -4,7 +4,7 @@
 #ifndef TOOLS_TESTS_FAKES_TELEMETRY_HPP
 #define TOOLS_TESTS_FAKES_TELEMETRY_HPP
 
-/* The tools domain reports two things about a call, and a case pins both by the bounded label — the enum, never a
+/* The tools domain reports three things about a call, and a case pins each by the bounded label — the enum, never a
    name the model wrote. Everything else `ITelemetry` offers is the base class's no-op. */
 
 #include "core/telemetry/itelemetry.hpp"
@@ -19,6 +19,7 @@ namespace tools_test {
 struct RecordingTelemetry final : aw::smlq_sfw::core::ITelemetry {
     std::vector<std::pair<aw::smlq_sfw::core::ToolName, aw::smlq_sfw::core::ToolStatus>> calls;
     std::vector<aw::smlq_sfw::core::ToolName> observed;
+    std::vector<aw::smlq_sfw::core::ToolName> scope_refused;
 
     void tool_call(aw::smlq_sfw::core::ToolName tool, aw::smlq_sfw::core::ToolStatus status) override {
         calls.emplace_back(tool, status);
@@ -27,6 +28,8 @@ struct RecordingTelemetry final : aw::smlq_sfw::core::ITelemetry {
     void observe_tool_execution(aw::smlq_sfw::core::ToolName tool, std::chrono::duration<double>) override {
         observed.push_back(tool);
     }
+
+    void tool_scope_refused(aw::smlq_sfw::core::ToolName tool) override { scope_refused.push_back(tool); }
 };
 
 } // namespace tools_test

@@ -86,9 +86,16 @@ ROWS += [
      "**A tool acts where its message was.** A tool call executes only on the chat of the message that triggered it, "
      "with that sender's authority: a query returns that chat's messages and no other chat's, a tool that changes "
      "Telegram state goes through the owner-command path of RULE-ACCESS-08, and a tool result the model asked for is "
-     "never published as a message (DOMAIN_BOUNDARIES.md § The tool contract crosses as a query).",
-     "`ToolExecutor::execute`; the seven providers (tools/src/providers/); `SetReactionCommand` "
-     "(core/events/messaging.hpp); `ChannelQueries` (channel_tg/src/queries/)", "implemented",
+     "never published as a message (DOMAIN_BOUNDARIES.md § The tool contract crosses as a query). The scope is "
+     "checked before any provider runs: an argument named `chat_id` or `user_id` — the two names a tool that takes a "
+     "target uses — must carry the turn's chat or its sender as an integer, and anything else is `invalid_operation` "
+     "(706), one `Warn`, `tool_scope_refused_total{tool}` and no query or command at all. Every chat-scoped read of "
+     "the turn — the stored window, the recall, the facts, the notes a tool reads, the mood and standing rows — carries "
+     "the turn's chat, so no chat's conversation, facts or notes reach another chat's prompt or tool result; the web "
+     "chunks are the operator's shared knowledge and are outside this scope.",
+     "`ToolExecutor::run`; `scope_violation` (tools/src/validate/scope.cpp); the seven providers "
+     "(tools/src/providers/); `SetReactionCommand` (core/events/messaging.hpp); `ChannelQueries` "
+     "(channel_tg/src/queries/); `brain::TurnPipeline::run`", "implemented",
      [("queries: list_chats answers titles and metadata, in Telegram's order", None),
       ("queries: history_around reads the triggering chat only, and answers oldest first", None),
       ("queries: search_messages answers the triggering chat, at most 50, and passes the text", None),
@@ -98,6 +105,10 @@ ROWS += [
       ("tools: react_with_emoji marks the turn's own message, without the variation selector", None),
       ("tools: a reaction the chat does not offer is result text, and nothing is sent", None),
       ("tools: search_notes reads the triggering chat's notes alone", None),
+      ("tools: a call naming another chat or user is refused before the tool runs", None),
+      ("tools: a call naming the turn's own chat and sender reaches the tool", None),
+      ("tools: a two-chat store answers a search with the turn's chat alone", None),
+      ("brain: a prompt carries the turn's chat alone, and no other chat's recall or facts", None),
       ("channel_tg: a reaction command sends setMessageReactions for that chat and message", None)]),
 ]
 

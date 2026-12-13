@@ -3,6 +3,8 @@
 
 #include "core/tools/executor.hpp"
 #include "executor/tool_executor.hpp"
+#include "fakes/telemetry.hpp"
+#include "log_capture.hpp"
 #include "providers/tool_provider.hpp"
 #include "tools/tool_executor.hpp"
 
@@ -10,9 +12,11 @@
 #include <aw/tpl/threading/tasks/async_sleep.hpp>
 #include <aw/tpl/threading/tasks/task.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <spdlog/spdlog.h>
 #include <cstddef>
 #include <expected>
 #include <memory>
@@ -70,6 +74,24 @@ struct ProbeProvider final : tools::IToolProvider {
     execute(core::ToolInvocation invocation, nlohmann::json, threading::CancellationToken) override {
         runs->fetch_add(1);
         co_return core::ToolResult{invocation.call.id, answer, is_error};
+    }
+};
+
+/* A test-registered tool that would change state if it ran. The scope guard must be the executor's rather than each
+   tool's, so a tool this build does not ship is covered the moment it is registered — the case reads `ran` to prove
+   no out-of-scope call reached it. */
+struct ActProvider final : tools::IToolProvider {
+    std::shared_ptr<std::atomic<int>> ran = std::make_shared<std::atomic<int>>(0);
+
+    [[nodiscard]] std::vector<tools::CatalogEntry> tools() const override {
+        return {{core::ToolName::unknown,
+                 {"block_peer", "blocks the peer of this chat", R"({"type":"object","properties":{}})", {}}}};
+    }
+
+    [[nodiscard]] tasks::Task<std::expected<core::ToolResult, core::Error>>
+    execute(core::ToolInvocation invocation, nlohmann::json, threading::CancellationToken) override {
+        ran->fetch_add(1);
+        co_return core::ToolResult{invocation.call.id, R"({"ok":true})", false};
     }
 };
 
@@ -217,4 +239,68 @@ TEST_CASE("tools: a provider that throws is an unavailable tool, never a failed 
     const auto answered = executor->execute(call("broken", "{}"), threading::CancellationToken{}).result();
     REQUIRE_FALSE(answered);
     REQUIRE(answered.error().code == core::ErrorCode::tool_unavailable);
+}
+
+/* The turn's scope, refused before any tool runs: the four spells below are the ways an argument leaves it — another
+   chat, another user, and an id the wrong type — and each is one `invalid_operation` result the model reads, one Warn
+   naming the key, and one series under the registry's label. */
+TEST_CASE("tools: a call naming another chat or user is refused before the tool runs", "[tools][RULE-ACCESS-09]") {
+    auto telemetry = std::make_shared<tools_test::RecordingTelemetry>();
+    auto executor = std::make_shared<tools::ToolExecutor>(telemetry, steady_now);
+    auto act = std::make_unique<ActProvider>();
+    const auto ran = act->ran;
+    executor->add_provider(std::move(act));
+    tools_test::LogCapture capture;
+
+    const auto refusals = std::vector<std::string>{R"({"chat_id":555001})", R"({"user_id":555002})",
+                                                   R"({"chat_id":"424242"})", R"({"user_id":77.5})"};
+    for (const auto& arguments : refusals) {
+        const auto answered = executor->execute(call("block_peer", arguments), threading::CancellationToken{}).result();
+        REQUIRE(answered);
+        REQUIRE(answered->call_id == "call_1");
+        REQUIRE(answered->is_error);
+        REQUIRE(nlohmann::json::parse(answered->content).at("code") == "invalid_operation");
+    }
+
+    /* Nothing reached the tool, both counters name the registry's label, and no line carries a refused value. */
+    REQUIRE(ran->load() == 0);
+    REQUIRE(telemetry->scope_refused.size() == refusals.size());
+    REQUIRE(telemetry->calls.size() == refusals.size());
+    for (std::size_t index = 0; index < refusals.size(); ++index) {
+        REQUIRE(telemetry->scope_refused.at(index) == core::ToolName::unknown);
+        REQUIRE(telemetry->calls.at(index) == std::pair{core::ToolName::unknown, core::ToolStatus::refused});
+    }
+    const auto lines = capture.lines();
+    const auto refused_lines = std::ranges::count_if(lines, [](const std::string& line) {
+        return line.contains("tools: call refused") && line.starts_with("[warning] ");
+    });
+    REQUIRE(refused_lines == static_cast<std::ptrdiff_t>(refusals.size()));
+    for (const auto& line : lines) {
+        REQUIRE_FALSE(line.contains("555001"));
+        REQUIRE_FALSE(line.contains("555002"));
+        REQUIRE_FALSE(line.contains("424242"));
+        REQUIRE_FALSE(line.contains("77.5"));
+    }
+    const auto warn = capture.line_containing(spdlog::level::warn, "argument=chat_id");
+    REQUIRE_FALSE(warn.empty());
+    REQUIRE(warn.contains("trace_id=0123456789abcdef"));
+    REQUIRE(warn.contains("code=invalid_operation"));
+}
+
+TEST_CASE("tools: a call naming the turn's own chat and sender reaches the tool", "[tools][RULE-ACCESS-09]") {
+    auto telemetry = std::make_shared<tools_test::RecordingTelemetry>();
+    auto executor = std::make_shared<tools::ToolExecutor>(telemetry, steady_now);
+    auto act = std::make_unique<ActProvider>();
+    const auto ran = act->ran;
+    executor->add_provider(std::move(act));
+
+    const auto answered =
+        executor->execute(call("block_peer", R"({"chat_id":424242,"user_id":77})"), threading::CancellationToken{})
+            .result();
+    REQUIRE(answered);
+    REQUIRE_FALSE(answered->is_error);
+    REQUIRE(ran->load() == 1);
+    REQUIRE(telemetry->scope_refused.empty());
+    REQUIRE(telemetry->calls ==
+            std::vector<std::pair<core::ToolName, core::ToolStatus>>{{core::ToolName::unknown, core::ToolStatus::ok}});
 }

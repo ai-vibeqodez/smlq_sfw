@@ -299,7 +299,8 @@ points each. A note is never in a log line or a metric label, and the tools of t
 - **Its own table, its own retention.** `remove_older_than` deletes `conversation_messages` only, so a note outlives
   the conversation that buried it; the [Retention](#retention) job never touches it.
 - **Chat-scoped like a memory.** Every read takes a chat id and answers that chat's notes alone; crossing chats does
-  not exist as a query.
+  not exist as a query. The tools that ask are handed the turn's chat in `ToolInvocation`, and a call whose arguments
+  name another chat or user is refused before the tool runs ([RULE-ACCESS-09](DOMAIN_RULES.md)).
 - **Two bounds, both the store's.** The text is 1–2,000 code points (`note_text_invalid`) and a chat holds at most
   `kMaxNotesPerChat = 500` notes (`note_limit_reached`); the insert checks the per-chat count in the same statement it
   writes.
@@ -674,7 +675,10 @@ and nothing else. There is no retry — the next message is a better use of the 
 A reply burst embeds the last three turns of the conversation (the burst and the stored window, deduplicated) as one
 string, then asks the store for the best hits of that chat: at most the top 8 of the newest 32 embedded messages whose
 model and dimension match the query, ranked by cosine similarity in `lib/infra/storage`. Another chat is never
-searched, so one person's conversation cannot colour another's reply. The embedding has a 2 s connect and a 10 s
+searched, so one person's conversation cannot colour another's reply. The chat is the turn's own and it is what every
+chat-scoped read is given — the window, the recall query, `facts_for` and the mood and standing rows alike — so two
+chats' material cannot meet in one prompt ([RULE-ACCESS-09](DOMAIN_RULES.md)); the web chunks are the operator's
+shared knowledge and are the one section outside that scope. The embedding has a 2 s connect and a 10 s
 total deadline, and its own worker pool, so a stalled embedding server never takes a reply thread.
 
 The excerpt section is capped at 2,200 tokens inside the shared budget and cut oldest-first by whole messages. A hit

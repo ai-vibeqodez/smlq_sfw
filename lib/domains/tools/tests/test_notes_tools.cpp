@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -59,6 +60,29 @@ struct Harness {
         invocation.sender_user_id = kSender;
         invocation.call = core::ToolCall{"call_1", std::move(name), std::move(arguments)};
         return executor->execute(std::move(invocation), threading::CancellationToken{}).result();
+    }
+};
+
+/* A store with two chats' notes in it: every read answers the rows of the chat it was asked for, which is the real
+   store's `WHERE chat_id` clause. A row of another chat can then reach the tool only if the tool asked for that chat —
+   the claim RULE-ACCESS-09 makes, tested rather than assumed. */
+struct TwoChatStore final : FakeMemoryStore {
+    std::map<core::ChatId, std::vector<core::Note>> notes;
+    std::map<core::ChatId, std::vector<core::NoteHit>> hits;
+
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::vector<core::Note>, core::Error>>
+    notes_matching(core::TraceId, core::ChatId chat_id, std::string needle, std::size_t limit) override {
+        keyword_queries.push_back(KeywordQuery{chat_id, std::move(needle), limit});
+        const auto found = notes.find(chat_id);
+        co_return found == notes.end() ? std::vector<core::Note>{} : found->second;
+    }
+
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::vector<core::NoteHit>, core::Error>>
+    similar_notes(core::TraceId, core::ChatId chat_id, std::string model, std::vector<float> query,
+                  std::size_t limit) override {
+        semantic_queries.push_back(SemanticQuery{chat_id, std::move(model), std::move(query), limit});
+        const auto found = hits.find(chat_id);
+        co_return found == hits.end() ? std::vector<core::NoteHit>{} : found->second;
     }
 };
 
@@ -284,4 +308,36 @@ TEST_CASE("tools: search_notes reads the triggering chat's notes alone", "[tools
     /* Neither read takes a chat from an argument: the invocation's is the only one either can name. */
     REQUIRE(h.memory->keyword_queries.front().chat_id == kChat);
     REQUIRE(h.memory->semantic_queries.front().chat_id == kChat);
+}
+
+/* The isolation is the store's contract and the invocation's chat is what asks for it: with two chats' notes held, a
+   search for one answers that chat's note alone, and the other chat's is never asked for. */
+TEST_CASE("tools: a two-chat store answers a search with the turn's chat alone", "[tools][RULE-ACCESS-09]") {
+    auto store = std::make_shared<TwoChatStore>();
+    store->notes = {{kChat, {core::Note{1, "код домофона 1234"}}}, {kChat + 1, {core::Note{2, "код соседнего чата"}}}};
+    store->hits = {{kChat, {core::NoteHit{core::Note{1, "код домофона 1234"}, 0.9F}}},
+                   {kChat + 1, {core::NoteHit{core::Note{2, "код соседнего чата"}, 0.9F}}}};
+    const auto executor = tools::create_tool_executor(std::make_shared<RecordingTelemetry>(), nullptr, nullptr, store,
+                                                      std::make_shared<FakeLlm>());
+
+    core::ToolInvocation invocation;
+    invocation.trace_id = "0123456789abcdef";
+    invocation.chat_id = kChat;
+    invocation.message_id = kMessage;
+    invocation.sender_user_id = kSender;
+    invocation.call = core::ToolCall{"call_1", "search_notes", R"({"query":"код"})"};
+    const auto answered = executor->execute(std::move(invocation), threading::CancellationToken{}).result();
+    REQUIRE(answered);
+    REQUIRE_FALSE(answered->is_error);
+    const auto body = nlohmann::json::parse(answered->content);
+    REQUIRE(body.at("notes").size() == 1);
+    REQUIRE(body.at("notes").at(0).at("text") == "код домофона 1234");
+    REQUIRE_FALSE(answered->content.contains("соседнего"));
+    /* Both halves were asked for the turn's chat, and neither ever for the other one. */
+    REQUIRE(store->keyword_queries.front().chat_id == kChat);
+    REQUIRE(store->semantic_queries.front().chat_id == kChat);
+    for (const auto& query : store->keyword_queries)
+        REQUIRE(query.chat_id == kChat);
+    for (const auto& query : store->semantic_queries)
+        REQUIRE(query.chat_id == kChat);
 }

@@ -96,6 +96,9 @@ public:
     virtual void tool_call(ToolName /*tool*/, ToolStatus /*status*/) {}
     /* The same call's time, from the gate to the answer: the registry's label and nothing else. */
     virtual void observe_tool_execution(ToolName /*tool*/, std::chrono::duration<double> /*elapsed*/) {}
+    /* One call the scope guard refused before a provider ran, by its bounded label: the argument's value — a chat or
+       a user id — is never a label, and the call is counted by `tool_call` as refused beside this series. */
+    virtual void tool_scope_refused(ToolName /*tool*/) {}
     /* One image-generation request, by what became of it: a picture, a failed job, an output not taken or a job past
        its deadline. The counter is how an unavailable image service or a refused template is noticed at all. */
     virtual void image_generation(ImageGenerationStatus /*status*/) {}

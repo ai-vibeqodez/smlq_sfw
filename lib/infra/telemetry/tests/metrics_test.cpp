@@ -135,6 +135,9 @@ TEST_CASE("telemetry: metrics expose bounded status labels and health gauges", "
         REQUIRE(has(text, R"(tool_lookup_total{status="ok"} 0)"));
         REQUIRE(has(text, R"(tool_lookup_total{status="empty"} 0)"));
         REQUIRE(has(text, R"(tool_lookup_total{status="fallback"} 0)"));
+        /* The scope guard's family has its series before the first refused call, under the registry's label. */
+        REQUIRE(has(text, R"(tool_scope_refused_total{tool="search_messages"} 0)"));
+        REQUIRE(has(text, R"(tool_scope_refused_total{tool="unknown"} 0)"));
     }
 
     SECTION("events move counters, histogram and health") {
@@ -409,6 +412,17 @@ TEST_CASE("telemetry: metrics expose bounded status labels and health gauges", "
         REQUIRE(has(text, R"(tool_calls_total{status="error",tool="list_chats"} 0)"));
         REQUIRE(has(text, R"(tool_latency_seconds_count{tool="search_messages"} 1)"));
         REQUIRE(has(text, R"(tool_latency_seconds_count{tool="list_chats"} 0)"));
+    }
+
+    /* A scope refusal is its own series, and the call is still counted as refused: the two families answer different
+       questions — how often the guard fired, and how the call ended. */
+    SECTION("a scope refusal moves its own counter and the call's refused status") {
+        telemetry.tool_scope_refused(core::ToolName::search_messages);
+        telemetry.tool_call(core::ToolName::search_messages, core::ToolStatus::refused);
+        const auto text = telemetry.render();
+        REQUIRE(has(text, R"(tool_scope_refused_total{tool="search_messages"} 1)"));
+        REQUIRE(has(text, R"(tool_scope_refused_total{tool="list_chats"} 0)"));
+        REQUIRE(has(text, R"(tool_calls_total{status="refused",tool="search_messages"} 1)"));
     }
 
     /* The metatool's own family: one counter per ranking outcome, and an intent never becomes a label. */

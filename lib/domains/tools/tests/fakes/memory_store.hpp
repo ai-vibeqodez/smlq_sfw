@@ -25,7 +25,7 @@ namespace tools_test {
 namespace core = aw::smlq_sfw::core;
 namespace tasks = aw::tpl::threading::tasks;
 
-struct FakeMemoryStore final : core::IMemoryStore {
+struct FakeMemoryStore : core::IMemoryStore {
     /* The answers, in the order the store gives them: `keyword` is `notes_matching`'s and `semantic` is
        `similar_notes`'s. */
     std::vector<core::Note> keyword;

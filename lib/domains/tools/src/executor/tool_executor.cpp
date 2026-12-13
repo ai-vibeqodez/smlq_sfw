@@ -7,7 +7,9 @@
 #include "providers/notes_tools.hpp"
 #include "providers/record_audio.hpp"
 #include "providers/take_photo.hpp"
+#include "providers/tool_json.hpp"
 #include "validate/arguments.hpp"
+#include "validate/scope.hpp"
 
 #include "telemetry/logger.hpp"
 #include "tools/tool_executor.hpp"
@@ -15,6 +17,8 @@
 #include <aw/tpl/threading/cancellation_token_source.hpp>
 #include <aw/tpl/threading/tasks/async_sleep.hpp>
 #include <aw/tpl/threading/tasks/when_any.hpp>
+
+#include <fmt/format.h>
 
 #include <chrono>
 #include <cstddef>
@@ -151,6 +155,19 @@ tasks::Task<std::expected<core::ToolResult, core::Error>> ToolExecutor::run(core
     auto arguments = parse_arguments(trace, invocation.call.arguments_json);
     if (!arguments) {
         co_return refuse(std::move(arguments.error()), tool);
+    }
+    /* The turn's own scope, before a provider is chosen or any work is started: a call that names another chat or
+       user runs nothing — no query, no command — and the model reads the one refusal it can correct from. The line
+       names the key it read, never the value the model wrote. */
+    if (const auto key = scope_violation(invocation, *arguments); !key.empty()) {
+        const auto code = code_name(core::ErrorCode::invalid_operation);
+        telemetry_->tool_scope_refused(registry_.label_of(tool));
+        tel::Warn("tools: call refused trace_id={} tool={} argument={} code={} — the argument names a chat or a user "
+                  "outside the turn",
+                  trace, tool, key, code);
+        auto answer = refusal(fmt::format("the argument '{}' names a chat or a user outside this turn", key), code);
+        answer.call_id = call_id;
+        co_return answer;
     }
 
     auto deadline = std::make_shared<threading::CancellationTokenSource>(timeout);

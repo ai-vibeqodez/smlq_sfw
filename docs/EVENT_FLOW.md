@@ -163,7 +163,11 @@ An embedder that cannot build the index, and a ranking that names nothing, expos
 `{"found_tools":[],"fallback":true}`: retrieval is enrichment, so the reply is never blocked by it and the model is
 never left without an action. A call executes only when the round's exposure names it; an unknown tool, invalid
 arguments, a timeout or an unavailable provider is an error result the model reads and can correct from, never a
-failed turn ([MEMORY.md § Prompt budget](MEMORY.md#prompt-budget)).
+failed turn ([MEMORY.md § Prompt budget](MEMORY.md#prompt-budget)). Before a provider is chosen, the executor checks
+the call's scope ([RULE-ACCESS-09](DOMAIN_RULES.md)): an argument named `chat_id` or `user_id` must carry the turn's
+own chat or its sender, and any other value is `invalid_operation` — one `Warn` naming the key and the trace,
+`tool_scope_refused_total{tool}`, and no query and no command at all. One guard, in `ToolExecutor::run`, so every tool
+inherits it and no provider repeats it.
 Every generation is also one `llm_requests_total{status}` increment and one `llm_generation_latency_seconds`
 observation, the turn's round count is one `llm_tool_rounds` observation, every call is one
 `tool_calls_total{tool,status}` and one `tool_latency_seconds{tool}`, and a lookup is one

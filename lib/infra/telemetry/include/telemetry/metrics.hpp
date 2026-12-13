@@ -96,6 +96,7 @@ public:
     void observe_tool_rounds(std::size_t rounds) override;
     void tool_call(core::ToolName tool, core::ToolStatus status) override;
     void observe_tool_execution(core::ToolName tool, std::chrono::duration<double> elapsed) override;
+    void tool_scope_refused(core::ToolName tool) override;
     void tool_lookup(core::ToolLookupStatus status) override;
     void set_waiting_chats(std::size_t chats) override;
     void brain_message_dropped(core::BrainDropReason reason) override;
@@ -143,6 +144,8 @@ private:
     static void build_image_families(Impl& impl);
     /* The web's families, likewise split into metrics_web.cpp: what one fetch and one polled document report. */
     static void build_web_families(Impl& impl);
+    /* The tools' four, likewise split into metrics_tools.cpp: what one call, one refused scope and one lookup report. */
+    static void build_tool_families(Impl& impl);
     explicit Telemetry(std::unique_ptr<Impl> impl);
     std::unique_ptr<Impl> impl_;
 };
