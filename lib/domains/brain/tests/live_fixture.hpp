@@ -271,7 +271,15 @@ struct Run {
     void finish_cancelled() {
         group.wait();
         REQUIRE(failure != nullptr);
-        REQUIRE_THROWS_AS(std::rethrow_exception(failure), aw::tpl::OperationCanceledException);
+        /* Asserted by hand rather than through REQUIRE_THROWS_AS: `std::rethrow_exception` is `[[noreturn]]`, so the
+           statement a Catch2 macro expands after the call is unreachable code (MSVC C4702, an error under /WX). */
+        bool cancelled = false;
+        try {
+            std::rethrow_exception(failure);
+        } catch (const aw::tpl::OperationCanceledException&) {
+            cancelled = true;
+        }
+        REQUIRE(cancelled);
     }
 };
 
