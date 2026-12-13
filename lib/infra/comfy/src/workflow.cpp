@@ -102,8 +102,12 @@ constexpr std::uint64_t kMaxLinkIndex = 63;
 constexpr std::string_view kSaverClass = "SaveImage";
 
 [[nodiscard]] const NodeRule* find_node(std::string_view node_class) {
-    const auto found = std::ranges::find(kNodes, node_class, &NodeRule::node_class);
-    return found == kNodes.end() ? nullptr : &*found;
+    /* A loop and not `ranges::find`: over a `std::array` its result is a class iterator under MSVC and a raw pointer
+       under libc++, so no one `auto` spelling builds on Windows and satisfies the lint on Linux. */
+    for (const auto& rule : kNodes) {
+        if (rule.node_class == node_class) return &rule;
+    }
+    return nullptr;
 }
 
 [[nodiscard]] const InputRule* find_input(std::span<const InputRule> inputs, std::string_view name) {
