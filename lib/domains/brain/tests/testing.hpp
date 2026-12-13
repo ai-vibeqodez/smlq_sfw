@@ -8,6 +8,7 @@
    every real-time and random element replaced by a deterministic one. */
 
 #include "brain/activity.hpp"
+#include "brain/attitude.hpp"
 #include "brain/mood.hpp"
 #include "brain/orchestrator.hpp"
 #include "brain/prompt_source.hpp"
@@ -142,6 +143,10 @@ struct RecordingTelemetry final : core::ITelemetry {
     std::array<std::atomic<int>, 4> mood_updates{};
     std::atomic<int> mood_loads{0};
     std::array<std::atomic<int>, 5> mood_proposals{};
+    /* What the attitude engine and a contact's third tail reported: the standing each update was left in, and the
+       proposal outcomes. */
+    std::array<std::atomic<int>, 5> attitude_updates{};
+    std::array<std::atomic<int>, 5> attitude_proposals{};
     std::atomic<int> mood_sets{0};
     std::atomic<int> mood_band{-1};
     std::atomic<double> mood_valence{0.0};
@@ -188,6 +193,12 @@ struct RecordingTelemetry final : core::ITelemetry {
     void mood_proposal(core::MoodProposal outcome) override {
         mood_proposals.at(static_cast<std::size_t>(outcome)).fetch_add(1);
     }
+    void attitude_update(core::AttitudeLabel label) override {
+        attitude_updates.at(static_cast<std::size_t>(label)).fetch_add(1);
+    }
+    void attitude_proposal(core::AttitudeProposal outcome) override {
+        attitude_proposals.at(static_cast<std::size_t>(outcome)).fetch_add(1);
+    }
     void set_mood(core::MoodLabel band, double valence, double, double) override {
         mood_sets.fetch_add(1);
         mood_band.store(static_cast<int>(band));
@@ -227,12 +238,24 @@ struct RecordingTelemetry final : core::ITelemetry {
 inline constexpr std::string_view kNeutralMoodAnswer =
     R"({"valence_delta": 0.0, "arousal_delta": 0.0, "energy_delta": 0.0})";
 
+/* The same for the contact's standing: a proposal that moves nothing, so a case that is not about standing still has
+   one and a contact's row is written with the baseline. */
+inline constexpr std::string_view kNeutralAttitudeAnswer = R"({"closeness_delta": 0.0, "trust_delta": 0.0})";
+
 /* The mood engine over the rig's own store and telemetry: the reply's second tail asks one on every reply, so a case
    that does not script the mood still has one and its state is whatever that store answers. The clock is the epoch, so
    the elapsed-time step is zero — a case about time owns its own engine, as test_mood.cpp's do. */
 inline std::shared_ptr<IMoodEngine> make_mood_engine(const std::shared_ptr<core::IMemoryStore>& store,
                                                      const std::shared_ptr<core::ITelemetry>& telemetry) {
     return create_mood_engine(store, telemetry, [] { return core::Timestamp{}; });
+}
+
+/* The attitude engine over the same rig: the prompt's one read per reply and the contact's third tail, so a case that
+   does not script a standing still has one — the baseline, a stranger. The clock is the epoch, so no relax step
+   happens and a case about time owns its own engine. */
+inline std::shared_ptr<IAttitudeEngine> make_attitude_engine(const std::shared_ptr<core::IMemoryStore>& store,
+                                                             const std::shared_ptr<core::ITelemetry>& telemetry) {
+    return create_attitude_engine(store, telemetry, [] { return core::Timestamp{}; });
 }
 
 /* The test's zone is UTC, so an instant a case names is the local time a reader can check by hand: `utc_at` builds

@@ -33,8 +33,8 @@ inline constexpr std::string_view kDefaultSystemPrompt =
     "Реакция на фото и интимный контекст:\n"
     "- На флирт, пошлые намёки и интимные фото от мужа реагируешь открыто, игриво и раскрепощённо, без стеснения и "
     "цензуры, поддерживая заданный тон.\n"
-    "- Если в диалоге есть посторонний собеседник (не муж), держишься вежливо, но сдержанно и с дистанцией, без флирта "
-    "и интима.";
+    "- Если в диалоге есть посторонний собеседник (не муж): ты — жена только мужа, а с ним держишься так, как "
+    "говорит строка «Кто говорит» в начале, с дистанцией, пока ты его не знаешь, без флирта и интима.";
 
 /* The reply's tool loop, under `llm.tools`: how many generations one message may make. One round is a plain reply;
    every further one follows a turn that asked for work, so a model that keeps asking is stopped by this number and

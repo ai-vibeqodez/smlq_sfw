@@ -46,8 +46,8 @@ class CatalogTests(unittest.TestCase):
 
     def test_the_repository_catalog_is_the_expected_size(self) -> None:
         cases = e2e_catalog.parse_cases(e2e_catalog.ROOT)
-        self.assertEqual(len(cases), 162)
-        self.assertEqual(sum(case.auto for case in cases), 158)
+        self.assertEqual(len(cases), 168)
+        self.assertEqual(sum(case.auto for case in cases), 164)
         self.assertEqual(sum(not case.auto for case in cases), 4)
         self.assertEqual(len({case.id for case in cases}), len(cases))
 
@@ -86,7 +86,7 @@ class CatalogTests(unittest.TestCase):
         cases = e2e_catalog.parse_cases(e2e_catalog.ROOT)
         complete, missing, manual = e2e_catalog.coverage(cases, {"E2E-ACCESS-01"})
         self.assertEqual([case.id for case in complete], ["E2E-ACCESS-01"])
-        self.assertEqual(len(missing), 157)
+        self.assertEqual(len(missing), 163)
         self.assertEqual(len(manual), 4)
 
 

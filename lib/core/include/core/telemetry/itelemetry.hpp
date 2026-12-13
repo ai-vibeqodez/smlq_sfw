@@ -168,6 +168,12 @@ public:
     /* One reply's mood proposal, by what became of it: why the state moved, or why it did not. The proposal's numbers
        and the burst it read never reach a metric. */
     virtual void mood_proposal(MoodProposal /*outcome*/) {}
+    /* One contact-attitude update by the label the standing is in; a refused proposal never reaches the engine and
+       moves `attitude_proposals_total` instead. The two numbers and the chat never reach a metric. */
+    virtual void attitude_update(AttitudeLabel /*label*/) {}
+    /* One reply's attitude proposal, by what became of it: why a contact's standing moved, or why it did not. The
+       proposal's numbers and the exchange it read never reach a metric. */
+    virtual void attitude_proposal(AttitudeProposal /*outcome*/) {}
     /* The state the last reply loaded or updated, as three gauges and one 1/0 series per band: the chat stays off the
        metric set, so this is the conversation the bot serves. */
     virtual void set_mood(MoodLabel /*band*/, double /*valence*/, double /*arousal*/, double /*energy*/) {}

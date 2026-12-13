@@ -37,7 +37,7 @@ constexpr std::chrono::milliseconds kPiecePoll{10};
 /* One reply, from the tool loop to the bus. The turn's one typing indicator and presence pause are already behind
    it; what is published here is the reply and nothing twice: the pieces of a stream as its sentences end, or the
    whole reply cut in one go, or — with `brain.live_reply` off — the one message it always was. */
-aw::tpl::threading::tasks::Task<bool>
+aw::tpl::threading::tasks::Task<SentReply>
 TurnPipeline::send_reply(TurnInput input, core::MessageId message_id, core::UserId sender_user_id,
                          std::vector<core::llm::ChatMessage> messages, std::string last_reply,
                          aw::tpl::threading::CancellationToken cancel, std::chrono::steady_clock::time_point started) {
@@ -111,7 +111,7 @@ TurnPipeline::send_reply(TurnInput input, core::MessageId message_id, core::User
        that command reaches a consumer that is still alive. */
     if (cancel.is_cancellation_requested()) {
         if (live) reply_cancelled(trace, chat_id, pieces);
-        co_return false;
+        co_return SentReply{};
     }
 
     if (!result) {
@@ -124,7 +124,7 @@ TurnPipeline::send_reply(TurnInput input, core::MessageId message_id, core::User
             tel::Warn("brain: reply stopped trace_id={} chat_id={} pieces={} status=stopped code={}: {} — nothing is "
                       "retracted and the unsent tail is not sent",
                       trace, chat_id, pieces, error.code_name(), error.message);
-            co_return false;
+            co_return SentReply{};
         }
         tel::Error("brain: llm failed trace={} chat={} code={}: {}", trace, chat_id, error.code_name(), error.message);
         /* One attempt and no retry is the stream's own contract, so a failure here is never a retried one. */
@@ -133,7 +133,7 @@ TurnPipeline::send_reply(TurnInput input, core::MessageId message_id, core::User
          * the turn ends here and the suppression is what it leaves. */
         if (proactive) {
             suppress(trace, chat_id, input.sequence, core::ProactiveSuppression::resource);
-            co_return false;
+            co_return SentReply{};
         }
         /* The fallback is one more thing a person would have typed, so it is rendered and sent like every reply. */
         cmd.message.text = style_.render(kFallbackReply);
@@ -143,7 +143,7 @@ TurnPipeline::send_reply(TurnInput input, core::MessageId message_id, core::User
             telemetry_->reply_chunk(core::ReplyStatus::fallback);
         }
         telemetry_->observe_processing(now() - started);
-        co_return false;
+        co_return SentReply{};
     }
 
     /* A proactive turn that would repeat her own last message is not written — saying the same thing twice unprompted
@@ -151,7 +151,7 @@ TurnPipeline::send_reply(TurnInput input, core::MessageId message_id, core::User
      * rendered whole, which is what the store kept and why that turn is asked whole. */
     if (proactive && style_.render(result->reply) == last_reply) {
         suppress(trace, chat_id, input.sequence, core::ProactiveSuppression::duplicate);
-        co_return false;
+        co_return SentReply{};
     }
     if (!live_reply_) {
         /* The rendered reply, not the model's: this is the text Telegram echoes in MessageSentEvent, so the
@@ -173,7 +173,7 @@ TurnPipeline::send_reply(TurnInput input, core::MessageId message_id, core::User
         const auto sent = co_await send_pieces(trace, chat_id, cmd, std::move(tail), pieces, cancel);
         if (sent < count) {
             reply_cancelled(trace, chat_id, pieces + sent);
-            co_return false;
+            co_return SentReply{};
         }
         pieces += sent;
         tel::Info("brain: reply delivered trace_id={} chat_id={} pieces={} status=ok", trace, chat_id, pieces);
@@ -185,7 +185,8 @@ TurnPipeline::send_reply(TurnInput input, core::MessageId message_id, core::User
         telemetry_->proactive_sent();
     }
     telemetry_->observe_processing(now() - started);
-    co_return true;
+    /* What the pieces were cut from, for the contact's proposal: the exchange it judges is what went out. */
+    co_return SentReply{.answered = true, .published = result->reply};
 }
 
 aw::tpl::threading::tasks::Task<std::size_t> TurnPipeline::send_pieces(core::TraceId trace, core::ChatId chat_id,

@@ -124,12 +124,15 @@ the conversation, ask `core::IMemoryStore::similar_messages` for the chat's olde
 facts at or above `facts.min_confidence` (`core::IMemoryStore::facts_for`, at most 20), refresh the approved profile
 (`brain::IPersonalityEngine::refresh`: one store read per reply, so an approval reaches the next one) and read the
 chat's mood (`brain::IMoodEngine::state`: once per reply, for the label the style examples are chosen by and the
-guidance section names) — a failed embedding, search, facts or profile read is one `Warn` and the prompt is built
-without that section ([MEMORY.md § Recall](MEMORY.md#recall), [§ Facts](MEMORY.md#facts),
+guidance section names) and, for a contact's chat, the contact's standing (`brain::IAttitudeEngine::state`: once per
+reply, for the one line the prompt states who is speaking) — a failed embedding, search, facts or profile read is one
+`Warn` and the prompt is built without that section ([MEMORY.md § Recall](MEMORY.md#recall), [§ Facts](MEMORY.md#facts),
 [§ Personality](MEMORY.md#personality)).
 
 **The prompt.** Build the bounded prompt with `brain::IPromptBuilder`: the persona (the approved profile's text, else
-`llm.system_prompt`), the semantic excerpts, the facts as one `key: value` line each, the approved style examples for
+`llm.system_prompt`), then the one fixed line that says who is speaking — `Кто говорит: твой муж.` in the husband's
+chat, `Кто говорит: не муж.` and the standing's own line in a contact's ([MEMORY.md § Attitude](MEMORY.md#attitude)) —
+the semantic excerpts, the facts as one `key: value` line each, the approved style examples for
 that label as one section (at most five), the mood guidance for that label as one more (`Настроение: …` and its three
 fixed style lines, and no section while the state is the neutral baseline), the window — each stored media message
 prefixed with its provenance (`[voice note] `, `[photo] `, `[sticker] `, `[video note] `) and, its words being a
@@ -190,10 +193,21 @@ the reply has gone through `brain::ReplyStyle` — the character's typos
 fallback text instead, so
 a question is never left unanswered.
 
-**The tail.** After the reply is published, and only for the husband's chat (or with `facts.extract_contacts` on), the
-handler asks the same client once more — `response_schema = facts`, a 10 s deadline and one retry of its own — which
-facts the burst stated. The answer only reaches `IMemoryStore::upsert_fact`, never the reply: a failed or refused
-extraction is one `Warn` and one `facts_rejected_total` increment ([MEMORY.md § Facts](MEMORY.md#facts)).
+**The tails.** After the reply is published the handler asks the same client up to three more times, in this order.
+
+- **Facts**, only for the husband's chat (or with `facts.extract_contacts` on): `response_schema = facts`, a 10 s
+  deadline and one retry of its own, asking which facts the burst stated. The answer only reaches
+  `IMemoryStore::upsert_fact`, never the reply: a failed or refused extraction is one `Warn` and one
+  `facts_rejected_total` increment ([MEMORY.md § Facts](MEMORY.md#facts)).
+- **Mood**, for every chat whose burst is not empty: `response_schema = mood`, a 10 s deadline and no retry, asking
+  how the burst moved her mood; the parsed delta is the one input of `IMoodEngine::update`, which clamps it and owns
+  the row ([MEMORY.md § Mood](MEMORY.md#mood)).
+- **Standing**, only for a contact's chat — never the husband's, never a turn with no sender: `response_schema =
+  attitude`, a 10 s deadline and no retry, reading his burst and the reply just published, each in its own frame of
+  untrusted text with the rule line in the instruction. The parsed deltas are the one input of
+  `IAttitudeEngine::update`, which caps them and owns the row ([MEMORY.md § Attitude](MEMORY.md#attitude)).
+
+A failed, refused, unstored or cancelled tail is one `Warn` and its proposal counter, and the reply is already out.
 
 ### 4. The channel executes the reply
 

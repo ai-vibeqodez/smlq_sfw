@@ -68,6 +68,10 @@ struct ScriptedLlm final : cllm::ILLMClient {
 
     [[nodiscard]] tasks::Task<std::expected<cllm::GenerateResponse, core::Error>>
     generate(cllm::GenerateRequest request, aw::tpl::threading::CancellationToken) override {
+        if (request.response_schema == cllm::ResponseSchema::attitude) {
+            co_return cllm::GenerateResponse{
+                .reply = {}, .tool_calls = {}, .text = std::string{btesting::kNeutralAttitudeAnswer}};
+        }
         if (request.response_schema == cllm::ResponseSchema::mood) {
             ++mood_calls;
             co_return cllm::GenerateResponse{
@@ -190,8 +194,8 @@ struct Rig {
         return std::make_unique<TurnHandler>(std::make_shared<TurnPipeline>(
             bus, telemetry, llm, memory, std::make_shared<BudgetPromptBuilder>(),
             create_personality_engine(memory, telemetry), btesting::make_mood_engine(memory, telemetry),
-            btesting::make_activity_engine(telemetry), prompt_source, ReplyStyle{false, {}},
-            std::make_shared<btesting::FixedDelay>(std::chrono::milliseconds{0}), sleep,
+            btesting::make_attitude_engine(memory, telemetry), btesting::make_activity_engine(telemetry), prompt_source,
+            ReplyStyle{false, {}}, std::make_shared<btesting::FixedDelay>(std::chrono::milliseconds{0}), sleep,
             core::FactsConfig{.enabled = false}, core::UserId{}, [clock = clock] { return clock->t; },
             btesting::FixedWallClock{}, std::shared_ptr<core::IDeferredTurnStore>{}, core::PresenceConfig{},
             next_quiet_end_fn{}, executor, core::LlmToolsConfig{.max_rounds = rounds},

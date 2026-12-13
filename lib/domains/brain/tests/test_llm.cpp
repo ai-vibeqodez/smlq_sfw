@@ -115,6 +115,10 @@ struct ScriptedLlm final : cllm::ILLMClient {
 
     aw::tpl::threading::tasks::Task<std::expected<cllm::GenerateResponse, core::Error>>
     generate(cllm::GenerateRequest request, aw::tpl::threading::CancellationToken) override {
+        if (request.response_schema == cllm::ResponseSchema::attitude) {
+            co_return cllm::GenerateResponse{
+                .reply = {}, .tool_calls = {}, .text = std::string{btesting::kNeutralAttitudeAnswer}};
+        }
         if (request.response_schema == cllm::ResponseSchema::mood) {
             ++mood_calls;
             co_return cllm::GenerateResponse{
@@ -185,9 +189,9 @@ struct Rig {
         return std::make_unique<TurnHandler>(std::make_shared<TurnPipeline>(
             bus, telemetry, llm, memory, std::make_shared<BudgetPromptBuilder>(),
             create_personality_engine(memory, telemetry), btesting::make_mood_engine(memory, telemetry),
-            btesting::make_activity_engine(telemetry), prompt_source, ReplyStyle{false, {}},
-            std::make_shared<btesting::FixedDelay>(delay), sleep, core::FactsConfig{.enabled = false}, core::UserId{},
-            btesting::FakeClock{}, btesting::FixedWallClock{}));
+            btesting::make_attitude_engine(memory, telemetry), btesting::make_activity_engine(telemetry), prompt_source,
+            ReplyStyle{false, {}}, std::make_shared<btesting::FixedDelay>(delay), sleep,
+            core::FactsConfig{.enabled = false}, core::UserId{}, btesting::FakeClock{}, btesting::FixedWallClock{}));
     }
 
     [[nodiscard]] std::unique_ptr<Orchestrator> make_brain(std::chrono::milliseconds delay = {}) const {
@@ -280,7 +284,7 @@ TEST_CASE("brain: the model is asked with the system prompt and the message, und
     REQUIRE(r.llm->last_trace == ping_trace());
     REQUIRE(r.llm->last_messages.size() == 2);
     REQUIRE(r.llm->last_messages.at(0).role == "system");
-    REQUIRE(r.llm->last_messages.at(0).content == "you are SmlqSfw");
+    REQUIRE(r.llm->last_messages.at(0).content.starts_with("you are SmlqSfw\n\nКто говорит: "));
     REQUIRE(r.llm->last_messages.at(1).role == "user");
     REQUIRE(r.llm->last_messages.at(1).content == "hello");
 }

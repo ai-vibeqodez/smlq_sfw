@@ -27,6 +27,8 @@ core::TurnStepKind kind_of(core::llm::ResponseSchema schema) {
         return core::TurnStepKind::facts_extract;
     case core::llm::ResponseSchema::mood:
         return core::TurnStepKind::mood_proposal;
+    case core::llm::ResponseSchema::attitude:
+        return core::TurnStepKind::attitude_proposal;
     case core::llm::ResponseSchema::photo_prompt:
     case core::llm::ResponseSchema::photo_verdict:
         /* The photo tool is handed the raw client, so these never reach a traced one; a step is a model turn if one

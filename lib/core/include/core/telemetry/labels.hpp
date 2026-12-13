@@ -63,6 +63,17 @@ enum class MoodLabel : std::uint8_t { sad, neutral, happy, error };
    transition itself is `mood_updates_total`'s: this answers why a reply's proposal did or did not become one. */
 enum class MoodProposal : std::uint8_t { applied, unanswered, invalid, unstored, cancelled };
 
+/* A contact's standing with her, as the one label the prompt states and a metric counts: `stranger` until she knows him
+   — closeness under 0.2 — and otherwise the earn of conduct — `hostile` at a trust of -0.2 or less, `close` once both
+   closeness and trust are high, `friendly` on trust alone, `neutral` between. The label is never a stored value: the
+   engine derives it from the two numbers, so a row that predates a rule cannot carry a label the rule no longer means.
+   The husband is not in this vocabulary: his chat reads as her husband, and no proposal is ever made for it. */
+enum class AttitudeLabel : std::uint8_t { stranger, neutral, friendly, close, hostile };
+
+/* Why one reply's attitude proposal did or did not move a contact's standing, for `attitude_proposals_total`: the same
+   five outcomes as a mood's, and the transition is `attitude_updates_total`'s. */
+enum class AttitudeProposal : std::uint8_t { applied, unanswered, invalid, unstored, cancelled };
+
 /* Why a proactive message was not written. The policy's four, asked by the tick: `disabled` = `proactive.enabled` is
    false, `quiet_hours` = the local clock is inside the shared window, `cooldown` = the chat's last write is inside
    `proactive.cooldown_hours`, `daily_budget` = the chat has used `proactive.daily_budget` for its calendar day. The
@@ -344,6 +355,40 @@ enum class WebItemStatus : std::uint8_t { stored, duplicate, error };
     case MoodProposal::unstored:
         return "unstored";
     case MoodProposal::cancelled:
+        return "cancelled";
+    }
+    return "invalid";
+}
+
+/* The spelling of a contact's standing in the prompt line, the metric set and the log, the one table all three use. */
+[[nodiscard]] constexpr std::string_view attitude_label_name(AttitudeLabel label) noexcept {
+    switch (label) {
+    case AttitudeLabel::stranger:
+        return "stranger";
+    case AttitudeLabel::neutral:
+        return "neutral";
+    case AttitudeLabel::friendly:
+        return "friendly";
+    case AttitudeLabel::close:
+        return "close";
+    case AttitudeLabel::hostile:
+        return "hostile";
+    }
+    return "stranger";
+}
+
+/* The spelling of an attitude proposal's outcome in the metric set and in the log, the same five words as a mood's. */
+[[nodiscard]] constexpr std::string_view attitude_proposal_name(AttitudeProposal outcome) noexcept {
+    switch (outcome) {
+    case AttitudeProposal::applied:
+        return "applied";
+    case AttitudeProposal::unanswered:
+        return "unanswered";
+    case AttitudeProposal::invalid:
+        return "invalid";
+    case AttitudeProposal::unstored:
+        return "unstored";
+    case AttitudeProposal::cancelled:
         return "cancelled";
     }
     return "invalid";

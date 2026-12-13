@@ -119,6 +119,15 @@ struct FakeStore final : core::IMemoryStore {
     save_mood_state(core::TraceId, core::MoodRecord) override {
         co_return std::expected<void, core::Error>{};
     }
+
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::optional<core::AttitudeRecord>, core::Error>>
+    attitude(core::TraceId, core::ChatId) override {
+        co_return std::optional<core::AttitudeRecord>{};
+    }
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<void, core::Error>>
+    save_attitude(core::TraceId, core::AttitudeRecord) override {
+        co_return std::expected<void, core::Error>{};
+    }
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::int64_t, core::Error>>
     save_note(core::TraceId, core::ChatId, std::string) override {
         co_return std::int64_t{0};

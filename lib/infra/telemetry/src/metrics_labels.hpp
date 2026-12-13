@@ -46,6 +46,14 @@ inline constexpr std::array<core::MoodLabel, 3> kMoodBands{core::MoodLabel::sad,
 inline constexpr std::array<core::MoodProposal, 5> kMoodProposals{
     core::MoodProposal::applied, core::MoodProposal::unanswered, core::MoodProposal::invalid,
     core::MoodProposal::unstored, core::MoodProposal::cancelled};
+/* A contact's standing, every value the engine can derive, and the proposal outcomes beside it: the series exist before
+   the first contact writes. */
+inline constexpr std::array<core::AttitudeLabel, 5> kAttitudeLabels{
+    core::AttitudeLabel::stranger, core::AttitudeLabel::neutral, core::AttitudeLabel::friendly,
+    core::AttitudeLabel::close, core::AttitudeLabel::hostile};
+inline constexpr std::array<core::AttitudeProposal, 5> kAttitudeProposals{
+    core::AttitudeProposal::applied, core::AttitudeProposal::unanswered, core::AttitudeProposal::invalid,
+    core::AttitudeProposal::unstored, core::AttitudeProposal::cancelled};
 inline constexpr std::array<core::ActivityState, 3> kActivityStates{
     core::ActivityState::sleeping, core::ActivityState::idle, core::ActivityState::chatting};
 inline constexpr std::array<core::DeferredStatus, 5> kDeferredStatuses{
@@ -244,6 +252,14 @@ inline const char* label(core::MoodLabel mood) {
 
 inline const char* label(core::MoodProposal outcome) {
     return core::mood_proposal_name(outcome).data();
+}
+
+inline const char* label(core::AttitudeLabel standing) {
+    return core::attitude_label_name(standing).data();
+}
+
+inline const char* label(core::AttitudeProposal outcome) {
+    return core::attitude_proposal_name(outcome).data();
 }
 
 inline const char* label(core::ActivityState state) {

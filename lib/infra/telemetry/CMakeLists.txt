@@ -9,6 +9,7 @@ aw_smlq_sfw__add_domain(telemetry
         tests/telemetry_test.cpp
         tests/metrics_media_test.cpp
         tests/metrics_test.cpp
+        tests/metrics_standing_test.cpp
     DEPS
         smlq_sfw::core
         spdlog::spdlog

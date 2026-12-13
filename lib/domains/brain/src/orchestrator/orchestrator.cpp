@@ -4,6 +4,7 @@
 #include "brain/orchestrator.hpp"
 
 #include "brain/activity.hpp"
+#include "brain/attitude.hpp"
 #include "brain/mood.hpp"
 #include "brain/personality.hpp"
 #include "brain/turn_pipeline.hpp"
@@ -138,6 +139,9 @@ create_orchestrator(std::shared_ptr<aw::tobus::IEventBus> bus, std::shared_ptr<c
     // NOLINTEND(clang-analyzer-cplusplus.NewDeleteLeaks)
     auto personality = create_personality_engine(memory, telemetry);
     auto mood = create_mood_engine(memory, telemetry, mood_now);
+    /* The contact's standing over the same store and the same clock: the prompt's one read per reply and the third
+       tail's proposal. */
+    auto attitude = create_attitude_engine(memory, telemetry, mood_now);
     /* The one answer to "can she answer now", built over the shared night and the configured window: the proactive
        policy and the turn's gate are its only two readers, and both get this object, so there is one definition of
        the night and one of a conversation. */
@@ -148,7 +152,7 @@ create_orchestrator(std::shared_ptr<aw::tobus::IEventBus> bus, std::shared_ptr<c
     auto tool_index = std::make_shared<ToolIndex>(llm);
     auto pipeline = std::make_shared<TurnPipeline>(
         bus, telemetry, std::move(llm), std::move(memory), std::make_shared<BudgetPromptBuilder>(),
-        std::move(personality), std::move(mood), activity, std::move(prompt_source),
+        std::move(personality), std::move(mood), std::move(attitude), activity, std::move(prompt_source),
         ReplyStyle{brain.typos_enabled, make_typo_draw()}, delay, sleep, facts, husband_user_id, steady, wall,
         std::move(deferred), presence, next,
         /* The tool executor the app built: Brain holds the `core` query, so a call is a coroutine method here and the

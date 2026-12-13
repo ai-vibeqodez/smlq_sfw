@@ -67,6 +67,8 @@ std::string_view Error::code_name() const noexcept {
         return "proactive_rate_limited";
     case ErrorCode::proactive_quiet_hours:
         return "proactive_quiet_hours";
+    case ErrorCode::attitude_state_invalid:
+        return "attitude_state_invalid";
     case ErrorCode::config_read_fail:
         return "config_read_fail";
     case ErrorCode::config_parse_fail:

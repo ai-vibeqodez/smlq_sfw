@@ -95,8 +95,9 @@ TEST_CASE("brain: a schedule that cannot be made answers the message now",
         auto pipeline = r.make_pipeline(presence, night);
         REQUIRE(r.run(pipeline, burst) == nullptr);
         REQUIRE(r.sent() == 1);
-        /* The reply and the mood proposal that follows it: the normal reply path, with nothing skipped for the gate. */
-        REQUIRE(r.model->calls.load() == 2);
+        /* The reply, the mood proposal and the contact's standing proposal that follow it: the normal reply path,
+           with nothing skipped for the gate. */
+        REQUIRE(r.model->calls.load() == 3);
         REQUIRE(r.telemetry->deferred_statuses.at(static_cast<std::size_t>(core::DeferredStatus::failed)).load() == 1);
         REQUIRE(r.telemetry->deferred_statuses.at(static_cast<std::size_t>(core::DeferredStatus::scheduled)).load() ==
                 0);

@@ -96,6 +96,7 @@ std::optional<core::TurnStepKind> parse_kind(std::string_view text) {
     if (text == "tool_exec") return core::TurnStepKind::tool_exec;
     if (text == "facts_extract") return core::TurnStepKind::facts_extract;
     if (text == "mood_proposal") return core::TurnStepKind::mood_proposal;
+    if (text == "attitude_proposal") return core::TurnStepKind::attitude_proposal;
     if (text == "confirm_interrupt") return core::TurnStepKind::confirm_interrupt;
     return std::nullopt;
 }

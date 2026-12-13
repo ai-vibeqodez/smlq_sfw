@@ -110,6 +110,9 @@ struct Telemetry::Impl {
     prometheus::Gauge* mood_arousal = nullptr;
     prometheus::Gauge* mood_energy = nullptr;
     std::array<prometheus::Gauge*, kMoodBands.size()> mood_bands{};
+    /* A contact's standing: the transition by the label it left, and why a reply's proposal asked for it or not. */
+    std::array<prometheus::Counter*, kAttitudeLabels.size()> attitude_updates{};
+    std::array<prometheus::Counter*, kAttitudeProposals.size()> attitude_proposals{};
     /* The approved profile the reply path holds: its version, its example count and its approval instant. */
     prometheus::Gauge* personality_version = nullptr;
     prometheus::Gauge* personality_examples = nullptr;

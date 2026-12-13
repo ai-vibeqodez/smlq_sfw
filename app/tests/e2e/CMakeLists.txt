@@ -54,6 +54,7 @@ target_link_libraries(smlq_sfw_e2e_support
 
 add_executable(${PROJECT_NAME}_e2e_tests EXCLUDE_FROM_ALL
     access_test.cpp
+    attitude_test.cpp
     channel_test.cpp
     inbound_filter_test.cpp
     memory_test.cpp

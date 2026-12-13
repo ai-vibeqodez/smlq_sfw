@@ -8,6 +8,7 @@
 #include "budget_prompt_builder.hpp"
 
 #include "brain/personality.hpp"
+#include "prompt/prompt_lines.hpp"
 #include "prompt/token_budget.hpp"
 #include "prompt/untrusted_text.hpp"
 
@@ -64,36 +65,6 @@ std::string code_point_head(std::string_view text, std::size_t count) {
         ++points;
     }
     return std::string{text};
-}
-
-/* Mood's section, priority 7: the label and exactly three fixed style lines. The strings are code — a configurable
-   instruction set is not this phase's — and test_prompt_mood.cpp pins them. The header says what the section may not
-   do, because a section about tone must never be read as a licence to change the answer. */
-struct MoodGuidance {
-    std::string_view label;
-    std::array<std::string_view, 3> instructions;
-};
-
-constexpr MoodGuidance kSadGuidance{"грустное",
-                                    {"Говори тише, мягче и короче.", "Не восклицай и не подбадривай через силу.",
-                                     "Будь рядом, а не старайся развеселить."}};
-
-constexpr MoodGuidance kHappyGuidance{
-    "весёлое",
-    {"Говори теплее и живее.", "Позволь себе больше эмоций и восклицаний.", "Фразы короче и легче, ритм бодрее."}};
-
-/* The label's guidance, or nothing: a neutral label is the baseline, which the approved profile already sounds like, so
-   it adds no section. `error` is a metric status no chat is ever in and takes the same path. */
-[[nodiscard]] std::optional<std::string> mood_guidance(core::MoodLabel label) {
-    const MoodGuidance* guidance = nullptr;
-    if (label == core::MoodLabel::sad) guidance = &kSadGuidance;
-    if (label == core::MoodLabel::happy) guidance = &kHappyGuidance;
-    if (guidance == nullptr) return std::nullopt;
-    auto text =
-        fmt::format("Настроение: {}. Это только стиль — смысл, факты и просьбы собеседника важнее.\n", guidance->label);
-    for (const auto& instruction : guidance->instructions)
-        text += fmt::format("- {}\n", instruction);
-    return text;
 }
 
 const char* role_of(core::MessageDirection direction) {
@@ -169,8 +140,13 @@ const core::channel::Attachment* attached(const core::channel::IncomingMessage& 
 PromptResult BudgetPromptBuilder::build(const PromptRequest& request) const {
     PromptResult result;
 
-    const auto system_text = detail::truncate_head(request.system_prompt, PromptBudget::system_tokens);
+    /* The persona, then the one line that says who is speaking. The line is appended after the persona's own cut, so
+       it is always there in full and always paid — it is the smallest fixed part of the prompt and the one nothing
+       else can displace. */
+    std::string system_text = detail::truncate_head(request.system_prompt, PromptBudget::system_tokens);
     result.record.system_truncated = detail::estimate_tokens(request.system_prompt) > PromptBudget::system_tokens;
+    system_text += "\n\n";
+    system_text += detail::speaker_line(request.husband, request.attitude);
     result.messages.push_back(
         core::llm::ChatMessage{.role = "system", .content = system_text, .tool_calls = {}, .tool_call_id = {}});
     result.record.estimated_tokens += detail::estimate_tokens(system_text);
@@ -445,7 +421,7 @@ PromptResult BudgetPromptBuilder::build(const PromptRequest& request) const {
     const std::size_t mood_room =
         PromptBudget::optional_tokens > before_mood ? PromptBudget::optional_tokens - before_mood : 0;
     const std::size_t mood_budget = std::min(PromptBudget::mood_tokens, mood_room);
-    if (auto section = mood_guidance(request.mood)) {
+    if (auto section = detail::mood_guidance(request.mood)) {
         const std::size_t mood_used = detail::estimate_tokens(*section);
         if (mood_used <= mood_budget) {
             result.messages.push_back(core::llm::ChatMessage{

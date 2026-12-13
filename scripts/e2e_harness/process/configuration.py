@@ -276,7 +276,8 @@ def config_09_reload_applies(sandbox: support.Sandbox) -> None:
     _wait_result(sandbox, "applied")
     _wait_reply_count(sandbox, 2)
     prompts = _system_prompts(sandbox)
-    assert prompts[0] == "P1" and prompts[1] == "P2", prompts
+    # The persona is the start of the system message; the line that says who is speaking follows it.
+    assert prompts[0].startswith("P1\n\n") and prompts[1].startswith("P2\n\n"), prompts
     assert metric(sandbox, "config_watch_ready") == 1
     assert metric(sandbox, "config_watch_changes_total") >= 1
     assert metric(sandbox, "config_watch_last_change_timestamp_seconds") > 0
@@ -304,7 +305,7 @@ def config_11_invalid_replacement(sandbox: support.Sandbox) -> None:
     _wait_result(sandbox, "invalid")
     _wait_reply_count(sandbox, 2)
     prompts = _system_prompts(sandbox)
-    assert prompts[0] == "P1" and prompts[1] == "P1", prompts
+    assert prompts[0].startswith("P1\n\n") and prompts[1].startswith("P1\n\n"), prompts
     assert "VALUE_XYZ" not in sandbox.log_text()
     assert metric(sandbox, "config_watch_changes_total") >= 1
     assert sandbox.wait_health()

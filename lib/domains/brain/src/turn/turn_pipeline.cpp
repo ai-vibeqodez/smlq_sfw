@@ -2,12 +2,10 @@
     the query embedding and semantic search, the web chunks the same embedding retrieves, the facts, the approved
     profile and the mood guidance the prompt carries,
     the bounded prompt — the burst being answered, or the instruction of a turn with nothing to answer — the reply's
-    own stage (turn_pipeline_reply.cpp), and the two bounded side calls that follow the published reply: the fact
-    extraction and the mood proposal */
+    own stage (turn_pipeline_reply.cpp), and the bounded side calls that follow the published reply: the fact
+    extraction, the mood proposal and, for a contact's chat, the standing proposal */
 
 #include "brain/turn_pipeline.hpp"
-
-#include "core/events/memory.hpp"
 
 #include "telemetry/logger.hpp"
 
@@ -337,6 +335,13 @@ aw::tpl::threading::tasks::Task<void> TurnPipeline::run(TurnInput input, aw::tpl
        the style section, so a sad turn is anchored by the words she wrote sad. The engine's read never fails — a
        missing or unusable row is the neutral baseline — so the reply is never held up by a mood. */
     const auto mood_state = co_await mood_->state(trace, chat_id);
+    /* Who is speaking, read once per reply: the husband — by the configured id, or a proactive turn, which writes into
+       his chat by construction — or a contact, whose standing is the attitude engine's answer. The read never fails (a
+       chat with no row is the baseline, a stranger), so a contact's reply is never held up by it. */
+    const bool husband_chat =
+        sender_user_id == 0 ? proactive : (husband_user_id_ != 0 && sender_user_id == husband_user_id_);
+    core::AttitudeLabel attitude = core::AttitudeLabel::stranger;
+    if (!husband_chat) attitude = (co_await attitude_->state(trace, chat_id)).label();
 
     PromptRequest prompt_request;
     /* The persona source is asked per generation, never captured at construction: a reload that swapped
@@ -348,6 +353,9 @@ aw::tpl::threading::tasks::Task<void> TurnPipeline::run(TurnInput input, aw::tpl
        and drops it whole when the prompt has no room. `state` answers the baseline rather than failing, so a mood the
        store could not read is one Warn inside the engine and a prompt without the section — never a failed reply. */
     prompt_request.mood = mood_state.label();
+    /* The one fixed line the prompt always carries: who is speaking, and, for a contact, the standing code derived. */
+    prompt_request.husband = husband_chat;
+    prompt_request.attitude = attitude;
     if (history) prompt_request.history = std::move(*history);
     prompt_request.excerpts = std::move(excerpts);
     prompt_request.excerpt_model = std::move(excerpt_model);
@@ -401,88 +409,23 @@ aw::tpl::threading::tasks::Task<void> TurnPipeline::run(TurnInput input, aw::tpl
     tel::Debug("brain: mood in prompt trace={} label={} cut={}", trace, core::mood_label_name(mood_state.label()),
                prompt.record.mood_truncated);
 
-    /* The reply's stage, then the two tails in this order: after the reply, on the same client and the same lane. A
-       fact comes from what the husband wrote — never from what the model invented in the reply — and the reply is not
-       made to wait for either. The mood proposal reads the same burst, so it judges his words too rather than grading
-       the model's own answer. A failed generation or a failed stream skips both — the server that just spent its
-       deadline is not asked again — and so does a proactive turn, which has no burst for either tail to read. */
-    const bool answered =
+    /* The reply's stage, then the tails in this order: after the reply, on the same client and the same lane. A fact
+       comes from what the husband wrote — never from what the model invented in the reply — and the reply is not made
+       to wait for any of them. The mood proposal reads the same burst, so it judges his words too rather than grading
+       the model's own answer; the standing proposal reads the exchange — his words and that reply. A failed
+       generation or a failed stream skips them all, because the server that just spent its deadline is not asked
+       again, and so does a proactive turn, which has no burst for any tail to read. */
+    const auto sent =
         co_await send_reply(input, message_id, sender_user_id, std::move(prompt.messages), last_reply, cancel, started);
-    if (answered && !burst.empty()) {
+    if (sent.answered && !burst.empty()) {
         if (extract) co_await extract_facts(trace, chat_id, message_id, burst, cancel);
         co_await update_mood(trace, chat_id, burst, cancel);
-    }
-}
-
-aw::tpl::threading::tasks::Task<bool> TurnPipeline::defer_until_wake(core::TraceId trace, TurnInput input) {
-    const auto now = wall_();
-    const auto due = next_quiet_end_ ? next_quiet_end_(now) : std::optional<core::Timestamp>{};
-    if (!due) {
-        /* A due time the host's calendar cannot name is not a reason to hold a message: it is answered now, which is
-           what she did before the queue existed. */
-        tel::Warn("deferred: no quiet-window end trace_id={} chat_id={} — answering now", trace, input.chat_id);
-        telemetry_->turn_deferred(core::DeferredStatus::failed);
-        co_return false;
-    }
-    const auto created = std::chrono::time_point_cast<core::Timestamp::duration>(now);
-    std::vector<core::DeferredTurn> saved;
-    saved.reserve(input.current.size());
-    for (const auto& message : input.current) {
-        core::DeferredTurn row;
-        row.chat_id = message.chat_id;
-        row.message_id = message.message_id;
-        row.sender_user_id = message.sender_user_id;
-        row.trace_id = trace;
-        row.text = message.text;
-        row.received_at = message.received_at;
-        row.due_at = *due;
-        row.created_at = created;
-        auto stored = co_await deferred_->save(trace, row);
-        if (!stored) {
-            /* A burst is stored whole or answered now: the rows already written are given back, so the queue can never
-               answer a message this turn is about to answer. */
-            tel::Warn("deferred: schedule failed trace_id={} chat_id={} code={} — answering now", trace, input.chat_id,
-                      stored.error().code_name());
-            telemetry_->turn_deferred(core::DeferredStatus::failed);
-            if (!saved.empty()) {
-                auto removed = co_await deferred_->remove(trace, std::move(saved));
-                if (!removed) {
-                    tel::Warn("deferred: schedule cleanup failed trace_id={} chat_id={} code={}", trace, input.chat_id,
-                              removed.error().code_name());
-                }
-            }
-            co_return false;
+        /* A contact's standing moves on the exchange just published — never the husband's, and never a turn with no
+           sender: his chat has no row and no proposal is made for it. */
+        if (!husband_chat && sender_user_id != 0) {
+            co_await assess_contact(trace, chat_id, burst, sent.published, prompt_request.nonce, cancel);
         }
-        saved.push_back(std::move(row));
     }
-    /* One row per message, and the same due time for the burst: the tick answers them as one turn, unless a newer
-       message of the chat makes them stale first. The trace, the chat and the due time are the whole line. */
-    for (std::size_t index = 0; index < saved.size(); ++index) {
-        telemetry_->turn_deferred(core::DeferredStatus::scheduled);
-    }
-    tel::Info("deferred: scheduled trace_id={} chat_id={} messages={} due_at={}", trace, input.chat_id, saved.size(),
-              std::chrono::duration_cast<std::chrono::seconds>(due->time_since_epoch()).count());
-    co_return true;
-}
-
-void TurnPipeline::publish_media_text(core::TraceId trace, const core::channel::IncomingMessage& message,
-                                      core::MessageKind kind, std::string_view text) const {
-    bus_->publish(core::events::MediaTextEvent{.trace_id = trace,
-                                               .chat_id = message.chat_id,
-                                               .message_id = message.message_id,
-                                               .sender_user_id = message.sender_user_id,
-                                               .received_at = message.received_at,
-                                               .kind = kind,
-                                               .text = std::string{text}});
-}
-
-void TurnPipeline::suppress(core::TraceId trace, core::ChatId chat_id, core::MessageId sequence,
-                            core::ProactiveSuppression reason) const {
-    /* One record and one increment per suppressed occurrence, and never a text: a suppression is known by its reason,
-       not by the words that would have been said. */
-    tel::Debug("proactive: intent suppressed trace_id={} chat_id={} sequence={} reason={}", trace, chat_id, sequence,
-               core::proactive_suppression_name(reason));
-    telemetry_->proactive_suppressed(reason);
 }
 
 } // namespace aw::smlq_sfw::brain

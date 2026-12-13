@@ -100,6 +100,15 @@ struct Store final : core::IMemoryStore {
     save_mood_state(core::TraceId, core::MoodRecord) override {
         co_return std::expected<void, core::Error>{};
     }
+
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::optional<core::AttitudeRecord>, core::Error>>
+    attitude(core::TraceId, core::ChatId) override {
+        co_return std::optional<core::AttitudeRecord>{};
+    }
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<void, core::Error>>
+    save_attitude(core::TraceId, core::AttitudeRecord) override {
+        co_return std::expected<void, core::Error>{};
+    }
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::int64_t, core::Error>>
     save_note(core::TraceId, core::ChatId, std::string) override {
         co_return std::int64_t{0};
@@ -146,6 +155,10 @@ struct Model final : cllm::ILLMClient {
 
     [[nodiscard]] tasks::Task<std::expected<cllm::GenerateResponse, core::Error>>
     generate(cllm::GenerateRequest request, aw::tpl::threading::CancellationToken) override {
+        if (request.response_schema == cllm::ResponseSchema::attitude) {
+            co_return cllm::GenerateResponse{
+                .reply = {}, .tool_calls = {}, .text = std::string{btesting::kNeutralAttitudeAnswer}};
+        }
         if (request.response_schema == cllm::ResponseSchema::mood) {
             co_return cllm::GenerateResponse{
                 .reply = {}, .tool_calls = {}, .text = std::string{btesting::kNeutralMoodAnswer}};
@@ -172,7 +185,7 @@ struct Rig {
         return std::make_unique<brain::TurnHandler>(std::make_shared<brain::TurnPipeline>(
             bus, telemetry, model, store, std::make_shared<brain::BudgetPromptBuilder>(),
             brain::create_personality_engine(store, telemetry), btesting::make_mood_engine(store, telemetry),
-            btesting::make_activity_engine(telemetry),
+            btesting::make_attitude_engine(store, telemetry), btesting::make_activity_engine(telemetry),
             std::make_shared<btesting::TestPromptSource>("you are a companion"), std::move(style),
             std::make_shared<btesting::FixedDelay>(std::chrono::milliseconds{0}), sleep,
             core::FactsConfig{.enabled = false}, core::UserId{}, btesting::FakeClock{}, btesting::FixedWallClock{}));

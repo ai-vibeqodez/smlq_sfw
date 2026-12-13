@@ -241,6 +241,14 @@ void Telemetry::mood_proposal(core::MoodProposal outcome) {
     impl_->mood_proposals.at(static_cast<std::size_t>(outcome))->Increment();
 }
 
+void Telemetry::attitude_update(core::AttitudeLabel label) {
+    impl_->attitude_updates.at(static_cast<std::size_t>(label))->Increment();
+}
+
+void Telemetry::attitude_proposal(core::AttitudeProposal outcome) {
+    impl_->attitude_proposals.at(static_cast<std::size_t>(outcome))->Increment();
+}
+
 void Telemetry::set_mood(core::MoodLabel band, double valence, double arousal, double energy) {
     impl_->mood_valence->Set(valence);
     impl_->mood_arousal->Set(arousal);

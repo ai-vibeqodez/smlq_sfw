@@ -1,6 +1,7 @@
 aw_smlq_sfw__add_domain(brain
     SOURCES
         src/character/activity.cpp
+        src/character/attitude_engine.cpp
         src/character/mood_delta.cpp
         src/character/mood_engine.cpp
         src/character/proactive_engine.cpp
@@ -12,6 +13,7 @@ aw_smlq_sfw__add_domain(brain
         src/handlers/tracing_llm_client.cpp
         src/orchestrator/orchestrator.cpp
         src/prompt/budget_prompt_builder.cpp
+        src/prompt/prompt_lines.cpp
         src/prompt/token_budget.cpp
         src/prompt/untrusted_text.cpp
         src/tools/find_tools.cpp
@@ -21,6 +23,7 @@ aw_smlq_sfw__add_domain(brain
         src/turn/deferred_scheduler.cpp
         src/turn/reply_chunks.cpp
         src/turn/turn_pipeline.cpp
+        src/turn/turn_pipeline_events.cpp
         src/turn/turn_pipeline_hearing.cpp
         src/turn/turn_pipeline_reply.cpp
         src/turn/turn_pipeline_seeing.cpp
@@ -37,6 +40,8 @@ aw_smlq_sfw__add_domain(brain
         tests/test_llm.cpp
         tests/test_live_reply.cpp
         tests/test_mood.cpp
+        tests/test_attitude.cpp
+        tests/test_attitude_engine.cpp
         tests/test_mood_delta.cpp
         tests/test_facts.cpp
         tests/test_facts_prompt.cpp

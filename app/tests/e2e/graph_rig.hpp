@@ -32,18 +32,29 @@ namespace e2e {
 namespace brain = aw::smlq_sfw::brain;
 namespace core = aw::smlq_sfw::core;
 
-/* The model the graph script writes: replies, an empty facts answer and a neutral mood delta by schema, and a
-   one-dimensional embedding. Every request is kept, so a prompt case asserts what the model was told. */
+/* The model the graph script writes: replies, an empty facts answer, a neutral mood delta and a neutral standing
+   delta by schema, and a one-dimensional embedding. Every request is kept, so a prompt case asserts what the model was
+   told; the standing's answer is a case's to set, because the caps it meets are what that case pins. */
 struct E2eModel final : cllm::ILLMClient {
     mutable std::mutex mu;
     std::vector<cllm::GenerateRequest> requests;
     std::string reply = "готово";
+    /* What a standing proposal answers: nothing moves unless a case asks for more. */
+    std::string attitude_answer = R"({"closeness_delta":0.0,"trust_delta":0.0})";
+
+    /* The script, set between turns: the next proposal reads it. */
+    void set_attitude_answer(std::string answer) {
+        std::scoped_lock lock(mu);
+        attitude_answer = std::move(answer);
+    }
 
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<cllm::GenerateResponse, core::Error>>
     generate(cllm::GenerateRequest request, aw::tpl::threading::CancellationToken) override {
+        std::string standing;
         {
             std::scoped_lock lock(mu);
             requests.push_back(request);
+            standing = attitude_answer;
         }
         cllm::GenerateResponse response;
         switch (request.response_schema) {
@@ -55,6 +66,9 @@ struct E2eModel final : cllm::ILLMClient {
             break;
         case cllm::ResponseSchema::mood:
             response.text = R"({"valence_delta":0.0,"arousal_delta":0.0,"energy_delta":0.0})";
+            break;
+        case cllm::ResponseSchema::attitude:
+            response.text = standing;
             break;
         case cllm::ResponseSchema::photo_prompt:
             response.text = R"({"prompt":"P","negative_prompt":"N"})";

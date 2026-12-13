@@ -365,6 +365,26 @@ std::expected<std::unique_ptr<Telemetry>, core::Error> Telemetry::create(std::st
         gauge->Set(band == core::MoodLabel::neutral ? 1.0 : 0.0);
         impl->mood_bands.at(static_cast<std::size_t>(band)) = gauge;
     }
+    /* A contact's standing: the transition by the label it left, and why the proposal that asked for it did or did not
+       become one. No chat label: the bot serves one conversation per series, and a contact's id is never a label. */
+    auto& attitude_updates = prometheus::BuildCounter()
+                                 .Name("attitude_updates_total")
+                                 .Help("Contact-attitude updates applied, by the label they left: stranger, neutral, "
+                                       "friendly, close or hostile")
+                                 .Register(*impl->registry);
+    for (const auto standing : kAttitudeLabels) {
+        impl->attitude_updates.at(static_cast<std::size_t>(standing)) =
+            &attitude_updates.Add({{"label", label(standing)}});
+    }
+    auto& attitude_proposals = prometheus::BuildCounter()
+                                   .Name("attitude_proposals_total")
+                                   .Help("Attitude proposals by what became of them: applied, unanswered, invalid, "
+                                         "unstored or cancelled")
+                                   .Register(*impl->registry);
+    for (const auto outcome : kAttitudeProposals) {
+        impl->attitude_proposals.at(static_cast<std::size_t>(outcome)) =
+            &attitude_proposals.Add({{"outcome", label(outcome)}});
+    }
     /* Initiative's three: every tenth of a minute the engine asks the policy, a suppressed occurrence is counted by
        the bound or gate that stopped it, and a sent one is the message that went out — attempts minus sent minus
        suppressed is what a bound refused or a shutdown cancelled. */

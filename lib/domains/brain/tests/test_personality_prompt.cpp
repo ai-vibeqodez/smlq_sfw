@@ -103,6 +103,15 @@ struct Store final : core::IMemoryStore {
     save_mood_state(core::TraceId, core::MoodRecord) override {
         co_return std::expected<void, core::Error>{};
     }
+
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::optional<core::AttitudeRecord>, core::Error>>
+    attitude(core::TraceId, core::ChatId) override {
+        co_return std::optional<core::AttitudeRecord>{};
+    }
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<void, core::Error>>
+    save_attitude(core::TraceId, core::AttitudeRecord) override {
+        co_return std::expected<void, core::Error>{};
+    }
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::int64_t, core::Error>>
     save_note(core::TraceId, core::ChatId, std::string) override {
         co_return std::int64_t{0};
@@ -150,6 +159,10 @@ struct Model final : cllm::ILLMClient {
 
     [[nodiscard]] tasks::Task<std::expected<cllm::GenerateResponse, core::Error>>
     generate(cllm::GenerateRequest request, aw::tpl::threading::CancellationToken) override {
+        if (request.response_schema == cllm::ResponseSchema::attitude) {
+            co_return cllm::GenerateResponse{
+                .reply = {}, .tool_calls = {}, .text = std::string{btesting::kNeutralAttitudeAnswer}};
+        }
         if (request.response_schema == cllm::ResponseSchema::mood) {
             co_return cllm::GenerateResponse{
                 .reply = {}, .tool_calls = {}, .text = std::string{btesting::kNeutralMoodAnswer}};
@@ -180,8 +193,8 @@ struct Rig {
         return std::make_unique<brain::TurnHandler>(std::make_shared<brain::TurnPipeline>(
             bus, telemetry, model, store, std::make_shared<brain::BudgetPromptBuilder>(),
             brain::create_personality_engine(store, telemetry), btesting::make_mood_engine(store, telemetry),
-            btesting::make_activity_engine(telemetry), prompt, brain::ReplyStyle{false, {}},
-            std::make_shared<btesting::FixedDelay>(std::chrono::milliseconds{0}), sleep,
+            btesting::make_attitude_engine(store, telemetry), btesting::make_activity_engine(telemetry), prompt,
+            brain::ReplyStyle{false, {}}, std::make_shared<btesting::FixedDelay>(std::chrono::milliseconds{0}), sleep,
             core::FactsConfig{.enabled = false}, core::UserId{}, btesting::FakeClock{}, btesting::FixedWallClock{}));
     }
 
@@ -231,7 +244,7 @@ TEST_CASE("brain: a reply with no approved profile is on llm.system_prompt", "[b
     std::scoped_lock lock(r.model->mu);
     REQUIRE(r.model->last_messages.size() == 2);
     REQUIRE(r.model->last_messages.at(0).role == "system");
-    REQUIRE(r.model->last_messages.at(0).content == "you are a companion");
+    REQUIRE(r.model->last_messages.at(0).content.starts_with("you are a companion\n\nКто говорит: "));
     REQUIRE(r.model->last_messages.at(1).content == "hello");
 }
 
@@ -249,7 +262,7 @@ TEST_CASE("brain: a reloaded system prompt is what the next reply is built on", 
     std::scoped_lock lock(r.model->mu);
     REQUIRE(r.model->last_messages.size() == 2);
     REQUIRE(r.model->last_messages.at(0).role == "system");
-    REQUIRE(r.model->last_messages.at(0).content == "ты — новый голос");
+    REQUIRE(r.model->last_messages.at(0).content.starts_with("ты — новый голос\n\nКто говорит: "));
 }
 
 /* An approval that lands after the handler was built is what the next reply speaks in: the profile is read once per
@@ -266,7 +279,7 @@ TEST_CASE("brain: an approval reaches the next reply's prompt", "[brain][llm][pe
     REQUIRE(r.store->profile_reads.load() == 2);
     std::scoped_lock lock(r.model->mu);
     REQUIRE(r.model->last_messages.size() == 3); /* persona, the style examples, the current message */
-    REQUIRE(r.model->last_messages.at(0).content == "ты — одобренный голос");
+    REQUIRE(r.model->last_messages.at(0).content.starts_with("ты — одобренный голос\n\n"));
     REQUIRE(r.model->last_messages.at(1).role == "system");
     REQUIRE(r.model->last_messages.at(1).content.starts_with("Так я пишу:"));
     REQUIRE(r.model->last_messages.at(1).content.contains("- Пример раз.\n"));

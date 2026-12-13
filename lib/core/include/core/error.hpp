@@ -75,6 +75,10 @@ enum class ErrorCode : std::uint16_t {
        so neither code fails the run. */
     proactive_rate_limited = 504,
     proactive_quiet_hours = 505,
+    /* A stored contact-attitude row this build cannot use: a read that failed, or a component that is non-finite or
+       outside its bound. The attitude engine answers the baseline — a stranger — with one Warn, so this code never
+       fails a reply. */
+    attitude_state_invalid = 506,
 
     // Config errors (6xx)
     config_read_fail = 600,

@@ -11,6 +11,7 @@
 #include "core/llm/illm_client.hpp"
 #include "core/storage/memory_store.hpp"
 #include "core/telemetry/itelemetry.hpp"
+#include "core/telemetry/labels.hpp"
 #include "core/types.hpp"
 
 #include <cstddef>
@@ -99,6 +100,12 @@ struct PromptRequest {
     /* The chat's mood label, from the same read the examples are picked with. The neutral label is the baseline voice
        the profile already is, so it adds no section — a request that never set one is the prompt without it. */
     core::MoodLabel mood = core::MoodLabel::neutral;
+    /* Who is speaking, stated in one fixed system line right after the persona: the husband's chat, or a contact's
+       standing as the engine derived it. The pipeline sets it on every turn — the husband from
+       `telegram.husband_user_id`, a contact's label from one engine read per reply — and the model's own words never
+       reach it. The defaults are a contact the code has no row for: the baseline, which is a stranger. */
+    bool husband = false;
+    core::AttitudeLabel attitude = core::AttitudeLabel::stranger;
     std::vector<core::channel::IncomingMessage> current;
     /* The current message's spoken text, when the turn answers a voice note: rendered as a typed field — the note's
        provenance line in front of the transcript — instead of a tag inside `text`, so there is no markup to escape and

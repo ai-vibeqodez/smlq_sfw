@@ -351,4 +351,33 @@ TEST_CASE("llm: a mood request carries the mood schema and narrows the output re
     CHECK(body.size() == 7);
 }
 
+/* The contact's proposal: its own schema name and two numbers in their own ranges — closeness only upward, trust both
+   ways — with the caller's reserve and no tools, the mood request's shape exactly. */
+TEST_CASE("llm: a standing request carries the attitude schema of two bounded numbers", "[llm]") {
+    auto transport = std::make_shared<testing::ScriptedTransport>();
+    transport->replies.emplace_back(ok(R"({"closeness_delta": 0.1, "trust_delta": -0.2})"));
+    LlamaClient client(transport, options(), 1);
+    auto standing = request();
+    standing.response_schema = cllm::ResponseSchema::attitude;
+    standing.bound = cllm::GenerateBound{std::chrono::milliseconds{10'000}, 0, 64};
+    auto result = client.generate(standing, {}).result();
+    REQUIRE(result);
+    CHECK(result->text == R"({"closeness_delta": 0.1, "trust_delta": -0.2})");
+    CHECK(result->reply.empty());
+
+    const auto body = nlohmann::json::parse(transport->bodies.front());
+    REQUIRE(body.at("max_tokens") == 64);
+    REQUIRE(body.at("response_format").at("json_schema").at("name") == "attitude");
+    const auto& schema = body.at("response_format").at("json_schema").at("schema");
+    CHECK(schema.at("type") == "object");
+    CHECK(schema.at("additionalProperties") == false);
+    CHECK(schema.at("required") == nlohmann::json{"closeness_delta", "trust_delta"});
+    /* Closeness is 0..1: it only rises, and the engine's own cap is what keeps one exchange small. */
+    CHECK(schema.at("properties").at("closeness_delta") ==
+          nlohmann::json{{"type", "number"}, {"minimum", 0}, {"maximum", 1}});
+    CHECK(schema.at("properties").at("trust_delta") ==
+          nlohmann::json{{"type", "number"}, {"minimum", -1}, {"maximum", 1}});
+    CHECK(body.size() == 7);
+}
+
 } // namespace aw::smlq_sfw::infra::llm

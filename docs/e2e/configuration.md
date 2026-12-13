@@ -132,8 +132,8 @@ every other key at these values, so the named key is the only difference.
 - **Action:** the husband sends one plain text message, then the runner rewrites `cfg/ok.json` changing
   `llm.system_prompt` to `"P2"` and `logging.level` to `DEBUG`, and sends a second message after the quiet window
 - **Assert:**
-  - action: `GET http://127.0.0.1:8080/__admin/requests` shows the second turn's completion carrying `P2` as its
-    `system` message where the first carried `P1`
+  - action: `GET http://127.0.0.1:8080/__admin/requests` shows the second turn's completion opening its `system`
+    message with `P2` where the first opened with `P1` (the persona, then the line that says who is speaking)
   - log: `data/e2e.log` holds records at `Debug` for the second turn and held none for the first
   - metrics: `config_reload_total{result="applied"} += 1`
   - metrics: `config_watch_ready == 1`; `config_watch_changes_total += 1`;
@@ -165,7 +165,7 @@ every other key at these values, so the named key is the only difference.
 - **Assert:**
   - log: exactly one `Error` record carrying `config_reload_failed` and naming `telegram.nmae`, and no record carries
     the value `x` it was given
-  - action: the double shows both turns' completions carrying `P1` as their `system` message
+  - action: the double shows both turns' completions opening their `system` message with `P1`
   - metrics: `config_reload_total{result="invalid"} += 1`; every other `result` value unchanged
   - metrics: `config_watch_changes_total += 1` — the watch saw the change and the running configuration stayed
   - health: `GET http://127.0.0.1:9090/health` still answers 200, the run unaffected

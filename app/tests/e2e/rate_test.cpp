@@ -131,7 +131,10 @@ TEST_CASE("E2E-RATE-04 — a throttled message has no side effect at all", "[e2e
     CHECK(graph.channel().count_sent(td_api::sendChatAction::ID) == 1);
     CHECK(graph.channel().count_sent(td_api::sendMessage::ID) == 1);
     CHECK(graph.channel().published().size() == 1);
-    CHECK(graph.model()->recorded().size() == 2); // the one turn's reply and its mood proposal
+    /* The one turn's reply, its mood proposal and its standing proposal: a contact's turn, so all three, each after
+       the one before it. */
+    REQUIRE(e2e::wait_until([&] { return graph.model()->recorded().size() >= 3; }));
+    CHECK(graph.model()->recorded().size() == 3);
 }
 
 TEST_CASE("E2E-RATE-05 — a third part in one chat is dropped at the chat quota", "[e2e][E2E-RATE-05]") {

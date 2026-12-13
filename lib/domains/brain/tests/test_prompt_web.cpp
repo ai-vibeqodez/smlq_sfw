@@ -162,7 +162,7 @@ TEST_CASE("brain: the web section carries the retrieved chunks inside the nonce 
     const auto result = builder.build(request);
 
     REQUIRE(result.messages.size() == 3);
-    REQUIRE(result.messages.front().content == "persona");
+    REQUIRE(result.messages.front().content.starts_with("persona\n\nКто говорит: "));
     REQUIRE(result.messages.at(1).role == "system");
     CHECK(result.messages.at(1).content ==
           std::string{kHeader} +
@@ -176,7 +176,7 @@ TEST_CASE("brain: the web section carries the retrieved chunks inside the nonce 
     /* One open tag and one close per frame: the forged one never made a third. */
     CHECK(mfix::count_of(result.messages.at(1).content, "</untrusted_data_") == 2);
     /* The persona is untouched: the section cannot replace it. */
-    CHECK(result.messages.front().content == "persona");
+    CHECK(result.messages.front().content.starts_with("persona\n\n"));
 }
 
 /* The section is priority 5: after the facts and before the style examples, whatever the request carries. An entry is
@@ -277,7 +277,7 @@ TEST_CASE("brain: a document's instructions stay inside the fence and a forged c
 
     REQUIRE(result.messages.size() == 4);
     /* The persona and the facts are the prompt's own: the page cannot replace either. */
-    REQUIRE(result.messages.front().content == "persona");
+    REQUIRE(result.messages.front().content.starts_with("persona\n\n"));
     REQUIRE(result.messages.at(1).content.starts_with("Что я знаю о собеседнике:\n"));
     const auto& section = result.messages.at(2).content;
     CHECK(section.starts_with(kHeader));

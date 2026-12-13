@@ -106,7 +106,8 @@ TEST_CASE("brain: the prompt is the system text, the stored window and the curre
     const auto result = builder.build(request);
     REQUIRE(result.messages.size() == 4);
     REQUIRE(result.messages.at(0).role == "system");
-    REQUIRE(result.messages.at(0).content == "you are a companion");
+    /* The persona, then the one line that says who is speaking: the system text is what it was plus that line. */
+    REQUIRE(result.messages.at(0).content.starts_with("you are a companion\n\nКто говорит: "));
     REQUIRE(result.messages.at(1).role == "user");
     REQUIRE(result.messages.at(1).content == "his earlier question");
     REQUIRE(result.messages.at(2).role == "assistant");
@@ -275,7 +276,9 @@ TEST_CASE("brain: the fixed sections are cut at their caps and the cut is record
     const auto result = builder.build(request);
     REQUIRE(result.record.system_truncated);
     REQUIRE(result.record.current_truncated);
-    REQUIRE(result.messages.at(0).content.size() == 3600);
+    /* The persona is cut at its cap; the speaker line is appended after it and never cut. */
+    REQUIRE(result.messages.at(0).content.starts_with(text_of(3600)));
+    REQUIRE(result.messages.at(0).content.size() > 3600);
     /* The current message keeps its tail (the ask), not its head. */
     REQUIRE(result.messages.at(1).content.size() == 2400);
     REQUIRE(result.messages.at(1).content == text_of(2400, 'z'));
@@ -295,7 +298,7 @@ TEST_CASE("brain: the prompt carries the known facts as one system section", "[b
 
     const auto result = builder.build(request);
     REQUIRE(result.messages.size() == 5); /* persona, recall, facts, window, current */
-    REQUIRE(result.messages.at(0).content == "s");
+    REQUIRE(result.messages.at(0).content.starts_with("s\n\nКто говорит: "));
     REQUIRE(result.messages.at(1).content.starts_with("Ранее в этом разговоре:"));
     REQUIRE(result.messages.at(2).role == "system");
     const auto& section = result.messages.at(2).content;
@@ -385,7 +388,7 @@ TEST_CASE("brain: the approved profile's persona and examples are the prompt's s
 
     const auto result = builder.build(request);
     REQUIRE(result.messages.size() == 6); /* persona, recall, facts, personality, window, current */
-    REQUIRE(result.messages.at(0).content == "ты — одобренный голос");
+    REQUIRE(result.messages.at(0).content.starts_with("ты — одобренный голос\n\n"));
     REQUIRE(result.messages.at(3).role == "system");
     const auto& section = result.messages.at(3).content;
     REQUIRE(section.starts_with("Так я пишу:"));
@@ -410,7 +413,7 @@ TEST_CASE("brain: no approved profile leaves the persona and adds no section", "
 
     const auto result = builder.build(request);
     REQUIRE(result.messages.size() == 2);
-    REQUIRE(result.messages.at(0).content == "you are a companion");
+    REQUIRE(result.messages.at(0).content.starts_with("you are a companion\n\nКто говорит: "));
     REQUIRE(result.record.style_examples_included == 0);
     REQUIRE_FALSE(result.record.style_examples_truncated);
 }

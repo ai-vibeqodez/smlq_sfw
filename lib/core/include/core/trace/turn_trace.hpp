@@ -25,6 +25,7 @@ enum class TurnStepKind : std::uint8_t {
     tool_exec,
     facts_extract,
     mood_proposal,
+    attitude_proposal,
     confirm_interrupt
 };
 
@@ -58,6 +59,8 @@ struct TurnStep {
         return "facts_extract";
     case TurnStepKind::mood_proposal:
         return "mood_proposal";
+    case TurnStepKind::attitude_proposal:
+        return "attitude_proposal";
     case TurnStepKind::confirm_interrupt:
         return "confirm_interrupt";
     }

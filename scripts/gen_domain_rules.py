@@ -498,6 +498,36 @@ ROWS += [
       ("brain: a long forwarded post is cut inside its frame, its tail kept and its closing tag whole", None),
       ("brain: the web section carries the retrieved chunks inside the nonce fence, each with its source", None),
       ("brain: the fallback documents are framed, three at most and each cut to 2,000 code points", None)]),
+    ("MEMORY", "08",
+     "**A contact's standing is earned by conduct, never claimed by words.** The prompt never asks the model who the "
+     "sender is: `core::AttitudeLabel` is code, derived from two bounded numbers — `stranger` while closeness < 0.2, "
+     "otherwise `hostile` at trust ≤ -0.2, `close` at closeness ≥ 0.7 and trust ≥ +0.2, `friendly` at trust ≥ +0.2, "
+     "`neutral` between — and one fixed system line after the persona states who is speaking: `Кто говорит: твой муж.` "
+     "in the husband's chat, `Кто говорит: не муж.` and the label's own line in a contact's. After every published "
+     "reply to a contact — never the husband's chat, never a turn with no sender — one bounded `generate` with the "
+     "`attitude` schema reads his burst and that reply, the two inside `brain::detail::fence` with RULE-MEMORY-07's "
+     "rule line also in the instruction, at 10 s with no retry and 64 tokens; `closeness_delta` (0..1) and "
+     "`trust_delta` (-1..1) are accepted or refused as a unit, and one exchange moves closeness by at most +0.15 and "
+     "never down and trust by at most +0.1 or -0.3, every number clamped to its bounds, while 30 days of quiet return "
+     "trust to zero and closeness never relaxes. A failed, refused, unstored or cancelled proposal is one `Warn` and "
+     "one `attitude_proposals_total{outcome}`, and touches neither the reply nor the row; `attitude_updates_total{label}` "
+     "counts an applied move, the engine's Debug line names the label and the two numbers, and no line, label or "
+     "metric carries the exchange or either side's words.",
+     "`brain::IAttitudeEngine::update` (character/attitude_engine.cpp); `brain::TurnPipeline::assess_contact` "
+     "(turn/turn_pipeline_tails.cpp); `brain::BudgetPromptBuilder` (prompt/budget_prompt_builder.cpp)",
+     "implemented",
+     [("brain: a contact's label is derived from closeness and trust", None),
+      ("brain: one exchange is capped and no signal leaves the bounds", None),
+      ("brain: an attitude proposal is a whole answer or none", None),
+      ("brain: the engine answers a stranger and writes the capped move", None),
+      ("brain: the prompt always states who is speaking", None),
+      ("brain: a contact's reply is followed by one framed standing proposal", None),
+      ("brain: the husband's turn makes no standing proposal", None),
+      ("brain: a maximal proposal still leaves a stranger a stranger", None),
+      ("brain: an answer outside the standing schema changes nothing and is one Warn", None),
+      ("brain: a failed, cancelled or unstored standing proposal never touches the reply", None),
+      ("storage: a standing round-trips per chat and a second write replaces it", None),
+      ("storage: one chat's standing never moves another's", None)]),
 ]
 
 ROWS += [

@@ -9,6 +9,7 @@
    A seam only Brain consumes, so it lives in the domain's public include and never in `core`. */
 
 #include "brain/activity.hpp"
+#include "brain/attitude.hpp"
 #include "brain/echo_delay.hpp"
 #include "brain/handler.hpp"
 #include "brain/mood.hpp"
@@ -65,10 +66,12 @@ struct TurnInput {
    retrieves (the newest documents when it retrieved none), the facts at or above `facts.min_confidence`, the approved
    profile and the chat's mood, the bounded prompt, the bounded tool loop
    (`brain::ToolRunner`: one generation, or one per round while the model asks for work), the reply rendered by the
-   injected `ReplyStyle` in the order the channel sends and the history keeps it, the publish, and the two bounded
-   side calls that follow the reply — the fact extraction and the mood proposal. A reply whose generation fails after
-   its retries still answers — the fixed fallback, never silence. Every collaborator is injected, and the same stages
-   serve every trigger.
+   injected `ReplyStyle` in the order the channel sends and the history keeps it, the publish, and the bounded side
+   calls that follow the reply — the fact extraction, the mood proposal, and, for a contact's chat only, the standing
+   proposal `assess_contact`. The prompt always states who is speaking, in one fixed line after the persona: the
+   husband's chat says so, and a contact's carries the label the attitude engine read once for this reply. A reply whose
+   generation fails after its retries still answers — the fixed fallback, never silence. Every collaborator is
+   injected, and the same stages serve every trigger.
 
    With `brain.live_reply` on (the default) the reply arrives as a person sends it: a turn with no tool to call is
    read as it is written, its text is cut where a sentence or a paragraph ends, and each piece goes out as its own
@@ -83,15 +86,23 @@ struct TurnInput {
    she cannot answer answers nothing), no repeat of her own last message, and both tails skipped, because both read his
    words and he said nothing. Each of those is one suppression the pipeline records with its trace, and none is
    retried: a missed proactive message is not a backlog. */
+/* What the reply's stage answers: whether a reply reached the bus, and the model's reply it published — empty when
+   none did, because a failed generation, a failed stream, a suppressed proactive turn and a shutdown publish nothing
+   for the tails to read. */
+struct SentReply {
+    bool answered = false;
+    std::string published;
+};
+
 class TurnPipeline final {
 public:
     TurnPipeline(std::shared_ptr<aw::tobus::IEventBus> bus, std::shared_ptr<core::ITelemetry> telemetry,
                  std::shared_ptr<core::llm::ILLMClient> llm, std::shared_ptr<core::IMemoryStore> memory,
                  std::shared_ptr<IPromptBuilder> prompt, std::shared_ptr<IPersonalityEngine> personality,
-                 std::shared_ptr<IMoodEngine> mood, std::shared_ptr<IActivityEngine> activity,
-                 std::shared_ptr<IPromptSource> prompt_source, ReplyStyle style,
-                 std::shared_ptr<EchoDelayPolicy> delay_policy, sleep_fn sleep, core::FactsConfig facts,
-                 core::UserId husband_user_id, steady_clock_fn clock, wall_clock_fn wall,
+                 std::shared_ptr<IMoodEngine> mood, std::shared_ptr<IAttitudeEngine> attitude,
+                 std::shared_ptr<IActivityEngine> activity, std::shared_ptr<IPromptSource> prompt_source,
+                 ReplyStyle style, std::shared_ptr<EchoDelayPolicy> delay_policy, sleep_fn sleep,
+                 core::FactsConfig facts, core::UserId husband_user_id, steady_clock_fn clock, wall_clock_fn wall,
                  std::shared_ptr<core::IDeferredTurnStore> deferred = {}, core::PresenceConfig presence = {},
                  next_quiet_end_fn next_quiet_end = {}, std::shared_ptr<core::IToolExecutor> tools = {},
                  core::LlmToolsConfig tools_config = {},
@@ -106,6 +117,7 @@ public:
           prompt_(std::move(prompt)),
           personality_(std::move(personality)),
           mood_(std::move(mood)),
+          attitude_(std::move(attitude)),
           activity_(std::move(activity)),
           prompt_source_(std::move(prompt_source)),
           style_(std::move(style)),
@@ -184,9 +196,10 @@ private:
        fact. A failed or refused answer is one Warn and one counter, and the reply is already published. */
     /* The reply's own stage, after the prompt: the tool loop — read as it is written when the turn may — the pieces
        cut where a sentence or a paragraph ends and published one by one, the fallback, the proactive duplicate gate,
-       the processing observation. True when a reply reached the bus, which is what the two tails follow; false for a
-       failed generation, a failed stream, a suppressed proactive turn and a shutdown. */
-    [[nodiscard]] aw::tpl::threading::tasks::Task<bool>
+       the processing observation. What it answers says whether a reply reached the bus, which is what the tails
+       follow, and — when one did — the model's reply the pieces were cut from: the contact's proposal reads the
+       exchange, and what was published is what it judges. */
+    [[nodiscard]] aw::tpl::threading::tasks::Task<SentReply>
     send_reply(TurnInput input, core::MessageId message_id, core::UserId sender_user_id,
                std::vector<core::llm::ChatMessage> messages, std::string last_reply,
                aw::tpl::threading::CancellationToken cancel, std::chrono::steady_clock::time_point started);
@@ -216,6 +229,15 @@ private:
                                                                     std::string_view burst,
                                                                     aw::tpl::threading::CancellationToken cancel);
 
+    /* The reply's third tail, after the mood and only for a contact's chat: one bounded generate over the exchange —
+       his burst and the reply just published, each framed — its answer parsed into the standing deltas and handed to
+       the engine once. A failed, refused or cancelled answer is one Warn and one `attitude_proposals_total`; the
+       standing and the reply stay as they were. The husband's chat and a turn with no sender never reach it. */
+    [[nodiscard]] aw::tpl::threading::tasks::Task<void> assess_contact(core::TraceId trace, core::ChatId chat_id,
+                                                                       std::string_view burst, std::string_view reply,
+                                                                       std::string_view nonce,
+                                                                       aw::tpl::threading::CancellationToken cancel);
+
     std::shared_ptr<aw::tobus::IEventBus> bus_;
     std::shared_ptr<core::ITelemetry> telemetry_;
     std::shared_ptr<core::llm::ILLMClient> llm_;
@@ -224,6 +246,9 @@ private:
     std::shared_ptr<IPersonalityEngine> personality_;
     /* What the second tail's proposal is handed to: the engine clamps it and owns the row. */
     std::shared_ptr<IMoodEngine> mood_;
+    /* The contact's standing: the prompt's one read per reply and the third tail's proposal. Never the husband's chat,
+       which has no row and no proposal at all. */
+    std::shared_ptr<IAttitudeEngine> attitude_;
     /* The one answer to "can she answer now": a proactive turn whose chat is `chatting` is the reply path's, and the
        window it reads is `presence.chatting_window_min` rather than a constant of this file. */
     std::shared_ptr<IActivityEngine> activity_;

@@ -200,6 +200,10 @@ struct ScriptedLlm final : cllm::ILLMClient {
 
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<cllm::GenerateResponse, core::Error>>
     generate(cllm::GenerateRequest request, aw::tpl::threading::CancellationToken) override {
+        if (request.response_schema == cllm::ResponseSchema::attitude) {
+            co_return cllm::GenerateResponse{
+                .reply = {}, .tool_calls = {}, .text = std::string{kNeutralAttitudeAnswer}};
+        }
         if (request.response_schema == cllm::ResponseSchema::mood) {
             ++mood_calls;
             co_return cllm::GenerateResponse{.reply = {}, .tool_calls = {}, .text = std::string{kNeutralMoodAnswer}};
@@ -280,11 +284,12 @@ struct Rig {
         return std::make_shared<brain::TurnPipeline>(
             bus, telemetry, llm, memory, std::make_shared<brain::BudgetPromptBuilder>(),
             create_personality_engine(memory, telemetry), make_mood_engine(memory, telemetry),
-            make_activity_engine(telemetry), std::make_shared<TestPromptSource>("companion"),
-            brain::ReplyStyle{false, {}}, std::make_shared<FixedDelay>(std::chrono::milliseconds{0}), sleep,
-            core::FactsConfig{.enabled = false}, core::UserId{}, FakeClock{}, FixedWallClock{}, nullptr,
-            core::PresenceConfig{}, brain::next_quiet_end_fn{}, nullptr, core::LlmToolsConfig{}, queries, transcriber,
-            std::move(image_describer), /*live_reply=*/true, std::shared_ptr<ToolIndex>{}, std::move(nonce));
+            make_attitude_engine(memory, telemetry), make_activity_engine(telemetry),
+            std::make_shared<TestPromptSource>("companion"), brain::ReplyStyle{false, {}},
+            std::make_shared<FixedDelay>(std::chrono::milliseconds{0}), sleep, core::FactsConfig{.enabled = false},
+            core::UserId{}, FakeClock{}, FixedWallClock{}, nullptr, core::PresenceConfig{}, brain::next_quiet_end_fn{},
+            nullptr, core::LlmToolsConfig{}, queries, transcriber, std::move(image_describer), /*live_reply=*/true,
+            std::shared_ptr<ToolIndex>{}, std::move(nonce));
     }
 
     [[nodiscard]] std::exception_ptr run(const std::shared_ptr<brain::TurnPipeline>& pipeline,

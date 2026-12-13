@@ -14,8 +14,9 @@
 namespace aw::smlq_sfw::infra::llm {
 
 /* The schemas a structured side call owns, because they are the wire contract and nobody else writes one: the
-   extraction's facts array (docs/MEMORY.md § Facts), the mood proposal (§ Mood) and the photo tool's two — the
-   engineered prompt and the verdict on a picture (docs/LLM.md § Drawing: the photo). The caller names one; the caller
+   extraction's facts array (docs/MEMORY.md § Facts), the mood proposal (§ Mood), the contact's standing proposal
+   (§ Attitude) and the photo tool's two — the engineered prompt and the verdict on a picture (docs/LLM.md § Drawing:
+   the photo). The caller names one; the caller
    range-checks the answer against the same bounds. The reply is not one of them — a reply turn is plain text or a tool
    call, and `ResponseSchema::reply` sends no `response_format` at all. */
 namespace {
@@ -51,6 +52,19 @@ nlohmann::json mood_schema() {
             {"properties", {{"valence_delta", component}, {"arousal_delta", component}, {"energy_delta", component}}}};
 }
 
+/* A proposal about conduct, not a claim: closeness moves only upward, in 0..1, and trust in -1..1 — the ranges the
+   engine's caps then narrow, so a successful injection can buy a stranger at most a tenth of trust. The engine clamps
+   the state the deltas move, and brain refuses a field outside these bounds rather than clamping it. */
+nlohmann::json attitude_schema() {
+    using nlohmann::json;
+    return {{"type", "object"},
+            {"additionalProperties", false},
+            {"required", json::array({"closeness_delta", "trust_delta"})},
+            {"properties",
+             {{"closeness_delta", {{"type", "number"}, {"minimum", 0}, {"maximum", 1}}},
+              {"trust_delta", {{"type", "number"}, {"minimum", -1}, {"maximum", 1}}}}}};
+}
+
 /* The photo tool's engineered prompt: two strings, each within the image generator's own bound on a prompt
    (docs/LLM.md § Drawing: the image generator), so a server that honours the schema cannot answer a prompt the
    generator would refuse. The negative prompt may be empty — a template that encodes none ignores it. */
@@ -81,6 +95,8 @@ nlohmann::json photo_verdict_schema() {
         return {"facts", facts_schema()};
     case core::llm::ResponseSchema::mood:
         return {"mood", mood_schema()};
+    case core::llm::ResponseSchema::attitude:
+        return {"attitude", attitude_schema()};
     case core::llm::ResponseSchema::photo_prompt:
         return {"photo_prompt", photo_prompt_schema()};
     case core::llm::ResponseSchema::photo_verdict:

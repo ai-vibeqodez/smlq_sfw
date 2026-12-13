@@ -229,7 +229,7 @@ TEST_CASE("brain: a forwarded post is framed in the window, the excerpts and the
 
     /* Persona, the excerpt section, the window's two stored rows and the burst's earlier message, the turn's own. */
     REQUIRE(result.messages.size() == 6);
-    REQUIRE(result.messages.front().content == "s");
+    REQUIRE(result.messages.front().content.starts_with("s\n\nКто говорит: "));
     REQUIRE(result.messages.at(1).content.contains("- [2025-12-06] user: [forwarded] " + escaped + "\n"));
     REQUIRE(result.messages.at(2).content == "[forwarded] " + escaped);
     REQUIRE(result.messages.at(3).content == "his typed words");

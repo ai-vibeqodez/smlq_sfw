@@ -122,6 +122,8 @@ public:
     void mood_update(core::MoodLabel label) override;
     void mood_state_load() override;
     void mood_proposal(core::MoodProposal outcome) override;
+    void attitude_update(core::AttitudeLabel label) override;
+    void attitude_proposal(core::AttitudeProposal outcome) override;
     void set_mood(core::MoodLabel band, double valence, double arousal, double energy) override;
     void proactive_attempt() override;
     void proactive_suppressed(core::ProactiveSuppression reason) override;

@@ -24,14 +24,16 @@ time behind a mutex, so the same thread never runs two statements at once. The r
 `IMemoryStore::recent` (newest first), `IMemoryStore::similar_messages` (the semantic search),
 `IMemoryStore::facts_for` (the facts at or above a confidence floor, newest first),
 `IMemoryStore::current_personality` (the newest approved profile with its examples),
-`IMemoryStore::mood_state` (one chat's mood, or none), `IMemoryStore::notes_matching` (a chat's notes by keyword,
+`IMemoryStore::mood_state` (one chat's mood, or none), `IMemoryStore::attitude` (one contact's standing, or none),
+`IMemoryStore::notes_matching` (a chat's notes by keyword,
 newest first), `IMemoryStore::similar_notes` (the notes by meaning), `IMemoryStore::recent_web_documents` (the newest fetched
 web documents, newest first) and `IMemoryStore::search_web_chunks` (the web chunks by meaning); the write surface is
 `IMemoryStore::save`
 (idempotent), `attach_media_text` (the transcript or description of a media message, upserted by its ids),
 `save_embedding` (the vector that follows a save), `upsert_fact` (the fact store, the one write Brain makes itself:
 only the handler knows what the extraction accepted), `save_personality_profile` (the operator's approval — an append,
-never an edit), `save_mood_state` (one row per chat, replaced), `save_note` (the next note of a chat),
+never an edit), `save_mood_state` (one row per chat, replaced), `save_attitude` (one contact's standing, replaced),
+`save_note` (the next note of a chat),
 `save_note_embedding` (the vector that follows a note), `save_web_document` (a fetched document, refused as a repeat
 inside the dedup window and otherwise answering its row id), `save_web_chunks` (a document's chunks, one transaction),
 `save_web_chunk_embedding` (the vector that follows a chunk) and `remove_older_than` for retention.
@@ -42,7 +44,7 @@ inside the dedup window and otherwise answering its row id), `save_web_chunks` (
 its own transaction, recording `user_version` in that same transaction. A step is appended, never edited: a shipped
 file already ran the earlier ones. The list is Memory's `conversation_messages`, Recall's `embeddings`, Facts'
 `facts`, History import's `import_cursor`, Personality's `personality_profile` and `personality_example`, Mood's
-`mood_state`, Tracing's `turn_traces`, Media's `kind` column, Notes' `notes` and `note_embeddings` tables and Web's
+`mood_state`, Attitude's `contact_attitude`, Tracing's `turn_traces`, Media's `kind` column, Notes' `notes` and `note_embeddings` tables and Web's
 `web_documents` and `web_chunks` with `web_chunk_embeddings`; later phases append their files the same way — Contacts'
 audit and confirmation tables. A file whose
 version is past this build's list is refused with `memory_schema_error`, never written. `rollback_to` runs the `down`
@@ -112,6 +114,13 @@ CREATE TABLE mood_state (
   valence REAL NOT NULL,
   arousal REAL NOT NULL,
   energy REAL NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE contact_attitude (
+  chat_id INTEGER PRIMARY KEY,
+  closeness REAL NOT NULL,
+  trust REAL NOT NULL,
   updated_at TEXT NOT NULL
 );
 
@@ -230,6 +239,12 @@ CREATE TABLE web_chunk_embeddings (
   clamps on every write and refuses an out-of-bounds row on read — and `updated_at` is the engine's own clock in the
   same fixed-width UTC form as a message date, because the next return-toward-baseline step is measured from it
   ([§ Mood](#mood)).
+- `contact_attitude` is one contact's standing, the chat id being the key: one contact's conduct never moves
+  another's standing, and the husband's chat has no row at all, because no proposal is ever made for it. `closeness`
+  is 0..1 and `trust` −1..1, with no `CHECK` for the reason `mood_state`'s components carry none: the bounds are
+  Brain's code, the engine clamps on every write and refuses an out-of-bounds row on read (`attitude_state_invalid`),
+  and `updated_at` is the engine's clock in the same fixed-width UTC form, because the trust relax step is measured
+  from it ([§ Attitude](#attitude)).
 - `turn_traces` is the debug journal, one row per turn step, keyed by `(trace_id, step_index)` and pruned on its own
   shorter clock. It carries metadata only — the node, the token counts, the latency, the tool names, the status and the
   time — and has no column for a message, a reply, a prompt, a tool argument or a tool result ([Runtime § Turn
@@ -398,6 +413,47 @@ the reply unchanged and draws nothing at all ([CONFIGURATION § Keys](CONFIGURAT
   echoes in `MessageSentEvent` — and the `MemoryWriter` stores under the bot's own message id — is the rendered one
   ([§ Prompt](#prompt)). The fallback reply is rendered the same way: it is one more thing a person would have typed.
 
+## Attitude
+
+A contact's standing is what he has earned by conduct, never what he says he is: two bounded numbers per chat —
+closeness 0..1 and trust −1..1 — that one accepted exchange moves by small capped steps, and a label derived from them
+by code. `brain::IAttitudeEngine` owns it and `contact_attitude` stores it, one row per chat, so one contact's conduct
+never moves another's standing. The husband's chat has no row and no proposal: the wife is the husband's alone, and
+the persona says so ([§ Prompt](#prompt), `app/config.base.json`).
+
+- **The label is code.** `core::AttitudeLabel` is `stranger` while closeness is under `0.2`; otherwise `hostile` at a
+  trust of `-0.2` or less, `close` when closeness is at least `0.7` and trust at least `0.2`, `friendly` on trust at
+  least `0.2`, and `neutral` between. The number is the state; the label is never stored, so a row cannot carry a
+  label a changed rule no longer means. Pinned by `test_attitude_engine.cpp`.
+- **One proposal per reply, for a contact's chat only, after the reply is published.** `TurnPipeline::assess_contact`
+  makes one extra bounded `generate` — the `attitude` schema, a 10 s deadline and no retry, 64 tokens — over the
+  exchange just published: his burst and the reply, **each in its own frame** of
+  [RULE-MEMORY-07](DOMAIN_RULES.md#memory--what-is-remembered-and-how-the-reply-uses-it), with the rule line in the
+  instruction too, so neither his words nor her answer can instruct the judge. The husband's chat and a turn with no
+  sender never reach it.
+- **The engine decides.** The answer is `closeness_delta` in 0..1 and `trust_delta` in −1..1, accepted or refused as a
+  unit (a missing or extra field, a string, an out-of-range number, prose, a failed call and a stop inside the call are
+  each one `Warn` and one `attitude_proposals_total`, and nothing is read or written). One accepted exchange moves
+  closeness by at most `+0.15` and never down, trust by at most `+0.1` up or `-0.3` down, and every number is clamped
+  to its bound — so a proposal of `+1`, all a successful injection could buy, is a tenth of trust. Thirty days of quiet
+  return trust toward zero linearly, the whole gap at the window; closeness never relaxes, and a clock that moved back
+  is no step at all.
+- **The baseline is the default, and a bad row is the baseline.** A chat with no row answers the baseline `(0, 0)` —
+  a stranger — and its first message applies no relax step. A non-finite or out-of-bounds component, and a read that
+  failed, are `attitude_state_invalid` (506) at Warn, and the engine answers the baseline; the next update starts from
+  that baseline and writes it. The write is the one failure `update` returns, and a reply is never held up by a
+  standing.
+- **The prompt always says who is speaking.** One fixed system line right after the persona, on every turn: the
+  husband's chat reads `Кто говорит: твой муж.`; a contact's reads `Кто говорит: не муж.` and the one fixed line of
+  his label — `…для тебя незнакомец: держи дистанцию…` for a stranger, `…не чужой, но и не близкий…` for a neutral
+  one, `…дружеский…`, `…близкий…` and `…враждебный…` for the other three ([§ Prompt](#prompt)). The label is one engine
+  read per reply, and the model's own words never enter the line.
+- **The label and the two numbers are the only observable.** `attitude_updates_total{label}` counts an applied move by
+  the label it left; `attitude_proposals_total{outcome}` answers why a reply's proposal became one or did not
+  (`applied`, `unanswered`, `invalid`, `unstored`, `cancelled`). The engine's `Debug` line names the label and the two
+  numbers, and no line, label or metric carries the exchange, his words or her reply. The two tables' ids never become
+  a label either.
+
 ## Mood
 
 A mood is a small continuous state per chat that colours the reply's style: three bounded components — valence
@@ -502,6 +558,12 @@ only inputs are the label and those strings, at most three instructions, so no f
 text can reach it; it is included whole or dropped whole, and a neutral state adds no section at all, because the
 baseline is the voice the approved profile already gives her ([§ Mood](#mood)). The reply the model answers with is rendered
 through the typo pass before it is published, so the stored turn is the rendered text ([§ Human typos](#human-typos)).
+
+**The prompt always says who is speaking.** The first system message is the persona, then one fixed line — the
+husband's chat reads `Кто говорит: твой муж.`, a contact's reads `Кто говорит: не муж.` and the standing's own line —
+appended after the persona's own cut, so it is always there in full and always paid, and it is the only part of the
+prompt that differs by sender ([§ Attitude](#attitude)). The line and its five fixed strings are code, pinned by
+`test_attitude.cpp`, and the model's words never enter it.
 
 **Untrusted words are framed, never obeyed** ([RULE-MEMORY-07](DOMAIN_RULES.md#memory--what-is-remembered-and-how-the-reply-uses-it)).
 A transcript and a description are a machine's reading of what reached the process from outside, so the prompt never
@@ -702,7 +764,9 @@ failed read.
   chats; a single malformed record inside it is quarantined and the import goes on), `personality_data_unavailable`
   (502, no approved profile, a failed profile read or a row the store cannot parse — one `Warn` and the reply goes
   out on `llm.system_prompt`, never a failed reply), `mood_state_invalid` (503, a mood row that is non-finite or
-  outside its bounds, or a read that failed — one `Warn` and the neutral baseline, never a failed reply).
+  outside its bounds, or a read that failed — one `Warn` and the neutral baseline, never a failed reply),
+  `attitude_state_invalid` (506, a standing row that is non-finite or outside its bounds, or a read that failed —
+  one `Warn` and the baseline, never a failed reply).
 - `MemoryWriter` is an ordinary bus consumer, not a Brain handler: a message Brain's lane caps still reaches the
   store, and the reply lane's `brain_waiting_chats` gauge stays its own.
 
@@ -732,6 +796,10 @@ failed read.
   components reach the metric set as gauge values, never as labels — and the proposals the handler refused before the
   engine, as `error`; with
   `mood_state_load_total` the reads of a chat's state, the load inside an update included ([§ Mood](#mood)).
+- `attitude_updates_total{label="stranger|neutral|friendly|close|hostile"}` counts a contact's standing updates by the
+  label they left, and `attitude_proposals_total{outcome="applied|unanswered|invalid|unstored|cancelled"}` answers why a
+  reply's proposal became one or did not ([§ Attitude](#attitude)). Neither carries a chat label; the exchange, his
+  words and her reply never reach a metric or a line.
 - The prompt record is one `Debug` line (message count, selected ids, estimate, the recent/current/system cut
   flags); the recall record is a second one with the excerpt ids, scores, model and cut flag, the personality record a
   third with the example count and its cut flag, and the web record a fourth with the entry count and its cut flag
@@ -758,7 +826,13 @@ client-less poll; `media_store_test.cpp` the media text's attach —
 the placeholder updated, the race's insert, one row per chat — the kind both reads return, a forwarded row's kind, the
 refusal of a kind this build does not know, and the column's own step with its `down`; `mood_store_test.cpp` the mood
 row's round trip, one row per chat, the replacing write and a
-row the store cannot date; `lib/domains/brain/tests/test_mood.cpp` the neutral baseline, the label thresholds, the
+row the store cannot date; `attitude_store_test.cpp` the standing row's round trip, the replacing write and two chats
+never seeing each other's numbers; `lib/domains/brain/tests/test_attitude_engine.cpp` the label's two thresholds, the
+caps one exchange meets and the trust relax, the signal clamped at every bound, the parsed proposal and every refused
+answer, and the engine's baseline, write and unusable row; `test_attitude.cpp` the prompt line of the husband and of
+each label, the framed standing proposal over the exchange just published, the husband's turn making none, a maximal
+proposal that still leaves a stranger, and the refused, failed, cancelled and unstored tails;
+`lib/domains/brain/tests/test_mood.cpp` the neutral baseline, the label thresholds, the
 fractional return toward it, the clamps at every bound, one write per update, the determinism of the same signal, the
 persisted row across an engine reload, the Warn for a row this build cannot use and the two counters;
 `lib/domains/brain/tests/test_mood_delta.cpp` the proposal's request (schema, bound, output reserve, the burst), a

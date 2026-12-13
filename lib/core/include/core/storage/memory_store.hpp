@@ -1,6 +1,6 @@
 /** @file memory_store.hpp IMemoryStore, MemoryMessage, MessageDirection, SearchHit, UserFact, StyleExample,
-    ProfileVersion, PersonalityProfile, MoodRecord — the durable memory contract: the conversation, the facts Brain knows
-    about it, the approved personality it speaks in and the mood of one chat */
+    ProfileVersion, PersonalityProfile, MoodRecord, AttitudeRecord — the durable memory contract: the conversation, the
+    facts Brain knows about it, the approved personality it speaks in, the mood of one chat and a contact's standing */
 
 #ifndef CORE_STORAGE_MEMORY_STORE_HPP
 #define CORE_STORAGE_MEMORY_STORE_HPP
@@ -106,6 +106,16 @@ struct MoodRecord {
     double valence = 0.0;
     double arousal = 0.0;
     double energy = 0.0;
+    Timestamp updated_at;
+};
+
+/* One contact's standing as the row holds it: two numbers before Brain's bounds are applied, and the instant the engine
+    last wrote them. `updated_at` is the caller's for the same reason a mood's is — the relax step is measured from it.
+    A chat with no row is the baseline `(0, 0)`, which is a stranger. */
+struct AttitudeRecord {
+    ChatId chat_id{};
+    double closeness = 0.0;
+    double trust = 0.0;
     Timestamp updated_at;
 };
 
@@ -228,6 +238,18 @@ public:
        bound as given, because it is the engine's clock on the next step. */
     [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<void, Error>>
     save_mood_state(TraceId trace_id, MoodRecord record) = 0;
+
+    /* The standing row of one contact's chat, or nullopt while the chat has none — the ordinary first message, not a
+       failure. As with a mood, the store answers the numbers it holds and Brain owns their bounds; only the row's own
+       form (its `updated_at`) is the schema error here. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<std::optional<AttitudeRecord>, Error>>
+    attitude(TraceId trace_id, ChatId chat_id) = 0;
+
+    /* Writes one contact's standing, replacing the row it had: one row per chat, so a write never appends and one
+       contact's conduct never moves another's. `updated_at` is bound as given, because it is the engine's clock on the
+       next relax step. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<void, Error>>
+    save_attitude(TraceId trace_id, AttitudeRecord record) = 0;
 
     /* Stores one note of one chat and answers its row id. The text is 1..2,000 code points — empty or longer is
        `note_text_invalid` before any statement runs, never truncated — and a chat past kMaxNotesPerChat is
