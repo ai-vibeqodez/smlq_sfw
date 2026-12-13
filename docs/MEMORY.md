@@ -765,10 +765,11 @@ and its order, the C0 controls), the frame's rule line and nonce-tagged tags, th
 and per-turn difference, the three places a transcript or a description is framed and the author's words that are
 not, a long description cut inside its frame and a framed window row dropped whole, and two turns drawing two
 nonces with one `Debug` line each; `test_prompt_web.cpp` the web section's frame around a chunk's title and words
-behind its source address, a forged tag and an instruction kept as text, the chunks outranking the documents, the
-priority between the facts and the style examples, a chunk dropped whole with the count and the cut in the record,
-the fallback documents framed three at most and cut to 2,000 code points, and the pipeline's one embedding call for
-recall and the search, its fallback to the newest documents and its section-less reply when both reads fail;
+behind its source address, a forged tag and an instruction kept as text in a chunk and in a fallback document, the
+chunks outranking the documents, the priority between the facts and the style examples, a chunk dropped whole with the
+count and the cut in the record, the fallback documents framed three at most and cut to 2,000 code points, and the
+pipeline's one embedding call for recall and the search, its fallback to the newest documents and its section-less
+reply when both reads fail;
 `test_prompt_mood.cpp` the mood
 section's label, its three-instruction bound, the style-only rule, the neutral label adding nothing and the priority-7
 drop; `test_llm.cpp` the one reply per burst, the read-failure

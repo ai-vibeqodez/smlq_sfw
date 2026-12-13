@@ -96,6 +96,13 @@ however the send ends and recording what she said under the voice kind
 [Event flow § 4. The channel executes the reply](EVENT_FLOW.md#4-the-channel-executes-the-reply),
 [CONFIGURATION § Keys](CONFIGURATION.md#keys)).
 
+**Web** — she discusses public content the operator allows: an allowlisted fetch of the configured RSS feeds and
+explicit HTTPS pages becomes a bounded, deduplicated `web_documents` row, split into overlapping chunks and embedded
+once each, and every turn retrieves the chunks matching the recall query's own embedding — or, when it retrieved none,
+the newest three documents — into a 2,000-token prompt section whose every entry is passive data inside the turn's
+nonce fence, never a system instruction ([MEMORY § Prompt](MEMORY.md#prompt),
+[Event flow § A web document](EVENT_FLOW.md#a-web-document)).
+
 The flow is [Event flow](EVENT_FLOW.md), the reply's request and acceptance are the [LLM reply contract](LLM.md#the-reply-contract), and the rules are cataloged by `RULE-*` ID in [DOMAIN_RULES.md](DOMAIN_RULES.md). A delivered phase's plan is removed once its lasting decisions have a home in `docs/`: the bounded prompt and the conversation store now live in [MEMORY.md](MEMORY.md), Recall's embeddings and semantic section in [MEMORY.md § Recall](MEMORY.md#recall), the facts' store, extraction and prompt section in [MEMORY.md § Facts](MEMORY.md#facts), History import's command and cursor in [MEMORY.md § History import](MEMORY.md#history-import), Personality's profile, engine and typos in [MEMORY.md § Personality](MEMORY.md#personality), Live reload's watcher, reloadable set and thread in [RUNTIME § Live reload](RUNTIME.md#live-reload) and [CONFIGURATION § What a reload applies](CONFIGURATION.md#what-a-reload-applies), Mood's state, engine, proposal and prompt section in [MEMORY.md § Mood](MEMORY.md#mood), Initiative's policy, intent and turn in [Event flow § The proactive turn](EVENT_FLOW.md#the-proactive-turn) and [CONFIGURATION § Keys](CONFIGURATION.md#keys), and Presence's activity state, sleep gate and deferred queue in [Event flow § The deferred turn](EVENT_FLOW.md#the-deferred-turn), [MEMORY § Schema](MEMORY.md#schema) and [CONFIGURATION § Keys](CONFIGURATION.md#keys), Hearing's transcription client, transcript field and fallback in [LLM § Hearing: the speech client](LLM.md#hearing-the-speech-client) and [MEMORY § Prompt](MEMORY.md#prompt), and Seeing's describer, description field and fallback in [LLM § Seeing: the describer](LLM.md#seeing-the-describer), [MEMORY § Prompt](MEMORY.md#prompt) and [RULE-CHAT-14](DOMAIN_RULES.md#chat--which-inbound-messages-are-answered), Live replies' stream, cuts and
 delivery in [LLM § Streaming](LLM.md#streaming) and [Event flow § A reply sent while it is
 written](EVENT_FLOW.md#a-reply-sent-while-it-is-written), and Tools' loop, exposure, retrieval and notes in [Event flow §
@@ -104,7 +111,9 @@ budget](MEMORY.md#prompt-budget), [MEMORY § Notes](MEMORY.md#notes) and [DOMAIN
 query](DOMAIN_BOUNDARIES.md#the-tool-contract-crosses-as-a-query), Photos' brief, generator and photo tool in
 [LLM § Drawing: the character brief](LLM.md#drawing-the-character-brief), [§ Drawing: the image generator](LLM.md#drawing-the-image-generator)
 and [§ Drawing: the photo](LLM.md#drawing-the-photo), and Voice's synthesizer, cache and tool in
-[LLM § Speech: the synthesizer](LLM.md#speech-the-synthesizer) and [§ Speech: the record_audio tool](LLM.md#speech-the-record_audio-tool).
+[LLM § Speech: the synthesizer](LLM.md#speech-the-synthesizer) and [§ Speech: the record_audio tool](LLM.md#speech-the-record_audio-tool),
+and Web's allowlisted ingestion, chunks and prompt section in [Event flow § A web document](EVENT_FLOW.md#a-web-document)
+and [MEMORY § Prompt](MEMORY.md#prompt).
 
 ## Planned phases
 
@@ -113,10 +122,9 @@ Each phase is one release: one major feature, its tests, its docs, and the remov
 | # | Phase | Release delivers |
 |---|---|---|
 | 1 | [MCP](../todo/mvp_mcp.md) | configured MCP servers contribute tools without MCP details reaching Brain |
-| 2 | [Web](../todo/mvp_web.md) | configured public content she can discuss |
-| 3 | [Contacts](../todo/mvp_contacts.md) | contacts, the block list and her profile, owner-confirmed |
-| 4 | [Messages](../todo/mvp_messages.md) | message operations and file transfer, owner-confirmed |
-| 5 | [Groups](../todo/mvp_groups.md) | groups and channels she joins and moderates |
+| 2 | [Contacts](../todo/mvp_contacts.md) | contacts, the block list and her profile, owner-confirmed |
+| 3 | [Messages](../todo/mvp_messages.md) | message operations and file transfer, owner-confirmed |
+| 4 | [Groups](../todo/mvp_groups.md) | groups and channels she joins and moderates |
 | — | [Release](../todo/mvp_release.md) | the production deployment of all of it |
 
 Presence landed before Tools, so the tool loop and the live-reply chunks are stages of the one pipeline the deferred
@@ -140,7 +148,7 @@ to the planned phase that owns them, and the table names where each lands.
 | `129` | `remember_note` and `search_notes` | [Tools](MEMORY.md#notes) |
 | `130` | A transcript or description is stored and searchable | Hearing, Seeing |
 | `131` | The character spec is an identity core plus scene modules | [Photos](LLM.md#drawing-the-character-brief) |
-| `132` | Web documents are chunked and the turn retrieves the best | [Web](../todo/mvp_web.md) |
+| `132` | Web documents are chunked and the turn retrieves the best | Web |
 
 ## How the tree grows
 
@@ -173,7 +181,7 @@ Named as future, with no phase of their own:
 - **Inbound OpenAI-compatible proxy** — the character reachable from another client, with its own authentication, streaming and session isolation. Deliberately unplanned: it is a second product surface, not a feature of the bot.
 - **Memory debug UI** — a desktop or authenticated web view over memory, prompts and tool traces, worth planning only once memory holds real data.
 - **Full video-frame analysis** — a video note is understood by its thumbnail today; frames need a media dependency and a pipeline no phase requires yet.
-- **Authenticated web search** — a search API beside the allowlisted ingestion of [Web](../todo/mvp_web.md), a different contract from a configured source.
+- **Authenticated web search** — a search API beside the allowlisted ingestion ([Event flow § A web document](EVENT_FLOW.md#a-web-document)), a different contract from a configured source.
 - **PostgreSQL 16 + pgvector** — the migration seam `IMemoryStore` keeps open behind SQLite, taken when the scaling trigger is reached and recorded as an explicit ADR ([Memory](MEMORY.md) and [Release](../todo/mvp_release.md)).
 - **Cross-section context packing** — the builder already passes a section's leftover budget to the later sections; a ranked, diversity-aware pool needs a vector per item and would break the whole-message and whole-fact cuts, so it waits for a prompt census that shows the caps bind.
 - **A recall score floor** — a threshold without the observed distribution would silently drop relevant memory; task 123 ships `memory_search_top_score`, and the floor follows only if the data says so.
