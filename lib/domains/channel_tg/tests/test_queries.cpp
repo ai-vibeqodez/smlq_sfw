@@ -281,7 +281,7 @@ TEST_CASE("queries: a request TDLib never answers is answered at the deadline",
     REQUIRE(f.td->wait_for_function(td_api::searchChatMessages::ID, kWait));
     /* The clock is the fixture's: the deadline passes exactly as a test says it does, and the receive loop's next
        iteration expires the slot — no coroutine waits on a TDLib that stopped answering. */
-    f.clock->advance(ctg::kQueryTimeout + std::chrono::milliseconds{1});
+    f.clock->advance(ctg::kAnswerTimeout + std::chrono::milliseconds{1});
     REQUIRE(logs.wait_for_line(spdlog::level::level_enum::err, "was not answered before its deadline"));
 
     const auto answer = pending.result();

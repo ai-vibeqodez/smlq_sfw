@@ -29,8 +29,9 @@ send contract, the photo command's file checks and Telegram's 4096-unit split), 
 limiters), `requests` (the request table, its kinds and the provisional-send traces), `queries` (the read side:
 `ChannelQueries` over the request table, the slots a query coroutine waits in, and the chat-scoped DTOs they answer with),
 `management` (the one owner-command path: the gate that checks the owner, the idempotency key, the confirmation nonce
-and the audit claim before an operation runs) and `channel` (the `TgChannel` class across its TUs — the lifecycle, the
-loop, the auth dispatcher, the traffic, the photo send, the read side's sends and the factory).
+and the audit claim before an operation runs, and `ChannelManagement`, the contact operations that go through it and the
+reads beside them) and `channel` (the `TgChannel` class across its TUs — the lifecycle, the loop, the auth dispatcher,
+the traffic, the photo send, the sends both halves ask with, and the factory).
 
 A file includes its own directory or an earlier one, never a later one, and a file directly under `src/` has no layer at
 all. The include is the edge, so

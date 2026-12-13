@@ -54,6 +54,17 @@ enum class RequestKind : std::uint8_t {
     /* The media read: the file's metadata, then the download whose bytes arrive through updateFile. */
     file_info, /* getFile */
     download,  /* downloadFile */
+    /* The owner-command path's requests (RULE-ACCESS-08, management/): the contact reads and the writes that change the
+       account's contact list or its block list. Every one of them is a coroutine's, answered through the read side's
+       slot table, and a management request is never fire-and-forget: the operation's audit row is only finished once its
+       answer is in. */
+    get_user,        /* getUser */
+    get_contacts,    /* getContacts — the read half; the roster's own load stays `contacts` */
+    add_contact,     /* addContact */
+    delete_contacts, /* removeContacts */
+    import_contacts, /* importContacts */
+    block_sender,    /* setMessageSenderBlockList with blockListMain */
+    unblock_sender,  /* setMessageSenderBlockList with no block list */
 };
 
 struct PendingRequest {
@@ -124,6 +135,19 @@ struct PendingRequest {
         return "getFile";
     case RequestKind::download:
         return "downloadFile";
+    case RequestKind::get_user:
+        return "getUser";
+    case RequestKind::get_contacts:
+        return "getContacts";
+    case RequestKind::add_contact:
+        return "addContact";
+    case RequestKind::delete_contacts:
+        return "removeContacts";
+    case RequestKind::import_contacts:
+        return "importContacts";
+    case RequestKind::block_sender:
+    case RequestKind::unblock_sender:
+        return "setMessageSenderBlockList";
     }
     return "unknown";
 }
@@ -182,7 +206,17 @@ struct PendingRequest {
     case RequestKind::search_chats:
     case RequestKind::file_info:
     case RequestKind::download:
+    case RequestKind::get_user:
+    case RequestKind::get_contacts:
         return core::ErrorCode::channel_query_fail;
+    /* A management write is a change of Telegram's state, so a refusal is the operation's own failure: the audit row
+       records this code and the caller reads it. */
+    case RequestKind::add_contact:
+    case RequestKind::delete_contacts:
+    case RequestKind::import_contacts:
+    case RequestKind::block_sender:
+    case RequestKind::unblock_sender:
+        return core::ErrorCode::channel_send_fail;
     case RequestKind::parameters:
     case RequestKind::qr_code:
     case RequestKind::phone_number:

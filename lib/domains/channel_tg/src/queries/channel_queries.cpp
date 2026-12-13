@@ -3,6 +3,8 @@
 
 #include "queries/channel_queries.hpp"
 
+#include "queries/chat_meta.hpp"
+
 #include "telemetry/logger.hpp"
 
 #include <fmt/core.h>
@@ -58,60 +60,6 @@ template <typename Result>
         trace_id};
 }
 
-/* What Telegram said the chat is, reduced to the kinds core names. */
-[[nodiscard]] channel::ChatKind kind_of(const td_api::ChatType* type) {
-    if (type == nullptr) return channel::ChatKind::unknown;
-    switch (type->get_id()) {
-    case td_api::chatTypePrivate::ID:
-    case td_api::chatTypeSecret::ID:
-        return channel::ChatKind::private_chat;
-    case td_api::chatTypeBasicGroup::ID:
-        return channel::ChatKind::group;
-    case td_api::chatTypeSupergroup::ID: {
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast) — TDLib has no RTTI; the id was just checked
-        const auto& supergroup = static_cast<const td_api::chatTypeSupergroup&>(*type);
-        return supergroup.is_channel_ ? channel::ChatKind::channel : channel::ChatKind::group;
-    }
-    default:
-        return channel::ChatKind::unknown;
-    }
-}
-
-[[nodiscard]] channel::ChatInfo chat_info_of(const td_api::chat& chat) {
-    channel::ChatInfo info;
-    info.chat_id = chat.id_;
-    info.title = chat.title_;
-    info.kind = kind_of(chat.type_.get());
-    info.unread_count = chat.unread_count_ > 0 ? static_cast<std::uint32_t>(chat.unread_count_) : 0U;
-    return info;
-}
-
-/* What a getChat answer says the chat takes as reactions: Telegram's own set, or the ones it names. A null, or a kind
-   this build does not know, answers neither — the fail-closed reading, since a reaction nobody confirmed the chat
-   offers would be refused by Telegram after the caller said it happened. */
-[[nodiscard]] channel::AvailableReactions reactions_of(const td_api::chat& chat) {
-    channel::AvailableReactions reactions;
-    if (chat.available_reactions_ == nullptr) return reactions;
-    switch (chat.available_reactions_->get_id()) {
-    case td_api::chatAvailableReactionsAll::ID:
-        reactions.all = true;
-        break;
-    case td_api::chatAvailableReactionsSome::ID: {
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast) — TDLib has no RTTI; the id was just checked
-        const auto& some = static_cast<const td_api::chatAvailableReactionsSome&>(*chat.available_reactions_);
-        for (const auto& reaction : some.reactions_) {
-            if (reaction == nullptr || reaction->get_id() != td_api::reactionTypeEmoji::ID) continue;
-            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast) — TDLib has no RTTI; the id was checked
-            reactions.emoji.push_back(static_cast<const td_api::reactionTypeEmoji&>(*reaction).emoji_);
-        }
-        break;
-    }
-    default:
-        break;
-    }
-    return reactions;
-}
-
 /* Telegram's own size of a file, in bytes: `size_` when it knows it, `expected_size_` when it only estimates one. 0
    means neither, which a cap check reads as "no bound to refuse" — the read of the downloaded file bounds it then. */
 [[nodiscard]] std::uint64_t file_bytes(const td_api::file& file) {
@@ -154,8 +102,10 @@ messages_of(const std::vector<td_api::object_ptr<td_api::message>>& in, core::Ch
 
 } // namespace
 
-ChannelQueries::ChannelQueries(send_fn send, clock_fn clock, std::uint64_t media_max_bytes)
-    : transport_(std::move(send)),
+ChannelQueries::ChannelQueries(send_fn send, clock_fn clock, std::uint64_t media_max_bytes,
+                               std::shared_ptr<PendingQueries> slots)
+    : slots_(std::move(slots)),
+      transport_(std::move(send)),
       clock_(std::move(clock)),
       media_max_bytes_(media_max_bytes) {}
 
@@ -321,10 +271,10 @@ tasks::Task<PendingQueries::Answer> ChannelQueries::request(RequestKind kind, co
                                                             td_api::object_ptr<td_api::Function> function) {
     /* The slot exists before the request is sent, so an answer that beats the suspension is stored rather than seen as
        an answer to nothing. */
-    auto wait = pending_.open(kind, trace_id, clock_() + kQueryTimeout);
+    auto wait = slots_->open(kind, trace_id, clock_() + kAnswerTimeout);
     const auto slot = wait.id();
     if (!send(kind, trace_id, chat_id, slot, std::move(function))) {
-        pending_.drop(slot);
+        slots_->drop(slot);
         co_return std::unexpected(
             core::Error{kFailed, fmt::format("{} was not sent — no live session", request_name(kind)), trace_id});
     }
@@ -389,15 +339,6 @@ bool ChannelQueries::send(RequestKind kind, const core::TraceId& trace_id, core:
     return transport_(kind, trace_id, chat_id, slot, std::move(function));
 }
 
-void ChannelQueries::settle(std::uint64_t slot, PendingQueries::Answer answer) {
-    pending_.settle(slot, std::move(answer));
-}
-
-void ChannelQueries::reject(std::uint64_t slot, std::int32_t tdlib_code) {
-    pending_.settle(slot,
-                    std::unexpected(core::Error{kFailed, fmt::format("refused by TDLib with code {}", tdlib_code)}));
-}
-
 void ChannelQueries::on_file(const td_api::file& file) {
     if (file.local_ == nullptr) return;
     downloads_.on_file(file.id_, file.local_->is_downloading_active_, file.local_->is_downloading_completed_,
@@ -405,7 +346,6 @@ void ChannelQueries::on_file(const td_api::file& file) {
 }
 
 void ChannelQueries::expire(std::chrono::steady_clock::time_point now) {
-    pending_.expire(now);
     downloads_.expire(now);
 }
 
@@ -414,7 +354,6 @@ void ChannelQueries::close(std::string_view reason) {
         std::scoped_lock lock(gate_);
         transport_ = nullptr;
     }
-    pending_.fail_all(kFailed, reason);
     downloads_.fail_all(core::ErrorCode::media_download_fail, reason);
 }
 

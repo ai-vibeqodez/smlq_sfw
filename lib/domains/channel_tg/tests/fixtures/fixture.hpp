@@ -7,6 +7,7 @@
 
 #include "core/channel/ichannel.hpp"
 #include "core/trace_id.hpp"
+#include "fakes/audit_store.hpp"
 #include "fakes/channel.hpp"
 #include "fakes/clock.hpp"
 #include "fakes/log_capture.hpp"
@@ -51,6 +52,8 @@ struct Fixture {
     std::shared_ptr<aw::tobus::IEventBus> bus;
     std::shared_ptr<testing::FakeTdClient> td = std::make_shared<testing::FakeTdClient>();
     std::shared_ptr<testing::FakeClock> clock = std::make_shared<testing::FakeClock>();
+    /* The owner-command half's database, so the session has one: every case about it reads the rows this held. */
+    std::shared_ptr<testing::FakeAuditStore> audit = std::make_shared<testing::FakeAuditStore>();
     /* Its own session directory, never one shared with another test binary running beside it: the fixture removes
        the directory when it goes, and a voice send writes a real file into it. */
     std::filesystem::path db_path =
@@ -58,6 +61,8 @@ struct Fixture {
     std::unique_ptr<aw::smlq_sfw::core::channel::IChannel> channel;
     /* The read side of the same session: kept here, so a query test drives the channel's own queries. */
     std::shared_ptr<aw::smlq_sfw::core::channel::IChannelQueries> queries;
+    /* The owner-command half of the same session (RULE-ACCESS-08), live because the fixture passes an audit store. */
+    std::shared_ptr<aw::smlq_sfw::core::IChannelManagement> management;
     std::optional<aw::tobus::Subscription> message_sub;
     std::optional<aw::tobus::Subscription> error_sub;
     /* Bus handlers run concurrently on the pool, so these are guarded and read back as copies. */
@@ -93,9 +98,11 @@ struct Fixture {
             [td = td]() -> std::shared_ptr<ctg::ITdClient> { return td; },
             [c = clock]() -> std::chrono::steady_clock::time_point { return c->t; },
             /* The factory's default, spelled out because the budget after it is positional. */
-            core::make_trace_id_fn(std::make_shared<testing::LockedTraceIdSource>()), shutdown_step_timeout, media);
+            core::make_trace_id_fn(std::make_shared<testing::LockedTraceIdSource>()), shutdown_step_timeout, media,
+            audit);
         channel = std::move(parts.channel);
         queries = std::move(parts.queries);
+        management = std::move(parts.management);
         message_sub = bus->subscribe<MessageReceivedEvent>(
             // NOLINTNEXTLINE(cppcoreguidelines-avoid-capturing-lambda-coroutines) — never suspends
             [this](MessageReceivedEvent evt) -> aw::tpl::threading::tasks::Task<void> {

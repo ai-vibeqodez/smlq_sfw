@@ -7,6 +7,7 @@
 #define CHANNEL_TG_SRC_TG_CHANNEL_IMPL_HPP
 
 #include "inbound/inbound_policy.hpp"
+#include "management/channel_management.hpp"
 #include "queries/channel_queries.hpp"
 #include "requests/inflight_sends.hpp"
 #include "limits/outbound_limiter.hpp"
@@ -21,6 +22,7 @@
 
 #include "core/channel/ichannel.hpp"
 #include "core/config.hpp"
+#include "core/storage/audit_store.hpp"
 #include "core/error.hpp"
 #include "core/telemetry/itelemetry.hpp"
 
@@ -61,10 +63,13 @@ namespace td_api = ::td::td_api;
    Private to the module: reachable only through make_channel (tg_channel_factory.hpp), never named outside src/. */
 class TgChannel : public core::channel::IChannel {
 public:
+    /* `audit_store` is the owner-command half's only database seam (RULE-ACCESS-08): given one, the session also answers
+       contact operations through the confirmation gate, and without one it has no management half. */
     TgChannel(std::shared_ptr<aw::tobus::IEventBus> bus, core::TelegramConfig config,
               std::shared_ptr<core::ITelemetry> telemetry, qr_renderer_fn qr_renderer, auth_input_fn auth_input,
               td_client_fn td_client_factory, steady_clock_fn clock, trace_id_fn trace_id,
-              std::chrono::milliseconds shutdown_step_timeout, core::MediaConfig media);
+              std::chrono::milliseconds shutdown_step_timeout, core::MediaConfig media,
+              std::shared_ptr<core::IAuditStore> audit_store);
 
     /* Ensures threads are stopped if stop() was not called. */
     ~TgChannel() override;
@@ -121,6 +126,9 @@ public:
     /* The read side over this session, for the factory that hands both halves out. Null only before the constructor
        finished, which no caller sees. */
     [[nodiscard]] std::shared_ptr<ChannelQueries> queries() const noexcept { return queries_; }
+
+    /* The owner-command half, or null when the channel was built without an audit store (RULE-ACCESS-08). */
+    [[nodiscard]] std::shared_ptr<ChannelManagement> management() const noexcept { return management_; }
 
 private:
     using SteadyClock = std::chrono::steady_clock;
@@ -291,17 +299,25 @@ private:
                                          std::uint64_t slot, td_api::object_ptr<td_api::Function> request,
                                          const MediaSend& media = {});
 
-    /* A query's request: the shared registration and send, under the awaiting slot, and false — with no log of its own —
-       when the channel is closing or has no session, because the query's one failure line is the coroutine's. */
-    [[nodiscard]] bool send_query(RequestKind kind, const core::TraceId& trace_id, core::ChatId chat_id,
-                                  std::uint64_t slot, td_api::object_ptr<td_api::Function> request);
+    /* A coroutine's request — the read side's or the owner-command half's: the shared registration and send, under the
+       awaiting slot, and false with no log of its own when the channel is closing or has no session, because the
+       coroutine's one failure line is its own. */
+    [[nodiscard]] bool send_slotted_request(RequestKind kind, const core::TraceId& trace_id, std::uint64_t slot,
+                                            td_api::object_ptr<td_api::Function> request);
 
-    /* The receive thread's half of a query: the answer for the request registered under that slot, handed to the
-       coroutine waiting in it — never applied here, because a query's answer is not the channel's state. */
+    /* The receive thread's half of a coroutine's request: its answer, handed to the coroutine waiting in the slot —
+       never applied here. Both halves ask into the one table, so which asked is not the receive thread's business. */
     void settle_query(std::uint64_t slot, td_api::object_ptr<td_api::Object> result);
 
-    /* The same, for a request TDLib refused: the coroutine reads the code as its query's failure. */
+    /* The same, for a request TDLib refused: the coroutine reads the code as its request's failure, and the account's
+       rate limit carries its own name. */
     void reject_query(std::uint64_t slot, std::int32_t tdlib_code);
+
+    /* One TDLib 429, whatever the request was: it pauses every outbound request and is counted (RULE-RATE-06). */
+    void honour_flood_wait(const std::optional<PendingRequest>& request, const td_api::error& err);
+
+    /* Every waiting answer is failed here, before the members it would read are gone: the table, then each half's seam. */
+    void close_waiting(std::string_view reason);
 
     /* The client under its mutex: every reader takes a snapshot that outlives the lock, and only the two places that
        own the lifetime — open() and the teardown — write it. */
@@ -385,10 +401,13 @@ private:
 
     std::shared_ptr<aw::tobus::IEventBus> bus_;
     std::shared_ptr<core::ITelemetry> telemetry_;
-    /* The read side, created with the session: it owns the slots a query coroutine waits in, and the receive thread
-       answers them through it. The factory hands out another reference, so a caller that outlives the channel still
-       holds a live object whose send seam close() has already cleared. */
+    /* The session's one table of waiting answers, shared by the two halves that ask — held by them too, so a caller that
+       outlives the channel keeps a live object. Declared before them, in the order a member is initialised. */
+    std::shared_ptr<PendingQueries> slots_;
+    /* The read side, created with the session: its send seam and clock are this object's. */
     std::shared_ptr<ChannelQueries> queries_;
+    /* The owner-command half (RULE-ACCESS-08), created with the session when the channel has an audit store. */
+    std::shared_ptr<ChannelManagement> management_;
     /* Created by start(); cancelled first thing in stop(). */
     std::optional<aw::tobus::Subscription> send_sub_;
     std::optional<aw::tobus::Subscription> photo_sub_;

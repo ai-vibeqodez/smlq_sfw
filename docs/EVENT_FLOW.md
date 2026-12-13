@@ -404,7 +404,9 @@ answers it, because an operation Telegram may refuse or make wait is a request w
 of the process reads. The command handler builds one `core::ManagementCommand` — the trace, the actor, the operation,
 the typed target, the idempotency key and, on a second call, the nonce — and hands it with the operation's body to
 `ConfirmationGate`; the tool path reaches the same gate through `core::IChannelManagement`, so an operation is never a
-second implementation behind the model's words.
+second implementation behind the model's words. `channel_tg`'s `ChannelManagement` is that seam's implementer: each
+write is one bounded TDLib request — `addContact`, `removeContacts`, `importContacts`, `setMessageSenderBlockList` — and
+the block list it writes is the account's own, visible in every Telegram client at once, never a list this build keeps.
 
 The gate decides in one order, and each step is what makes the next one safe. A sender that is not
 `telegram.husband_user_id` is `permission_denied` (106) — `permission_denied_total` moves, one `Warn` names the trace and
@@ -412,6 +414,12 @@ the actor, and no store call or request follows. The key is looked up next: a ro
 status and code, so a retried command — the outcome of a crash or a timeout unknown — never runs the operation twice. A
 row still `pending` is a claim whose process did not finish, and the operation is refused with `invalid_operation`
 rather than repeated.
+
+The channel's throttle is asked next, once per operation: the account-wide flood pause of RULE-RATE-06 and the
+operation's own budget (burst 2, one every fifteen seconds) refuse the call with `channel_rate_limit` (103) before a
+nonce is opened or a row claimed — nothing ran, so a retry keeps its key. A 429 the account was told about pauses every
+method and is the one case the operation is recorded for: the call that received it is answered and audited `failed`
+with that code, and no operation is retried before the pause ends.
 
 A destructive or privileged operation then needs its second step: the call without a nonce opens one in
 `pending_confirmations` and answers `confirmation_required` (107) with it, five minutes of life and nothing run; the
@@ -421,6 +429,11 @@ the operation runs, its outcome is written into the claimed row (`applied`, or `
 and the answer is the same status. A store that cannot claim, consume or finish answers the operation `failed` with the
 store's code — a destructive call never looks applied past an audit it could not write. The operation's own time is
 `management_latency_seconds{op}`, its answer is `management_ops_total{op,status}`, and a replay moves neither.
+
+The seam's reads — `get_user`, `get_chat` and `get_contacts` — take no gate step, because nothing changes: each is one
+bounded answer as a `core::ContactInfo` or `core::channel::ChatInfo`, at most `kMaxContacts` of them, with no row and no
+counter. A phone number travels one way only: into the request an add or an import makes. The audit row has no column
+for it, the answer reports that the account holds one and never its digits, and no log line names it.
 
 ## A web document
 

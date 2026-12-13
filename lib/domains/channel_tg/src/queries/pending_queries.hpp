@@ -26,6 +26,12 @@ namespace aw::smlq_sfw::channel_tg {
 
 namespace td_api = ::td::td_api;
 
+/* How long one request may wait in its slot before the coroutine that asked gives up. The tool that asked is bounded
+   too — its executor answers a call after ten seconds — so this is the narrower, inner deadline: a read is local to
+   TDLib except for the history it fills from the network, and a caller of a dead session must not sit on it. */
+/* ponytail: 5 s is a fixed value — a telegram.* setting only if an operator must tune it. */
+inline constexpr std::chrono::milliseconds kAnswerTimeout{5000};
+
 /* The answers a query waits for, by slot. A query coroutine opens a slot, sends its request under that slot's id and
    suspends; the receive thread hands the answer to the slot, and whoever answers resumes the coroutine on the pool.
    Nothing here blocks and no thread is held: the coroutine suspends, the answering thread only enqueues the resume.

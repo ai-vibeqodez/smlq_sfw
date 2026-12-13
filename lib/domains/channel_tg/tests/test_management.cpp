@@ -95,7 +95,9 @@ tg::management_action failing() {
 }
 
 /* The gate over the fakes, the command it is handed and the instruction a case drives. The clock and the nonce's source
-   are the test's: a case advances the clock past the expiry instead of waiting, and types back the nonce it read. */
+   are the test's: a case advances the clock past the expiry instead of waiting, and types back the nonce it read. The
+   throttle is inert here — the channel's per-method budget is the limiter's own case, and these cases are about the gate
+   that asks it. */
 class Harness {
 public:
     Harness()
@@ -103,7 +105,7 @@ public:
           telemetry_(std::make_shared<channel_tg_test::RecordingTelemetry>()),
           gate_(
               store_, kOwner, telemetry_, [this]() { return now_; },
-              [this]() { return core::SequentialTraceIdSource::for_index(++nonces_); }) {}
+              [this]() { return core::SequentialTraceIdSource::for_index(++nonces_); }, no_throttle) {}
 
     [[nodiscard]] tg::ConfirmationGate& gate() { return gate_; }
     [[nodiscard]] testing::FakeAuditStore& store() { return *store_; }
@@ -116,6 +118,9 @@ public:
     [[nodiscard]] tg::management_action remove_contact() { return RemoveContact{client_, runs_}; }
 
 private:
+    /* The gate always asks a throttle; this one always lets the operation through. */
+    static std::optional<tg::Refusal> no_throttle(core::ManagementOp) { return std::nullopt; }
+
     std::shared_ptr<testing::FakeAuditStore> store_;
     std::shared_ptr<channel_tg_test::RecordingTelemetry> telemetry_;
     testing::FakeTdClient client_;
@@ -129,7 +134,7 @@ private:
 
 /* RULE-ACCESS-08's owner command: anybody but the owner is refused before a store call, an audit row or a request. */
 TEST_CASE("channel_tg: a management call from anybody but the owner is denied before anything is stored or sent",
-          "[channel_tg]") {
+          "[channel_tg][management][RULE-ACCESS-08]") {
     testing::LogCapture log;
     Harness harness;
     auto call = command("cmd:1");
@@ -156,7 +161,7 @@ TEST_CASE("channel_tg: a management call from anybody but the owner is denied be
 
 /* The first call of a destructive operation is the request for its second step: one nonce, five minutes, nothing run. */
 TEST_CASE("channel_tg: a destructive operation without a nonce opens one confirmation and runs nothing",
-          "[channel_tg]") {
+          "[channel_tg][management][RULE-ACCESS-08]") {
     testing::LogCapture log;
     Harness harness;
 
@@ -187,7 +192,8 @@ TEST_CASE("channel_tg: a destructive operation without a nonce opens one confirm
 
 /* A nonce is open once and only inside its five minutes: expired, already consumed and never issued are the same
    refusal, and none of them runs the operation. */
-TEST_CASE("channel_tg: an expired, consumed or unknown nonce is refused before the operation runs", "[channel_tg]") {
+TEST_CASE("channel_tg: an expired, consumed, unknown or foreign nonce is refused before the operation runs",
+          "[channel_tg][management][RULE-ACCESS-08]") {
     testing::LogCapture log;
     Harness harness;
 
@@ -219,18 +225,34 @@ TEST_CASE("channel_tg: an expired, consumed or unknown nonce is refused before t
     REQUIRE(reused.code == "confirmation_expired");
     REQUIRE(harness.runs() == 1);
 
+    /* A nonce opened for one step does not confirm another: the same nonce with another target is refused, and the
+       nonce it was opened for still works afterwards. */
+    const auto elsewhere = harness.gate().run(command("cmd:5"), harness.remove_contact()).result();
+    REQUIRE(elsewhere.confirmation.has_value());
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access) — the REQUIRE above is the check; Catch2's macro is opaque
+    const auto other_nonce = elsewhere.confirmation->nonce;
+    auto other_target = command("cmd:6", other_nonce);
+    other_target.target.id = contact().id + 1;
+    const auto foreign = harness.gate().run(other_target, harness.remove_contact()).result();
+    REQUIRE(foreign.status == core::ManagementStatus::refused);
+    REQUIRE(foreign.code == "confirmation_expired");
+    REQUIRE(harness.runs() == 1);
+    const auto own = harness.gate().run(command("cmd:5", other_nonce), harness.remove_contact()).result();
+    REQUIRE(own.status == core::ManagementStatus::applied);
+    REQUIRE(harness.runs() == 2);
+
     /* A nonce this build never issued is refused the same way, before the row is claimed. */
     const auto unknown = harness.gate().run(command("cmd:4", "ffffffffffffffff"), harness.remove_contact()).result();
     REQUIRE(unknown.status == core::ManagementStatus::refused);
     REQUIRE(unknown.code == "confirmation_expired");
-    REQUIRE(harness.store().rows.size() == 1);
+    REQUIRE(harness.store().rows.size() == 2);
     REQUIRE_FALSE(log.line_containing(spdlog::level::warn, "confirmation is expired").empty());
 }
 
 /* A confirmed operation runs once, leaves one row, and its retry answers from that row: the destructive call cannot
    happen twice. */
 TEST_CASE("channel_tg: a confirmed operation runs once, is audited once, and a retry answers from the record",
-          "[channel_tg]") {
+          "[channel_tg][management][RULE-ACCESS-08]") {
     Harness harness;
 
     const auto opened = harness.gate().run(command("cmd:1"), harness.remove_contact()).result();
@@ -268,7 +290,8 @@ TEST_CASE("channel_tg: a confirmed operation runs once, is audited once, and a r
 }
 
 /* A claim whose process did not finish is the unknown outcome the claim exists for: it is refused, never repeated. */
-TEST_CASE("channel_tg: a retry of an unfinished claim is refused, not repeated", "[channel_tg]") {
+TEST_CASE("channel_tg: a retry of an unfinished claim is refused, not repeated",
+          "[channel_tg][management][RULE-ACCESS-08]") {
     testing::LogCapture log;
     Harness harness;
     harness.store().rows.push_back(core::AuditRecord{.trace_id = trace(),
@@ -292,7 +315,8 @@ TEST_CASE("channel_tg: a retry of an unfinished claim is refused, not repeated",
 
 /* A failed operation writes its code into the claimed row, and a store that cannot write the audit never lets a
    destructive operation look successful (RULE-ACCESS-08). */
-TEST_CASE("channel_tg: a failed operation is audited, and a store failure answers failed", "[channel_tg]") {
+TEST_CASE("channel_tg: a failed operation is audited, and a store failure answers failed",
+          "[channel_tg][management][RULE-ACCESS-08]") {
     Harness harness;
 
     /* The confirmed call's operation fails: one row, failed, its code. */
@@ -331,7 +355,8 @@ TEST_CASE("channel_tg: a failed operation is audited, and a store failure answer
 
 /* A command whose own fields are not a usable operation is refused before the store is asked anything: no nonce is
    opened, no row claimed and no request sent. */
-TEST_CASE("channel_tg: a management call with a malformed key or target is refused before the store", "[channel_tg]") {
+TEST_CASE("channel_tg: a management call with a malformed key or target is refused before the store",
+          "[channel_tg][management][RULE-ACCESS-08]") {
     testing::LogCapture log;
     Harness harness;
 

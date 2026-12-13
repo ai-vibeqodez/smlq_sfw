@@ -57,6 +57,11 @@ core::AuditRecord draft(std::string key) {
                              .at = testing::at(1765000000)};
 }
 
+/* The one step `confirmation()` opens a nonce for: the target every consume in these cases names. */
+[[nodiscard]] core::ManagementTarget remove_target() {
+    return core::ManagementTarget{.kind = core::ManagementTarget::Kind::user, .id = 555};
+}
+
 /* One open confirmation, its expiry the fixed 300 s after the instant it was opened. */
 core::PendingConfirmation confirmation(std::string nonce, std::int64_t created_at) {
     return core::PendingConfirmation{.nonce = std::move(nonce),
@@ -141,30 +146,59 @@ TEST_CASE("storage: a management operation is claimed once and its outcome writt
     sqlite3_close(raw);
 }
 
-/* A confirmation is open only inside its 300 s: the row is deleted by the call that consumes it, a second call is
-   refused, an expired nonce is refused, and the next confirmation opened sweeps the expired row away. */
-TEST_CASE("storage: a confirmation is open until its expiry and consumed once", "[storage]") {
+/* A confirmation is open only inside its 300 s and only for the step it was opened for: the row is deleted by the call
+   that consumes it, a second call is refused, another target or operation is refused, an expired nonce is refused, and
+   the next confirmation opened sweeps the expired row away. */
+TEST_CASE("storage: a confirmation is open until its expiry, for its own step, and consumed once", "[storage]") {
     ScratchStore scratch{"confirmation"};
     auto telemetry = std::make_shared<testing::RecordingTelemetry>();
     auto store = storage::create_audit_store(scratch.path(), telemetry);
     REQUIRE(store);
 
     REQUIRE((*store)->open(confirmation("aaaaaaaaaaaaaaa1", 1765000000)).result());
-    auto consumed = (*store)->consume(testing::trace(), "aaaaaaaaaaaaaaa1", testing::at(1765000001)).result();
+    /* A nonce confirms the step it was opened for: the same nonce with another target, or for another operation, is
+       refused and leaves the row open for the call it does describe. */
+    auto foreign = (*store)
+                       ->consume(testing::trace(), "aaaaaaaaaaaaaaa1", core::ManagementOp::delete_contacts,
+                                 core::ManagementTarget{.kind = core::ManagementTarget::Kind::user, .id = 999},
+                                 testing::at(1765000001))
+                       .result();
+    REQUIRE(foreign);
+    REQUIRE_FALSE(*foreign);
+    auto wrong_op = (*store)
+                        ->consume(testing::trace(), "aaaaaaaaaaaaaaa1", core::ManagementOp::block, remove_target(),
+                                  testing::at(1765000001))
+                        .result();
+    REQUIRE(wrong_op);
+    REQUIRE_FALSE(*wrong_op);
+
+    auto consumed = (*store)
+                        ->consume(testing::trace(), "aaaaaaaaaaaaaaa1", core::ManagementOp::delete_contacts,
+                                  remove_target(), testing::at(1765000001))
+                        .result();
     REQUIRE(consumed);
     REQUIRE(*consumed);
-    auto again = (*store)->consume(testing::trace(), "aaaaaaaaaaaaaaa1", testing::at(1765000002)).result();
+    auto again = (*store)
+                     ->consume(testing::trace(), "aaaaaaaaaaaaaaa1", core::ManagementOp::delete_contacts,
+                               remove_target(), testing::at(1765000002))
+                     .result();
     REQUIRE(again);
     REQUIRE_FALSE(*again);
 
     /* The last second inside the window is usable and the expiry instant itself is not; the expired row stays until a
        later opening sweeps it, and the sweep compares the fixed-width text the row holds. */
     REQUIRE((*store)->open(confirmation("aaaaaaaaaaaaaaa2", 1765000000)).result());
-    auto inside = (*store)->consume(testing::trace(), "aaaaaaaaaaaaaaa2", testing::at(1765000299)).result();
+    auto inside = (*store)
+                      ->consume(testing::trace(), "aaaaaaaaaaaaaaa2", core::ManagementOp::delete_contacts,
+                                remove_target(), testing::at(1765000299))
+                      .result();
     REQUIRE(inside);
     REQUIRE(*inside);
     REQUIRE((*store)->open(confirmation("aaaaaaaaaaaaaaa3", 1765000000)).result());
-    auto outside = (*store)->consume(testing::trace(), "aaaaaaaaaaaaaaa3", testing::at(1765000300)).result();
+    auto outside = (*store)
+                       ->consume(testing::trace(), "aaaaaaaaaaaaaaa3", core::ManagementOp::delete_contacts,
+                                 remove_target(), testing::at(1765000300))
+                       .result();
     REQUIRE(outside);
     REQUIRE_FALSE(*outside);
 
@@ -172,7 +206,10 @@ TEST_CASE("storage: a confirmation is open until its expiry and consumed once", 
     sqlite3* raw = testing::open_raw(scratch.path());
     REQUIRE(row_count(raw, "pending_confirmations") == 1);
     sqlite3_close(raw);
-    auto never = (*store)->consume(testing::trace(), "aaaaaaaaaaaaaaa9", testing::at(1765000302)).result();
+    auto never = (*store)
+                     ->consume(testing::trace(), "aaaaaaaaaaaaaaa9", core::ManagementOp::delete_contacts,
+                               remove_target(), testing::at(1765000302))
+                     .result();
     REQUIRE(never);
     REQUIRE_FALSE(*never);
 }

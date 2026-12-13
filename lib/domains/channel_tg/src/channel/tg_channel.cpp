@@ -31,7 +31,8 @@ namespace platform = aw::smlq_sfw::platform;
 TgChannel::TgChannel(std::shared_ptr<aw::tobus::IEventBus> bus, core::TelegramConfig config,
                      std::shared_ptr<core::ITelemetry> telemetry, qr_renderer_fn qr_renderer, auth_input_fn auth_input,
                      td_client_fn td_client_factory, steady_clock_fn clock, trace_id_fn trace_id,
-                     std::chrono::milliseconds shutdown_step_timeout, core::MediaConfig media)
+                     std::chrono::milliseconds shutdown_step_timeout, core::MediaConfig media,
+                     std::shared_ptr<core::IAuditStore> audit_store)
     : bus_(std::move(bus)),
       telemetry_(std::move(telemetry)),
       config_(std::move(config)),
@@ -52,24 +53,47 @@ TgChannel::TgChannel(std::shared_ptr<aw::tobus::IEventBus> bus, core::TelegramCo
       outbound_limiter_(config_, now_fn_),
       sender_limiter_(config_, now_fn_),
       roster_(config_) {
-    /* The read side is created with the session, not lazily: it wraps this object's own send and clock, and the factory
-       hands it out beside the channel. The seams are lambdas rather than the members themselves so the two pieces stay
-       independent — the channel knows a ChannelQueries exists, and ChannelQueries never names the channel. */
+    /* The two halves that ask questions are created with the session, not lazily: each wraps this object's own send and
+       clock, and the factory hands them out beside the channel. They share one table of waiting answers, so the receive
+       thread settles a slot without caring which half asked. The seams are lambdas rather than the members themselves so
+       the pieces stay independent — the channel knows the halves exist, and neither names the channel. */
+    slots_ = std::make_shared<PendingQueries>();
     queries_ = std::make_shared<ChannelQueries>(
-        [this](RequestKind kind, const core::TraceId& trace, core::ChatId chat, std::uint64_t slot,
+        [this](RequestKind kind, const core::TraceId& trace, core::ChatId /*chat_id*/, std::uint64_t slot,
                td_api::object_ptr<td_api::Function> request) {
-            return send_query(kind, trace, chat, slot, std::move(request));
+            return send_slotted_request(kind, trace, slot, std::move(request));
         },
         [this] { return now(); },
         /* The read side downloads under the larger of the two caps, so a file the filter admitted — a voice note under
            its own cap, an image under its — is never re-refused here by the other number. */
-        std::max(media_.max_file_bytes, media_.max_image_bytes));
+        std::max(media_.max_file_bytes, media_.max_image_bytes), slots_);
+    /* The owner-command half exists only where an audit store does (RULE-ACCESS-08): without one no operation could be
+       claimed, so nothing would run and no confirmation could expire. Its clock is the wall clock, because a
+       confirmation's expiry is a moment a person reads, and its nonces come from core's random source — never from the
+       trace ids a message carries. */
+    /* ponytail: the system wall clock — a seam only if a test must move a confirmation past its expiry here. */
+    if (audit_store) {
+        auto gate = std::make_shared<ConfirmationGate>(
+            std::move(audit_store), config_.husband_user_id, telemetry_,
+            []() -> core::Timestamp {
+                return std::chrono::time_point_cast<std::chrono::milliseconds>(std::chrono::system_clock::now());
+            },
+            core::make_random_trace_id_fn(),
+            [this](core::ManagementOp op) { return outbound_limiter_.allow_management(op); });
+        management_ = std::make_shared<ChannelManagement>(
+            std::move(gate),
+            [this](RequestKind kind, const core::TraceId& trace, std::uint64_t slot,
+                   td_api::object_ptr<td_api::Function> request) {
+                return send_slotted_request(kind, trace, slot, std::move(request));
+            },
+            [this] { return now(); }, slots_);
+    }
 }
 
 TgChannel::~TgChannel() {
     /* Nothing may still be waiting on a session that is about to end: a query coroutine is answered here, before the
        members it would read are gone, and no further request can be sent through the cleared seam. */
-    if (queries_) queries_->close("the channel was destroyed");
+    close_waiting("the channel was destroyed");
     /* Subscriptions go first: a handler must never run against a member being destroyed, and the bus may deliver
        until the handle is gone. The loop then closes TDLib within its budgets as it would for stop(), without the
        lifecycle bookkeeping. */
@@ -125,9 +149,9 @@ aw::tpl::threading::tasks::Task<void> TgChannel::start() {
         prompt_thread_.stop();
         closing_ = true;
         if (receive_thread_.joinable()) receive_thread_.join();
-        /* The loop that could still have answered a query is joined: nothing is left to wait for, and a query sent
+        /* The loop that could still have answered a coroutine is joined: nothing is left to wait for, and a request sent
            from here on finds no session. */
-        if (queries_) queries_->close("the channel failed to start");
+        close_waiting("the channel failed to start");
         set_client(nullptr);
         set_lifecycle(Lifecycle::idle);
         throw;
@@ -183,9 +207,9 @@ aw::tpl::threading::tasks::Task<void> TgChannel::stop() {
         tel::Debug("channel_tg: joining receive_thread");
         receive_thread_.join();
     }
-    /* The loop that answers a query is joined above: every coroutine still waiting is answered now rather than left
-       suspended for an answer that cannot come, and a query started after this line finds no session. */
-    if (queries_) queries_->close("the channel stopped");
+    /* The loop that answers a coroutine is joined above: every request still waiting is answered now rather than left
+       suspended for an answer that cannot come, and one started after this line finds no session. */
+    close_waiting("the channel stopped");
     const bool had_client = client_snapshot() != nullptr;
     set_client(nullptr);
     if (had_client) tel::Info("channel_tg: TDLib client destroyed");
@@ -239,6 +263,14 @@ void TgChannel::subscribe_to_commands() {
             send_reaction(cmd.chat_id, cmd.message_id, std::move(cmd.emoji), std::move(cmd.trace_id));
             co_return;
         });
+}
+
+void TgChannel::close_waiting(std::string_view reason) {
+    /* The shared table first — both halves wait in it — then each half's own send seam, so neither reaches a channel
+       that is being torn down. */
+    if (slots_) slots_->fail_all(core::ErrorCode::channel_query_fail, reason);
+    if (queries_) queries_->close(reason);
+    if (management_) management_->close();
 }
 
 void TgChannel::set_lifecycle(Lifecycle s) {

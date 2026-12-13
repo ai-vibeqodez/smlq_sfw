@@ -80,8 +80,29 @@ ROWS += [
     ("ACCESS", "08",
      "Telegram management operations (contacts, joins, profile, deletion, moderation, media) require an owner command, "
      "and a destructive or privileged operation additionally a second explicit confirmation "
-     "(mvp_contacts.md, mvp_messages.md and mvp_groups.md, Technical Decisions 1–4).",
-     "—", "planned (Contacts, Messages and Groups)", []),
+     "(mvp_contacts.md, mvp_messages.md and mvp_groups.md, Technical Decisions 1–4). Each operation is one bounded "
+     "request over the channel's own seam — a block writes the account's block list, which is Telegram's and never a "
+     "list this build keeps — and asks the channel's throttle first: the flood pause of RULE-RATE-06 and the method's "
+     "own budget, so a 429 is never retried before the delay the server stated. Every operation leaves one audit row, "
+     "keyed by its idempotency key: a retry answers from that row instead of repeating it, nothing runs before the "
+     "claim is on disk, and no phone number, message text or raw TDLib object reaches a log line or a row.",
+     "`ConfirmationGate` and `ChannelManagement` (channel_tg/src/management/); `OutboundLimiter::allow_management`",
+     "implemented (Contacts; Messages, Groups and the profile extend it)",
+     [("channel_tg: an owner command adds a contact and a confirmed one removes it", None),
+      ("channel_tg: the contact list is rebuilt from Telegram's answer, at most kMaxContacts", None),
+      ("channel_tg: an import writes a whole list and its target is the list itself", None),
+      ("channel_tg: the block list is Telegram's, and an unblock is the same request with none", None),
+      ("channel_tg: a flood wait pauses the account and no operation is retried before it", None),
+      ("channel_tg: a retried key answers from the audit row and sends nothing", None),
+      ("channel_tg: an operation whose answer never comes is failed at the deadline", None),
+      ("channel_tg: each management method has its own budget", None),
+      ("channel_tg: a management call from anybody but the owner is denied before anything is stored or sent", None),
+      ("channel_tg: a destructive operation without a nonce opens one confirmation and runs nothing", None),
+      ("channel_tg: an expired, consumed, unknown or foreign nonce is refused before the operation runs", None),
+      ("channel_tg: a confirmed operation runs once, is audited once, and a retry answers from the record", None),
+      ("channel_tg: a retry of an unfinished claim is refused, not repeated", None),
+      ("channel_tg: a failed operation is audited, and a store failure answers failed", None),
+      ("channel_tg: a management call with a malformed key or target is refused before the store", None)]),
     ("ACCESS", "09",
      "**A tool acts where its message was.** A tool call executes only on the chat of the message that triggered it, "
      "with that sender's authority: a query returns that chat's messages and no other chat's, a tool that changes "

@@ -69,6 +69,20 @@ std::optional<Refusal> OutboundLimiter::allow(std::optional<core::ChatId> chat_i
     return std::nullopt;
 }
 
+/* The owner-command path's own throttle: the flood pause refuses before the operation is claimed, and each method spends
+   only its own tokens. The flood pause is checked here as well as before a message, because a management operation asks
+   TDLib something the account-wide pause covers too. */
+std::optional<Refusal> OutboundLimiter::allow_management(core::ManagementOp op) {
+    std::scoped_lock lock(mutex_);
+    const auto t = now();
+    if (const auto left = time_left(flood_until_, t)) return Refusal{"flood-wait cooldown", *left};
+    /* The method's budget, full on first use. */
+    auto it = op_buckets_.find(op);
+    if (it == op_buckets_.end()) it = op_buckets_.emplace(op, TokenBucket(kManagementRate, t)).first;
+    if (const auto wait = it->second.try_acquire(t)) return Refusal{"management quota", *wait};
+    return std::nullopt;
+}
+
 /* A flood wait throttles the whole account: every outbound request waits for the stated time. A wait already in
    force is only ever extended — a shorter 429 answering a request sent before the pause must not lift it. */
 FloodWait OutboundLimiter::pause_for(const std::string& tdlib_message) {

@@ -70,14 +70,17 @@ core::channel::ChannelParts make_channel(std::shared_ptr<aw::tobus::IEventBus> b
                                          std::shared_ptr<core::ITelemetry> telemetry, qr_renderer_fn qr_renderer,
                                          auth_input_fn auth_input, td_client_fn td_client, steady_clock_fn clock,
                                          trace_id_fn trace_id, std::chrono::milliseconds shutdown_step_timeout,
-                                         const core::MediaConfig& media) {
-    auto channel = std::make_unique<TgChannel>(std::move(bus), config, std::move(telemetry), std::move(qr_renderer),
-                                               std::move(auth_input), std::move(td_client), std::move(clock),
-                                               std::move(trace_id), shutdown_step_timeout, media);
-    /* Both halves come from the one session: the queries hold its send and clock, and the channel answers their slots
-       on the receive thread, so a caller must never pair one half with another channel's other half. */
+                                         const core::MediaConfig& media,
+                                         std::shared_ptr<core::IAuditStore> audit_store) {
+    auto channel =
+        std::make_unique<TgChannel>(std::move(bus), config, std::move(telemetry), std::move(qr_renderer),
+                                    std::move(auth_input), std::move(td_client), std::move(clock), std::move(trace_id),
+                                    shutdown_step_timeout, media, std::move(audit_store));
+    /* Every half comes from the one session: they share its send, its clock and the table it answers slots in, so a
+       caller must never pair one half with another channel's. */
     auto queries = channel->queries();
-    return {std::move(channel), std::move(queries)};
+    auto management = channel->management();
+    return {std::move(channel), std::move(queries), std::move(management)};
 }
 
 } // namespace aw::smlq_sfw::channel_tg

@@ -39,7 +39,9 @@ std::optional<core::ErrorCode> malformed(const core::ManagementCommand& call) {
     }
     if (call.target.kind == core::ManagementTarget::Kind::profile) {
         if (call.target.id != 0) return core::ErrorCode::invalid_operation;
-    } else if (call.target.id <= 0) {
+    } else if (call.target.id <= 0 && core::needs_target_id(call.op)) {
+        /* A bulk import is the one operation whose target is the list itself, before Telegram resolves anyone in it;
+           every other operation names its user. */
         return core::ErrorCode::invalid_operation;
     }
     return std::nullopt;
@@ -49,12 +51,13 @@ std::optional<core::ErrorCode> malformed(const core::ManagementCommand& call) {
 
 ConfirmationGate::ConfirmationGate(std::shared_ptr<core::IAuditStore> store, core::UserId owner,
                                    std::shared_ptr<core::ITelemetry> telemetry, std::function<core::Timestamp()> now,
-                                   std::function<core::TraceId()> new_nonce)
+                                   std::function<core::TraceId()> new_nonce, throttle_fn throttle)
     : store_(std::move(store)),
       owner_(owner),
       telemetry_(std::move(telemetry)),
       now_(std::move(now)),
-      new_nonce_(std::move(new_nonce)) {}
+      new_nonce_(std::move(new_nonce)),
+      throttle_(std::move(throttle)) {}
 
 aw::tpl::threading::tasks::Task<core::ManagementResponse> ConfirmationGate::run(core::ManagementCommand call,
                                                                                 management_action action) {
@@ -86,6 +89,17 @@ aw::tpl::threading::tasks::Task<core::ManagementResponse> ConfirmationGate::run(
     if (!found) co_return unresolved(call, found.error());
     if (found->has_value()) co_return replay(trace, **found);
 
+    /* The channel's own throttle, once per operation and after the recorded outcome: a retry with a row answers from it
+       without needing a token, and a rate-limited call opens no nonce and claims no row — nothing ran. */
+    if (throttle_) {
+        if (const auto refusal = throttle_(call.op); refusal.has_value()) {
+            telemetry_->management_op(call.op, core::ManagementStatus::refused);
+            tel::Warn("channel: management throttled trace_id={} op={} — {} ({}ms left)", trace, op_name, refusal->gate,
+                      refusal->wait.count());
+            co_return refused(core::ErrorCode::channel_rate_limit);
+        }
+    }
+
     std::string confirmation_id;
     if (core::requires_confirmation(call.op)) {
         if (call.confirmation_nonce.empty()) {
@@ -108,7 +122,7 @@ aw::tpl::threading::tasks::Task<core::ManagementResponse> ConfirmationGate::run(
                       core::kConfirmationTtl.count());
             co_return refused(core::ErrorCode::confirmation_required, issued);
         }
-        auto consumed = co_await store_->consume(trace, call.confirmation_nonce, now_());
+        auto consumed = co_await store_->consume(trace, call.confirmation_nonce, call.op, call.target, now_());
         if (!consumed) co_return unresolved(call, consumed.error());
         if (!*consumed) {
             telemetry_->management_op(call.op, core::ManagementStatus::refused);

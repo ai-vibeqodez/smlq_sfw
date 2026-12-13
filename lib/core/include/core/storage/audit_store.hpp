@@ -93,10 +93,12 @@ public:
     [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<void, Error>>
     open(PendingConfirmation confirmation) = 0;
 
-    /* Consumes the nonce once: `true` when it was open and is gone now, `false` when it was expired, already consumed
-       or never issued. A false is the ordinary refusal — nothing was deleted and nothing throws. */
+    /* Consumes the nonce once, and only for the step it was issued for: `true` when it was open, names this operation
+       and this target, and is gone now; `false` when it was expired, already consumed, never issued, or opened for
+       another operation or target. A false is the ordinary refusal — nothing was deleted and nothing throws — and it is
+       what keeps a leaked nonce from confirming a different destructive call. */
     [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<bool, Error>>
-    consume(TraceId trace_id, std::string_view nonce, Timestamp now) = 0;
+    consume(TraceId trace_id, std::string_view nonce, ManagementOp op, ManagementTarget target, Timestamp now) = 0;
 
     /* The row recorded under `idempotency_key`, if any: a retry answers from it instead of running again. */
     [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<std::optional<AuditRecord>, Error>>

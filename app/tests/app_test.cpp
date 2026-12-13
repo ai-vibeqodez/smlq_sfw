@@ -302,13 +302,14 @@ TEST_CASE("app: configured graph dispatches commands and stops brain between the
     std::atomic<int> result{0};
 
     std::thread worker([&] {
-        const aw::smlq_sfw::app::ChannelFactory factory =
-            [&](std::shared_ptr<aw::tobus::IEventBus> bus, const aw::smlq_sfw::core::TelegramConfig&,
-                std::shared_ptr<aw::smlq_sfw::core::ITelemetry>, const aw::smlq_sfw::core::MediaConfig&) {
-                captured_bus = bus;
-                keep = std::make_shared<FakeChannel>(bus, stop, started, stopped, sends, typings, mutex, order);
-                return aw::smlq_sfw::core::channel::ChannelParts{std::make_unique<ChannelOwner>(keep), nullptr};
-            };
+        const aw::smlq_sfw::app::ChannelFactory factory = [&](std::shared_ptr<aw::tobus::IEventBus> bus,
+                                                              const aw::smlq_sfw::core::TelegramConfig&,
+                                                              std::shared_ptr<aw::smlq_sfw::core::ITelemetry>,
+                                                              const aw::smlq_sfw::core::MediaConfig&) {
+            captured_bus = bus;
+            keep = std::make_shared<FakeChannel>(bus, stop, started, stopped, sends, typings, mutex, order);
+            return aw::smlq_sfw::core::channel::ChannelParts{std::make_unique<ChannelOwner>(keep), nullptr, nullptr};
+        };
         result.store(aw::smlq_sfw::app::run_configured(config, factory, stop));
     });
 
@@ -365,12 +366,13 @@ TEST_CASE("app: configured graph maps channel start failure", "[app][run]") {
     std::shared_ptr<FakeChannel> keep;
     std::atomic<int> result{0};
     std::thread worker([&] {
-        const aw::smlq_sfw::app::ChannelFactory factory =
-            [&](std::shared_ptr<aw::tobus::IEventBus> bus, const aw::smlq_sfw::core::TelegramConfig&,
-                std::shared_ptr<aw::smlq_sfw::core::ITelemetry>, const aw::smlq_sfw::core::MediaConfig&) {
-                keep = std::make_shared<FakeChannel>(bus, stop, started, stopped, sends, typings, mutex, order, true);
-                return aw::smlq_sfw::core::channel::ChannelParts{std::make_unique<ChannelOwner>(keep), nullptr};
-            };
+        const aw::smlq_sfw::app::ChannelFactory factory = [&](std::shared_ptr<aw::tobus::IEventBus> bus,
+                                                              const aw::smlq_sfw::core::TelegramConfig&,
+                                                              std::shared_ptr<aw::smlq_sfw::core::ITelemetry>,
+                                                              const aw::smlq_sfw::core::MediaConfig&) {
+            keep = std::make_shared<FakeChannel>(bus, stop, started, stopped, sends, typings, mutex, order, true);
+            return aw::smlq_sfw::core::channel::ChannelParts{std::make_unique<ChannelOwner>(keep), nullptr, nullptr};
+        };
         result.store(aw::smlq_sfw::app::run_configured(config, factory, stop));
     });
     worker.join();
@@ -396,12 +398,13 @@ TEST_CASE("app: SIGTERM stops configured application within bounded time", "[app
 
     aw::smlq_sfw::telemetry::Logger::Init("signal-test");
     std::thread worker([&] {
-        const aw::smlq_sfw::app::ChannelFactory factory =
-            [&](std::shared_ptr<aw::tobus::IEventBus> bus, const aw::smlq_sfw::core::TelegramConfig&,
-                std::shared_ptr<aw::smlq_sfw::core::ITelemetry>, const aw::smlq_sfw::core::MediaConfig&) {
-                keep = std::make_shared<FakeChannel>(bus, stop, started, stopped, sends, typings, mutex, order);
-                return aw::smlq_sfw::core::channel::ChannelParts{std::make_unique<ChannelOwner>(keep), nullptr};
-            };
+        const aw::smlq_sfw::app::ChannelFactory factory = [&](std::shared_ptr<aw::tobus::IEventBus> bus,
+                                                              const aw::smlq_sfw::core::TelegramConfig&,
+                                                              std::shared_ptr<aw::smlq_sfw::core::ITelemetry>,
+                                                              const aw::smlq_sfw::core::MediaConfig&) {
+            keep = std::make_shared<FakeChannel>(bus, stop, started, stopped, sends, typings, mutex, order);
+            return aw::smlq_sfw::core::channel::ChannelParts{std::make_unique<ChannelOwner>(keep), nullptr, nullptr};
+        };
         result_promise.set_value(aw::smlq_sfw::app::run_with_signals(config, factory));
     });
 

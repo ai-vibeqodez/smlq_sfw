@@ -389,8 +389,8 @@ with its trace, its chat and its due time, a resumed turn one `Info` naming the 
 reaches either ([Event flow § The deferred turn](EVENT_FLOW.md#the-deferred-turn)).
 
 `management_ops_total{op,status}` counts the owner-command path's answers: `applied` (the operation ran and Telegram
-took it), `refused` (the confirmation or the command's own fields stopped it before anything ran), `denied` (the sender
-is not the owner) and `failed` (the operation or its audit row failed). `management_latency_seconds{op}` is the
+took it), `refused` (the confirmation, the channel's throttle or the command's own fields stopped it before anything
+ran), `denied` (the sender is not the owner) and `failed` (the operation or its audit row failed). `management_latency_seconds{op}` is the
 operation's own time, from the audit claim to its answer, and a refused, denied or replayed call reports nothing there.
 A replay of a recorded idempotency key moves neither counter: the operation ran once, and its answer is the row's.
 `permission_denied_total` counts the denials and `flood_wait_total` the server's flood waits the channel honoured —

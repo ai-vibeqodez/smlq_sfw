@@ -22,7 +22,13 @@
 #include <string>
 #include <vector>
 
-namespace aw::smlq_sfw::core::channel {
+namespace aw::smlq_sfw::core {
+
+/* The owner-command half, created with the same session (core/channel/management.hpp). Named here only as the third part
+   a factory hands back, which is why it is a forward declaration: the read side does not use it. */
+class IChannelManagement;
+
+namespace channel {
 
 /* The bounds every answer respects, in the contract and not in each caller: a chat with ten thousand messages answers
    fifty, and a client asking for more gets fewer rather than an unbounded reply. */
@@ -101,15 +107,18 @@ public:
     download_media(TraceId trace_id, FileId file_id) = 0;
 };
 
-/* What a channel factory hands back: the lifecycle half and the read side, created together because they share one
-   client, one receive thread and one request table. `channel` owns that session; `queries` is shared because the
-   caller holding it may outlive the channel — after the channel is gone a query answers `channel_query_fail` rather
-   than reaching it — and it is empty only for a channel that has no read side, which a test's fake may. */
+/* What a channel factory hands back: the lifecycle half, the read side and the owner-command half, created together
+   because they share one client, one receive thread and one request table. `channel` owns that session; `queries` and
+   `management` are shared because the caller holding one may outlive the channel — after the channel is gone they answer
+   an error rather than reaching it — and each is empty only for a channel that has no such half, which a test's fake may
+   and which the owner-command half is while this build has no command surface to drive it. */
 struct ChannelParts {
     std::unique_ptr<IChannel> channel;
     std::shared_ptr<IChannelQueries> queries;
+    std::shared_ptr<IChannelManagement> management;
 };
 
-} // namespace aw::smlq_sfw::core::channel
+} // namespace channel
+} // namespace aw::smlq_sfw::core
 
 #endif // CORE_CHANNEL_QUERIES_HPP

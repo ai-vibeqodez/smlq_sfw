@@ -10,6 +10,7 @@
 #include "core/channel/ichannel.hpp"
 #include "core/channel/queries.hpp"
 #include "core/config.hpp"
+#include "core/storage/audit_store.hpp"
 #include "core/telemetry/itelemetry.hpp"
 #include "core/trace_id.hpp"
 
@@ -41,17 +42,19 @@ using trace_id_fn = std::function<aw::smlq_sfw::core::TraceId()>;
 /* ponytail: 3 s is a fixed value — a telegram.* setting only if an operator must tune the stop timeout. */
 inline constexpr std::chrono::milliseconds kShutdownStepTimeout{3000};
 
-/** Builds the channel and its read side with every environment dependency injected and no defaults that decide one:
- *  create_channel() passes the production set, tests pass fakes — including the `media` section, whose default keeps
- *  hearing off (nothing is transcribed until an operator names a server) and seeing on. Nothing here reaches the
- *  console, the network or TDLib until start() is called. The shutdown steps are measured on the injected steady clock
- *  like every other deadline, and a query's deadline is measured on the same one. */
+/** Builds the channel, its read side and — when `audit_store` is given — its owner-command half, with every other
+ *  environment dependency injected and no defaults that decide one: create_channel() passes the production set, tests
+ *  pass fakes — including the `media` section, whose default keeps hearing off (nothing is transcribed until an
+ *  operator names a server) and seeing on. An audit store is the one thing that turns contact operations on
+ *  (RULE-ACCESS-08): without it the session has no management half, which is what create_channel() passes while no
+ *  command surface drives one. Nothing here reaches the console, the network or TDLib until start() is called. The
+ *  shutdown steps and a coroutine's deadline are measured on the injected steady clock. */
 aw::smlq_sfw::core::channel::ChannelParts
 make_channel(std::shared_ptr<aw::tobus::IEventBus> bus, const aw::smlq_sfw::core::TelegramConfig& config,
              std::shared_ptr<aw::smlq_sfw::core::ITelemetry> telemetry, qr_renderer_fn qr_renderer,
              auth_input_fn auth_input, td_client_fn td_client, steady_clock_fn clock = {}, trace_id_fn trace_id = {},
              std::chrono::milliseconds shutdown_step_timeout = kShutdownStepTimeout,
-             const aw::smlq_sfw::core::MediaConfig& media = {});
+             const aw::smlq_sfw::core::MediaConfig& media = {}, std::shared_ptr<core::IAuditStore> audit_store = {});
 
 } // namespace aw::smlq_sfw::channel_tg
 

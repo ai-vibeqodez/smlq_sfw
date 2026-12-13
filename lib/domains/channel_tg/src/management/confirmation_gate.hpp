@@ -6,6 +6,8 @@
 #ifndef CHANNEL_TG_SRC_MANAGEMENT_CONFIRMATION_GATE_HPP
 #define CHANNEL_TG_SRC_MANAGEMENT_CONFIRMATION_GATE_HPP
 
+#include "limits/outbound_limiter.hpp"
+
 #include "core/channel/management.hpp"
 #include "core/storage/audit_store.hpp"
 #include "core/telemetry/itelemetry.hpp"
@@ -31,9 +33,13 @@ inline constexpr std::size_t kMaxIdempotencyKey = 128;
    builds. An error is audited as a failed operation, answered with its code and never retried here. */
 using management_action = std::function<aw::tpl::threading::tasks::Task<std::expected<void, core::Error>>()>;
 
+/* The channel's own throttle for one operation (RULE-ACCESS-08): the flood pause and the method's budget. Empty means
+   unthrottled, which only a test passes — the channel always hands over `OutboundLimiter::allow_management`. */
+using throttle_fn = std::function<std::optional<Refusal>(core::ManagementOp)>;
+
 /* The one path a management operation takes, in this order: the owner check, the idempotency key's recorded outcome, the
-   confirmation (open on the first call, consumed on the second), the audit claim, the operation, and its outcome written
-   into the claimed row. Nothing runs before the owner check, and nothing destructive runs before the claim: a process
+   channel's throttle, the confirmation (open on the first call, consumed on the second), the audit claim, the operation,
+   and its outcome written into the claimed row. Nothing runs before the owner check, and nothing destructive runs before the claim: a process
    that died between the claim and the outcome leaves a `pending` row, so a retry is refused instead of repeating a call
    that may already have happened (RULE-ACCESS-08).
    The clock and the nonce's source are injected, so a test expires a nonce without waiting and reads the nonce it will
@@ -42,7 +48,7 @@ class ConfirmationGate {
 public:
     ConfirmationGate(std::shared_ptr<core::IAuditStore> store, core::UserId owner,
                      std::shared_ptr<core::ITelemetry> telemetry, std::function<core::Timestamp()> now,
-                     std::function<core::TraceId()> new_nonce);
+                     std::function<core::TraceId()> new_nonce, throttle_fn throttle);
     ConfirmationGate(const ConfirmationGate&) = delete;
     ConfirmationGate& operator=(const ConfirmationGate&) = delete;
 
@@ -64,6 +70,7 @@ private:
     std::shared_ptr<core::ITelemetry> telemetry_;
     std::function<core::Timestamp()> now_;
     std::function<core::TraceId()> new_nonce_;
+    throttle_fn throttle_;
 };
 
 } // namespace aw::smlq_sfw::channel_tg

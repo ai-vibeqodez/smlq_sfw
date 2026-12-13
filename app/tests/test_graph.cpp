@@ -62,7 +62,7 @@ TEST_CASE("app: the graph builds with the tool executor, the image generator and
         config,
         [](std::shared_ptr<aw::tobus::IEventBus>, const core::TelegramConfig&, std::shared_ptr<core::ITelemetry>,
            const core::MediaConfig&) {
-            return aw::smlq_sfw::core::channel::ChannelParts{std::make_unique<IdleChannel>(), nullptr};
+            return aw::smlq_sfw::core::channel::ChannelParts{std::make_unique<IdleChannel>(), nullptr, nullptr};
         },
         std::make_shared<app::wiring::RunState>(stop));
     INFO("build_graph exit code " << (graph ? 0 : graph.error()));
@@ -108,7 +108,7 @@ TEST_CASE("app: the graph builds with the tool executor, the image generator and
         reading,
         [](std::shared_ptr<aw::tobus::IEventBus>, const core::TelegramConfig&, std::shared_ptr<core::ITelemetry>,
            const core::MediaConfig&) {
-            return aw::smlq_sfw::core::channel::ChannelParts{std::make_unique<IdleChannel>(), nullptr};
+            return aw::smlq_sfw::core::channel::ChannelParts{std::make_unique<IdleChannel>(), nullptr, nullptr};
         },
         std::make_shared<app::wiring::RunState>(stop));
     INFO("build_graph exit code " << (reader ? 0 : reader.error()));
@@ -122,7 +122,7 @@ TEST_CASE("app: the graph builds with the tool executor, the image generator and
         silent,
         [](std::shared_ptr<aw::tobus::IEventBus>, const core::TelegramConfig&, std::shared_ptr<core::ITelemetry>,
            const core::MediaConfig&) {
-            return aw::smlq_sfw::core::channel::ChannelParts{std::make_unique<IdleChannel>(), nullptr};
+            return aw::smlq_sfw::core::channel::ChannelParts{std::make_unique<IdleChannel>(), nullptr, nullptr};
         },
         std::make_shared<app::wiring::RunState>(stop));
     INFO("build_graph exit code " << (muted ? 0 : muted.error()));

@@ -38,10 +38,13 @@ public:
     }
 
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<bool, core::Error>>
-    consume(core::TraceId trace_id, std::string_view nonce, core::Timestamp now) override {
+    consume(core::TraceId trace_id, std::string_view nonce, core::ManagementOp op, core::ManagementTarget target,
+            core::Timestamp now) override {
         if (fail == Step::consume) co_return std::unexpected(failure("consume", trace_id));
         for (auto row = confirmations.begin(); row != confirmations.end(); ++row) {
             if (row->nonce != nonce) continue;
+            /* The step the nonce was issued for is part of it: another operation or target is not what it confirmed. */
+            if (row->op != op || row->target.kind != target.kind || row->target.id != target.id) co_return false;
             if (row->expires_at <= now) co_return false;
             confirmations.erase(row);
             co_return true;

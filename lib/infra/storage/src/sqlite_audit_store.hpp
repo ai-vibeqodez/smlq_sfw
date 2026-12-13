@@ -31,7 +31,8 @@ public:
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<void, core::Error>>
     open(core::PendingConfirmation confirmation) override;
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<bool, core::Error>>
-    consume(core::TraceId trace_id, std::string_view nonce, core::Timestamp now) override;
+    consume(core::TraceId trace_id, std::string_view nonce, core::ManagementOp op, core::ManagementTarget target,
+            core::Timestamp now) override;
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::optional<core::AuditRecord>, core::Error>>
     find(core::TraceId trace_id, std::string_view idempotency_key) override;
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::optional<core::AuditRecord>, core::Error>>
@@ -43,6 +44,7 @@ public:
 private:
     std::expected<void, core::Error> open_now(const core::PendingConfirmation& confirmation);
     std::expected<bool, core::Error> consume_now(const core::TraceId& trace_id, std::string_view nonce,
+                                                 core::ManagementOp op, core::ManagementTarget target,
                                                  core::Timestamp now);
     std::expected<std::optional<core::AuditRecord>, core::Error> find_now(const core::TraceId& trace_id,
                                                                           std::string_view idempotency_key);

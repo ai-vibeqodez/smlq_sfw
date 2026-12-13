@@ -48,7 +48,9 @@ constexpr const char* kInsertConfirmation =
     "INSERT INTO pending_confirmations (nonce, trace_id, actor_user_id, operation, target_type, target_id, expires_at, "
     "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
 constexpr const char* kSweepConfirmations = "DELETE FROM pending_confirmations WHERE expires_at <= ?";
-constexpr const char* kConsumeConfirmation = "DELETE FROM pending_confirmations WHERE nonce = ? AND expires_at > ?";
+constexpr const char* kConsumeConfirmation =
+    "DELETE FROM pending_confirmations WHERE nonce = ? AND operation = ? AND target_type = ? AND target_id = ? AND "
+    "expires_at > ?";
 
 constexpr std::array kOperations{core::ManagementOp::add_contact,     core::ManagementOp::delete_contacts,
                                  core::ManagementOp::import_contacts, core::ManagementOp::block,
@@ -93,8 +95,9 @@ SqliteAuditStore::open(core::PendingConfirmation confirmation) {
 }
 
 aw::tpl::threading::tasks::Task<std::expected<bool, core::Error>>
-SqliteAuditStore::consume(core::TraceId trace_id, std::string_view nonce, core::Timestamp now) {
-    co_return consume_now(trace_id, nonce, now);
+SqliteAuditStore::consume(core::TraceId trace_id, std::string_view nonce, core::ManagementOp op,
+                          core::ManagementTarget target, core::Timestamp now) {
+    co_return consume_now(trace_id, nonce, op, target, now);
 }
 
 aw::tpl::threading::tasks::Task<std::expected<std::optional<core::AuditRecord>, core::Error>>
@@ -143,12 +146,18 @@ std::expected<void, core::Error> SqliteAuditStore::open_now(const core::PendingC
 /* One statement deletes the row only while it is still open, so a nonce is consumed once even when two callers race:
    SQLite answers the second with zero changed rows. */
 std::expected<bool, core::Error> SqliteAuditStore::consume_now(const core::TraceId& trace_id, std::string_view nonce,
+                                                               core::ManagementOp op, core::ManagementTarget target,
                                                                core::Timestamp now) {
     std::scoped_lock lock(mutex_);
     Statement stmt(db_, kConsumeConfirmation);
     if (stmt.rc() != SQLITE_OK) return std::unexpected(failure(stmt.rc(), "confirmation consume", trace_id));
+    /* The nonce and the step it was issued for are one predicate: a nonce cannot confirm another operation or another
+       target, and the expiry is compared as the fixed-width text the row holds. */
     int rc = bind_text(stmt.get(), 1, nonce);
-    if (rc == SQLITE_OK) rc = bind_text(stmt.get(), 2, format_timestamp(now));
+    if (rc == SQLITE_OK) rc = bind_text(stmt.get(), 2, core::management_op_name(op));
+    if (rc == SQLITE_OK) rc = bind_text(stmt.get(), 3, core::management_target_name(target.kind));
+    if (rc == SQLITE_OK) rc = bind_i64(stmt.get(), 4, target.id);
+    if (rc == SQLITE_OK) rc = bind_text(stmt.get(), 5, format_timestamp(now));
     if (rc == SQLITE_OK) rc = sqlite3_step(stmt.get());
     if (rc != SQLITE_DONE) return std::unexpected(failure(rc, "confirmation consume", trace_id));
     return sqlite3_changes(db_) > 0;

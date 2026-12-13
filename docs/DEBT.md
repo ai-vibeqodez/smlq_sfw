@@ -5,7 +5,7 @@ and the better version is written down instead of half-built. `scripts/gen_debt.
 every marker under `app/` and `lib/`, and `make debt-check` fails the gate when the two disagree. Paying a debt means
 deleting the marker and regenerating this page in the same commit, so the row goes with it.
 
-37 markers
+39 markers
 
 | Marker | File:line | Ceiling | Upgrade path |
 |---|---|---|---|
@@ -19,14 +19,16 @@ deleting the marker and regenerating this page in the same commit, so the row go
 | `token_budget.hpp` | `lib/domains/brain/src/prompt/token_budget.hpp:15` | a byte estimate, not a tokenizer | a SentencePiece model if the budget ever binds. |
 | `turn_pipeline.cpp` | `lib/domains/brain/src/turn/turn_pipeline.cpp:194` | a deferred image reads as typed text to the morning turn and both tails | a kind on the queue's row |
 | `turn_pipeline_reply.cpp` | `lib/domains/brain/src/turn/turn_pipeline_reply.cpp:32` | the delivery loop polls the chunker every 10 ms | a wake-up from the stream's thread if that ever shows |
+| `tg_channel.cpp` | `lib/domains/channel_tg/src/channel/tg_channel.cpp:74` | the system wall clock | a seam only if a test must move a confirmation past its expiry here. |
 | `tg_channel_auth.cpp` | `lib/domains/channel_tg/src/channel/tg_channel_auth.cpp:264` | TDLib and the tty keep their own copies | mlock/PR_SET_DUMPABLE if a core dump enters scope. |
-| `tg_channel_factory.hpp` | `lib/domains/channel_tg/src/channel/tg_channel_factory.hpp:41` | 3 s is a fixed value | a telegram.* setting only if an operator must tune the stop timeout. |
-| `tg_channel_impl.hpp` | `lib/domains/channel_tg/src/channel/tg_channel_impl.hpp:98` | no send is queued, so a third part in the burst window is lost | queue it if a feature needs more. |
+| `tg_channel_factory.hpp` | `lib/domains/channel_tg/src/channel/tg_channel_factory.hpp:42` | 3 s is a fixed value | a telegram.* setting only if an operator must tune the stop timeout. |
+| `tg_channel_impl.hpp` | `lib/domains/channel_tg/src/channel/tg_channel_impl.hpp:103` | no send is queued, so a third part in the burst window is lost | queue it if a feature needs more. |
 | `tg_channel_media.cpp` | `lib/domains/channel_tg/src/channel/tg_channel_media.cpp:82` | one thumbnail stands for a moving image | frame extraction through a media dependency |
 | `tg_channel_photo.cpp` | `lib/domains/channel_tg/src/channel/tg_channel_photo.cpp:52` | any file a command names is sent | confine the path to image.output_dir when a second producer appears. |
+| `outbound_limiter.hpp` | `lib/domains/channel_tg/src/limits/outbound_limiter.hpp:71` | a fixed budget per method | a telegram.* setting only if an operator must tune it. |
 | `outbound_voice.cpp` | `lib/domains/channel_tg/src/outbound/outbound_voice.cpp:34` | a run killed mid-upload leaves its note in the outbox | sweep the directory at open if crashes ever accumulate them |
-| `channel_queries.hpp` | `lib/domains/channel_tg/src/queries/channel_queries.hpp:36` | 5 s is a fixed value | a telegram.* setting only if an operator must tune it. |
-| `channel_queries.hpp` | `lib/domains/channel_tg/src/queries/channel_queries.hpp:41` | 30 s is a fixed value | a media.* setting only if an operator must tune it. |
+| `channel_queries.hpp` | `lib/domains/channel_tg/src/queries/channel_queries.hpp:35` | 30 s is a fixed value | a media.* setting only if an operator must tune it. |
+| `pending_queries.hpp` | `lib/domains/channel_tg/src/queries/pending_queries.hpp:32` | 5 s is a fixed value | a telegram.* setting only if an operator must tune it. |
 | `tool_executor.cpp` | `lib/domains/tools/src/executor/tool_executor.cpp:177` | a hung provider outlives its call | a timer-only token cancelling the loser is the thorough form. |
 | `job_gate.hpp` | `lib/infra/comfy/src/job_gate.hpp:26` | a waiter polls the gate every 250 ms | a condition-variable awaiter in tpl would wake it at once. |
 | `opus_encoder.cpp` | `lib/infra/speech/src/opus_encoder.cpp:101` | linear resampling sets the pace and shifts the pitch with it | libspeexdsp, when a pace is asked for |

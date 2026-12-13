@@ -30,12 +30,6 @@
 
 namespace aw::smlq_sfw::channel_tg {
 
-/* How long one request of a query may wait before the query gives up. The tool that asked is bounded too — its
-   executor answers a call after ten seconds — so this is the narrower, inner deadline: a read is local to TDLib
-   except for the history it fills from the network, and a caller of a dead session must not sit on it. */
-/* ponytail: 5 s is a fixed value — a telegram.* setting only if an operator must tune it. */
-inline constexpr std::chrono::milliseconds kQueryTimeout{5000};
-
 /* How long a download may take: the 5 s request deadline is for a TDLib answer, and twenty megabytes over a slow link
    is not one. The bound is the wait for TDLib's completion update, not the transcription that follows. */
 /* ponytail: 30 s is a fixed value — a media.* setting only if an operator must tune it. */
@@ -59,9 +53,11 @@ public:
                                        std::uint64_t slot, td_api::object_ptr<td_api::Function> request)>;
     using clock_fn = std::function<std::chrono::steady_clock::time_point()>;
 
-    /* `media_max_bytes` is the media cap this session downloads under: no smaller than either cap the inbound filter
-       applies, read from one section, so a file the filter let in is not re-refused here by a different number. */
-    ChannelQueries(send_fn send, clock_fn clock, std::uint64_t media_max_bytes);
+    /* `slots` is the session's one table of waiting answers, shared with the owner-command half: the receive thread
+       answers a slot without caring which half asked. `media_max_bytes` is the media cap this session downloads under:
+       no smaller than either cap the inbound filter applies, read from one section, so a file the filter let in is not
+       re-refused here by a different number. */
+    ChannelQueries(send_fn send, clock_fn clock, std::uint64_t media_max_bytes, std::shared_ptr<PendingQueries> slots);
 
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::vector<core::channel::ChatInfo>, core::Error>>
     list_chats(core::TraceId trace_id) override;
@@ -89,18 +85,13 @@ public:
        when it stopped without the file. Nothing is logged here — the coroutine that asked logs once. */
     void on_file(const td_api::file& file);
 
-    /* The answer to the request registered under this slot. A slot already settled is a no-op. */
-    void settle(std::uint64_t slot, PendingQueries::Answer answer);
-
-    /* TDLib refused the request: the query's answer is channel_query_fail naming TDLib's code, never its text — a
-       refusal message is not this build's to log. */
-    void reject(std::uint64_t slot, std::int32_t tdlib_code);
-
-    /* Every waiting slot past its deadline is answered: called once per receive iteration, on the injected clock. */
+    /* Every download past its deadline is answered: called once per receive iteration, on the injected clock. The slots
+       are the session's and the channel expires them, because the owner-command half waits in the same table. */
     void expire(std::chrono::steady_clock::time_point now);
 
-    /* The session is gone — stopped, or destroyed without a stop: no further request is sent and every waiting query
-       is answered instead of left suspended. Idempotent. */
+    /* The session is gone — stopped, or destroyed without a stop: no further request is sent and every waiting download
+       is answered instead of left suspended. The shared slots are the channel's to fail, because both halves wait in
+       them. Idempotent. */
     void close(std::string_view reason);
 
 private:
@@ -143,7 +134,7 @@ private:
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::vector<core::channel::ChatInfo>, core::Error>>
     chats_of(core::TraceId trace_id, std::span<const core::ChatId> ids, std::size_t cap);
 
-    PendingQueries pending_;
+    std::shared_ptr<PendingQueries> slots_;
     PendingDownloads downloads_;
     /* Guards transport_: read on every send, cleared once by close(). */
     mutable std::mutex gate_;

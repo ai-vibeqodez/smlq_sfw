@@ -15,6 +15,8 @@ aw_smlq_sfw__add_domain(channel_tg
         src/limits/token_bucket.cpp
         src/requests/request_tracker.cpp
         src/management/confirmation_gate.cpp
+        src/management/channel_management.cpp
+        src/queries/chat_meta.cpp
         src/queries/channel_queries.cpp
         src/queries/pending_downloads.cpp
         src/queries/pending_queries.cpp
@@ -47,6 +49,7 @@ aw_smlq_sfw__add_domain(channel_tg
         tests/test_request_tracker.cpp
         tests/test_lifecycle.cpp
         tests/test_management.cpp
+        tests/test_management_contacts.cpp
         tests/test_shutdown_race.cpp
         tests/test_receive_boundary.cpp
         tests/test_connection.cpp

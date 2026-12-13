@@ -24,7 +24,10 @@ void TgChannel::handle_query_response(std::uint64_t req_id, td_api::object_ptr<t
     if (result->get_id() == td_api::error::ID) {
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast) — TDLib has no RTTI
         const auto& err = static_cast<const td_api::error&>(*result);
-        /* A query's refusal is the coroutine's to log, once, under the code its seam defines. */
+        /* A 429 pauses every outbound request, whatever was asked (RULE-RATE-06): a coroutine's question is no
+           exception, and the pause is honoured before its refusal is handed over. */
+        if (err.code_ == 429) honour_flood_wait(request, err);
+        /* A coroutine's refusal is its own to log, once, under the code its seam defines. */
         if (request && request->slot != 0) {
             reject_query(request->slot, err.code_);
             return;
@@ -45,14 +48,18 @@ void TgChannel::handle_query_response(std::uint64_t req_id, td_api::object_ptr<t
     handle_request_success(*request, *result);
 }
 
+void TgChannel::honour_flood_wait(const std::optional<PendingRequest>& request, const td_api::error& err) {
+    /* One line and one count per 429 the account was told about, whatever request it answered: the wait pauses every
+       outbound request, and `flood_wait_total` is the record of how often Telegram said it (docs/RUNTIME.md). */
+    const auto cooldown = outbound_limiter_.pause_for(err.message_);
+    telemetry_->flood_wait();
+    tel::Warn("channel_tg: flood-wait on {} msg='{}' — pausing outbound for {}s{}",
+              request ? request_name(request->kind) : "untracked", err.message_, cooldown.applied.count(),
+              cooldown.capped ? " (Telegram asked for more; capped at 1h)" : "");
+}
+
 void TgChannel::handle_request_error(std::uint64_t req_id, const std::optional<PendingRequest>& request,
                                      const td_api::error& err) {
-    if (err.code_ == 429) {
-        const auto cooldown = outbound_limiter_.pause_for(err.message_);
-        tel::Warn("channel_tg: flood-wait on {} msg='{}' — pausing outbound for {}s{}",
-                  request ? request_name(request->kind) : "untracked", err.message_, cooldown.applied.count(),
-                  cooldown.capped ? " (Telegram asked for more; capped at 1h)" : "");
-    }
     if (!request) {
         tel::Error("channel_tg: TDLib error for an untracked request req={} code={} msg={}", req_id, err.code_,
                    err.message_);
@@ -139,6 +146,14 @@ void TgChannel::handle_request_success(const PendingRequest& request, td_api::Ob
     case RequestKind::search_chats:
     case RequestKind::file_info:
     case RequestKind::download:
+    /* The owner-command half's, likewise: each is answered into the session's slot table, never applied here. */
+    case RequestKind::get_user:
+    case RequestKind::get_contacts:
+    case RequestKind::add_contact:
+    case RequestKind::delete_contacts:
+    case RequestKind::import_contacts:
+    case RequestKind::block_sender:
+    case RequestKind::unblock_sender:
         break;
     case RequestKind::proxy_add:
         if (const auto* added = expect<td_api::addedProxy>(result, request)) {

@@ -8,6 +8,7 @@
 
 #include "limits/token_bucket.hpp"
 
+#include "core/channel/management.hpp"
 #include "core/config.hpp"
 #include "core/types.hpp"
 
@@ -54,9 +55,21 @@ public:
        missing, clamped to kMaxFloodWait) and returns the pause so the caller can log it. */
     [[nodiscard]] FloodWait pause_for(const std::string& tdlib_message);
 
+    /* One management operation's turn at the account (RULE-ACCESS-08): the flood pause first — a paused account refuses
+       the operation before it is even claimed — then that method's own budget. Each method has its own, so the two calls
+       of one confirmed operation pass together and a burst of one cannot spend another's; there is no chat quota here,
+       because a management operation acts on a user or the account's own profile, not on a chat. */
+    [[nodiscard]] std::optional<Refusal> allow_management(core::ManagementOp op);
+
     /* The longest a 429 may silence the bot: Telegram states any number, and one absurd value would block every
        answer for years. An hour of flood wait is already an account in trouble. */
     static constexpr std::chrono::seconds kMaxFloodWait{3600};
+
+    /* One management method's budget: burst 2, so the call that opens a confirmation and the call that repeats it with
+       the nonce both pass, then one every fifteen seconds. An owner command is rare by nature, so this is a bound on a
+       loop or a bug rather than on a person. */
+    /* ponytail: a fixed budget per method — a telegram.* setting only if an operator must tune it. */
+    static constexpr core::RateLimit kManagementRate{2.0, 1.0 / 15.0};
 
     /* sendMessage quotas by chat. Bounded: a command may name any chat, so the map cannot lean on the allowlist. */
     static constexpr std::size_t kMaxChatBuckets = 1024;
@@ -71,6 +84,9 @@ private:
     /* Ordered by chat id, so "the first row" is a defined chat: past kMaxChatBuckets the smallest id is forgotten and
        that chat starts over with a full bucket. */
     std::map<core::ChatId, TokenBucket> chat_buckets_;
+    /* One per management method that has been tried, created full on its first use. Bounded by ManagementOp's own
+       values, so nothing is ever forgotten here. */
+    std::map<core::ManagementOp, TokenBucket> op_buckets_;
     std::optional<std::chrono::steady_clock::time_point> flood_until_;
 };
 

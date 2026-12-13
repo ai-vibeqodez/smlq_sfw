@@ -11,20 +11,27 @@
    never a `td_api` type. Brain never calls this seam directly instead of a tool's executor; the tool and the owner's
    command arrive at the same code. */
 
+#include "core/channel/queries.hpp"
 #include "core/types.hpp"
 
+#include <aw/tpl/threading/tasks/task.hpp>
+
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace aw::smlq_sfw::core {
 
 /* Every operation a management command can carry, listed in the phase that ships it. The values are the `op` label of
    `management_ops_total` and the `operation` column of an audit row, so a later phase appends its own names and never
-   reorders the ones already stored. A read (`getUser`, `getChat`, `getContacts`) is a `core/channel/queries.hpp`
-   method: it changes nothing, so it needs no confirmation and leaves no audit row. */
+   reorders the ones already stored. A read (`get_user`, `get_chat`, `get_contacts`) changes nothing, so it needs no
+   confirmation and leaves no audit row: it is a method here because it belongs to the same adapter, not because it is
+   an operation. */
 enum class ManagementOp : std::uint8_t {
     add_contact,
     delete_contacts,
@@ -101,6 +108,13 @@ struct ManagementTarget {
     return "unknown";
 }
 
+/* Whether an operation names one user and so needs that user's id before it runs. A bulk import is the exception: it
+   writes a list Telegram resolves, so the target it is asked with is the list itself and its id is 0 — the audit row's
+   honest value, since the command carries no resolved user and the phone numbers in it are not recorded anywhere. */
+[[nodiscard]] constexpr bool needs_target_id(ManagementOp op) noexcept {
+    return op != ManagementOp::import_contacts;
+}
+
 /* What became of one management call, for `management_ops_total{op,status}` and the caller's answer: `applied` = the
    operation ran and Telegram took it; `refused` = the confirmation or another check stopped it before anything ran;
    `denied` = the sender is not the owner; `failed` = the operation or its audit row failed. A replay of a recorded
@@ -157,16 +171,95 @@ struct ManagementResponse {
     std::optional<Confirmation> confirmation;
 };
 
+/* One contact as Telegram describes it, cut to what an answer may carry: the id and the names. A phone number is a fact
+   the account holds and not one an answer or a log needs, so `has_phone_number` is the whole of it — the number itself
+   never leaves the adapter. */
+struct ContactInfo {
+    UserId user_id{};
+    std::string first_name;
+    std::string last_name;
+    /* Telegram's active username, empty when the contact has none: the one a command may name them by. */
+    std::string username;
+    bool has_phone_number = false;
+};
+
+/* What an add or an import files a contact under. The number is the command's argument and never its record: no audit
+   column holds it and no log line names it. */
+struct ContactDraft {
+    std::string phone_number;
+    std::string first_name;
+    std::string last_name;
+};
+
+/* How many contacts one read answers and one import writes: the bound the other read answers respect, so a command
+   cannot turn one call into an unbounded walk of the contact list or one unbounded write to it. */
+inline constexpr std::size_t kMaxContacts = 50;
+
+/* Adding names the user the owner already knows (`command.target`, a resolved user id) and the record Telegram files for
+   them; the operation's own fields are the command's, and the method that owns it sets its operation. */
+struct AddContactCommand {
+    ManagementCommand command;
+    ContactDraft contact;
+};
+
+/* An import writes a whole list at once, and names no user before Telegram resolves them: its target is the contact
+   list, whose id is 0 (`needs_target_id`). */
+struct ImportContactsCommand {
+    ManagementCommand command;
+    std::vector<ContactDraft> contacts;
+};
+
 /* The contract every management operation obeys, and the seam the owner's command handler and a tool hold. One method
    per operation arrives with the phase that ships it, each a typed command of its own, so a caller cannot name an
    operation the interface does not have and cannot forget the confirmation of one that needs it. The channel is the
-   only implementer; a management operation is never a sequence of smaller calls a caller composes. */
+   only implementer; a management operation is never a sequence of smaller calls a caller composes.
+   The reads answer bounded DTOs and change nothing; the writes answer one `ManagementResponse` and go through the one
+   command path of RULE-ACCESS-08 — owner, idempotency key, the confirmation of a destructive or privileged operation,
+   one audit row. A method sets its command's operation itself, so the typed command a caller passes cannot mean another
+   operation than the method it called. */
 class IChannelManagement {
 public:
     IChannelManagement() = default;
     virtual ~IChannelManagement() = default;
     IChannelManagement(const IChannelManagement&) = delete;
     IChannelManagement& operator=(const IChannelManagement&) = delete;
+
+    /* ----- the reads: no confirmation, no audit row, no counter ----- */
+
+    /* One user, as the contact record Telegram holds for them. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<ContactInfo, Error>>
+    get_user(TraceId trace_id, UserId user_id) = 0;
+
+    /* One chat's title and metadata, for a command that names a chat before it acts on one of its messages. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<channel::ChatInfo, Error>>
+    get_chat(TraceId trace_id, ChatId chat_id) = 0;
+
+    /* The account's contact list as of now, at most kMaxContacts, in Telegram's order — rebuilt from this answer, never
+       merged with an earlier one. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<std::vector<ContactInfo>, Error>>
+    get_contacts(TraceId trace_id) = 0;
+
+    /* ----- the writes: the one command path ----- */
+
+    /* Adds the user to the contact list, or edits the contact record they already have. Reversible, so the owner
+       command alone confirms it. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<ManagementResponse> add_contact(AddContactCommand call) = 0;
+
+    /* Removes one contact by the user id the command names. Destructive: it needs the second confirmation. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<ManagementResponse>
+    delete_contacts(ManagementCommand call) = 0;
+
+    /* Writes a whole list of contacts at once. Destructive — it writes what the owner's own phone book will hold — so it
+       needs the second confirmation. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<ManagementResponse>
+    import_contacts(ImportContactsCommand call) = 0;
+
+    /* Blocks one user through the account's own block list, which is Telegram's and never a list this build keeps; the
+       block is visible in every Telegram client at once. Privileged: it needs the second confirmation. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<ManagementResponse> block(ManagementCommand call) = 0;
+
+    /* Removes one user from that block list. Privileged for the same reason. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<ManagementResponse> unblock(ManagementCommand call) = 0;
 };
 
 } // namespace aw::smlq_sfw::core
