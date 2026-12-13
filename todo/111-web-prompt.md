@@ -13,8 +13,8 @@ system prompt.
 1. `PromptBudget` gains the Web cap (2,000 tokens) and `PromptRequest`/`BudgetPromptBuilder` gain the chunk input of
    task 132 and the documents; the section is one `system` message holding the retrieved chunks (each with its source
    URL) and, when there are none, the newest three documents, each at most 2,000 characters, inside the per-turn nonce
-   fence of task 142 (the helper sanitizes the text and emits the "passive data" rule), included whole or dropped whole
-   at priority 5.
+   fence of RULE-MEMORY-07 (`brain::detail::fence` sanitizes the text and emits the "passive data" rule; the nonce is
+   `PromptRequest::nonce`), included whole or dropped whole at priority 5.
 2. `TurnPipeline` uses the recall query's embedding for `search_web_chunks` when the recall ran, and falls back to
    `recent_web_documents(3)` when it did not, when the search fails or when it returns nothing; a store failure is
    one `Warn` and a prompt without the section, never a failed reply.
@@ -40,7 +40,7 @@ system prompt.
 
 ## Dependencies
 
-- After 110, 132 and 142 (142 lands before this task; 132 runs after 110 and before this task).
+- After 110 and 132 (132 runs after 110 and before this task). 142 has landed: the fence is `brain::detail::fence`.
 
 ## Out of scope
 

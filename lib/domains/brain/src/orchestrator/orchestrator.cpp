@@ -12,6 +12,7 @@
 #include "handlers/turn_handler.hpp"
 #include "platform/local_time.hpp"
 #include "prompt/budget_prompt_builder.hpp"
+#include "prompt/untrusted_text.hpp"
 #include "tools/tool_index.hpp"
 
 #include "telemetry/logger.hpp"
@@ -156,9 +157,10 @@ create_orchestrator(std::shared_ptr<aw::tobus::IEventBus> bus, std::shared_ptr<c
         /* Hearing's two halves, both the app's: the bytes are the channel's read side, the words the speech client;
            seeing's client beside them, the words of an image. */
         std::move(channel_queries), std::move(transcriber), std::move(describer),
-        /* `brain.live_reply`: whether the reply is read as it is written and sent as consecutive messages; and the
-           retrieval index a catalog over the exposure bound is offered through. */
-        brain.live_reply, std::move(tool_index));
+        /* `brain.live_reply`: whether the reply is read as it is written and sent as consecutive messages; the
+           retrieval index a catalog over the exposure bound is offered through; and the nonce every frame of a turn's
+           prompt is tagged with, the operating system's own draw. */
+        brain.live_reply, std::move(tool_index), detail::make_random_nonce_fn());
     auto orchestrator = std::make_unique<Orchestrator>(bus, telemetry);
     /* The one lane, for every trigger: the batch is keyed by `(chat_id, trigger)`, so an inbound burst and a proactive
        turn of one chat are two batches and never one reply, and the husband's batch leaves before any other's — a

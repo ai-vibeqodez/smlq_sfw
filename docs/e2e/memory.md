@@ -56,7 +56,7 @@ is the store's fixed-width UTC form, `YYYY-MM-DDTHH:MM:SSZ`.
   - db: exactly one `embeddings` row joins that message, with `model='nomic-embed-text-v1.5'`; no embedding request
     carried an empty input — the placeholder that arrived before the transcript was stored without a vector
   - action: the embedding double received one request whose input is exactly `его слова`
-  - reply: the completion request carries the current message as `[voice note 42 s] его слова`
+  - reply: the completion request carries the current message as `[voice note 42 s] ` in front of the frame of `его слова` (RULE-MEMORY-07)
   - log: no `app: embedding skipped` and no `app: media text skipped` for the run
 
 ### E2E-MEMORY-04 — A write SQLite refused is one Error and one counter, and the reply still goes out

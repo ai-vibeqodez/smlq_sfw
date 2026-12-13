@@ -13,6 +13,7 @@ aw_smlq_sfw__add_domain(brain
         src/orchestrator/orchestrator.cpp
         src/prompt/budget_prompt_builder.cpp
         src/prompt/token_budget.cpp
+        src/prompt/untrusted_text.cpp
         src/tools/find_tools.cpp
         src/tools/tool_exposure.cpp
         src/tools/tool_index.cpp
@@ -41,6 +42,7 @@ aw_smlq_sfw__add_domain(brain
         tests/test_facts_prompt.cpp
         tests/test_hearing.cpp
         tests/test_prompt.cpp
+        tests/test_prompt_fence.cpp
         tests/test_prompt_media.cpp
         tests/test_prompt_mood.cpp
         tests/test_personality.cpp

@@ -61,6 +61,9 @@ public:
         return {};
     }
 
+    /* Every captured line as `[level] payload`, for a case that counts the lines rather than finds the first. */
+    [[nodiscard]] std::vector<std::string> lines() { return sink_->lines(); }
+
 private:
     class Sink final : public spdlog::sinks::base_sink<std::mutex> {
     public:

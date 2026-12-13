@@ -5,7 +5,7 @@ and the better version is written down instead of half-built. `scripts/gen_debt.
 every marker under `app/` and `lib/`, and `make debt-check` fails the gate when the two disagree. Paying a debt means
 deleting the marker and regenerating this page in the same commit, so the row goes with it.
 
-33 markers
+34 markers
 
 | Marker | File:line | Ceiling | Upgrade path |
 |---|---|---|---|
@@ -13,6 +13,7 @@ deleting the marker and regenerating this page in the same commit, so the row go
 | `illm_client.hpp` | `lib/core/include/core/llm/illm_client.hpp:90` | raw message text, no `search_document:`/`search_query:` prefix | a per-model prefix pair if recall quality binds. |
 | `config.cpp` | `lib/core/src/config/config.cpp:189` | the DOM and the file text keep unwiped secret copies | read the file in app or grant the edge |
 | `handler.hpp` | `lib/domains/brain/include/brain/handler.hpp:275` | a throw inside co_spawn strands its group count | make add transactional in aw::tpl. |
+| `turn_pipeline.hpp` | `lib/domains/brain/include/brain/turn_pipeline.hpp:270` | an absent nonce source frames with no nonce | a required parameter, a fixed source in every rig |
 | `mood_engine.cpp` | `lib/domains/brain/src/character/mood_engine.cpp:61` | the load and the write are two store calls, so two updates of one chat at the same instant lose one | Brain's one lane serialises a chat's turns; an update-and-return in the store when a second writer appears. |
 | `token_budget.hpp` | `lib/domains/brain/src/prompt/token_budget.hpp:15` | a byte estimate, not a tokenizer | a SentencePiece model if the budget ever binds. |
 | `turn_pipeline.cpp` | `lib/domains/brain/src/turn/turn_pipeline.cpp:195` | a deferred image reads as typed text to the morning turn and both tails | a kind on the queue's row |

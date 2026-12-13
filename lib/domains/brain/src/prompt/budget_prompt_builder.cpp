@@ -1,12 +1,14 @@
 /** @file budget_prompt_builder.cpp The budget arithmetic: fixed sections capped, the window cut oldest-first by
     whole messages, the semantic excerpts, the known facts, the approved style examples and the mood guidance behind
-    it, and the turn's own text as the tail — the message being answered, the words of a note or the description of an
-    image behind its provenance, or the instruction of a turn that answers nothing */
+    it, every transcript and description framed as untrusted text, and the turn's own text as the tail — the message
+    being answered, the words of a note or the description of an image behind its provenance, or the instruction of a
+    turn that answers nothing */
 
 #include "budget_prompt_builder.hpp"
 
 #include "brain/personality.hpp"
 #include "prompt/token_budget.hpp"
+#include "prompt/untrusted_text.hpp"
 
 #include <fmt/chrono.h>
 #include <fmt/format.h>
@@ -26,11 +28,13 @@ namespace aw::smlq_sfw::brain {
 
 namespace {
 
-/* One context turn, in chronological order. */
+/* One context turn, in chronological order. `fenced` says whether its text is a frame — a transcript or a description
+   the builder sanitized and closed — which is what the record counts. */
 struct Candidate {
     core::MessageId message_id;
     const char* role;
     std::string text;
+    bool fenced = false;
 };
 
 /* The section's header. Its tokens are paid before any excerpt; a budget smaller than it would show a header over
@@ -98,6 +102,22 @@ std::string_view provenance(core::MessageKind kind) {
     return {};
 }
 
+/* Whether a stored row's words are a machine's reading of what reached the process from outside — the transcript of
+   his voice note, the description of his image — and so are framed; what he typed, what she wrote and the caption of
+   a picture she sent are their author's own words and pass as they are. An empty placeholder carries nothing to frame.
+   Forwarded posts are not told apart from typed words in the tree yet, so they take the typed path. */
+[[nodiscard]] bool untrusted(const core::MemoryMessage& message) {
+    return message.direction == core::MessageDirection::incoming && message.kind != core::MessageKind::text &&
+           !message.text.empty();
+}
+
+/* A stored row's text as the model reads it behind its provenance: the frame of an untrusted row, the author's words
+   otherwise. Rendered whole before it is paid for, so the frame's tokens are the row's and a cut drops the row. */
+std::string stored_text(const core::MemoryMessage& message, std::string_view nonce) {
+    if (!untrusted(message)) return message.text;
+    return detail::fence(message.text, nonce);
+}
+
 /* The typed field a spoken turn arrives as: `[voice note 42 s] ` in front of the transcript. A stored row keeps no
    duration, so its prefix cannot carry one — that is the one difference from `provenance`, and the length is left out
    when the channel reports none rather than shown as `0 s`. */
@@ -133,10 +153,10 @@ PromptResult BudgetPromptBuilder::build(const PromptRequest& request) const {
 
     /* The turn's own text, and the cap it is paid from: a reply's last message out of the current-message slot, an
        instruction out of the task-instruction one. Both keep their tail, which is the ask. A spoken or a seen turn's own
-       field is its text behind the media's provenance line, paid from the same slot: the prefix is paid first and the
-       text gets what is left, so a cut transcript still says it was spoken and a cut description still says it was seen.
-       The cut lands in `current_truncated` like any other turn's, and it is the only record: which field it belonged to
-       is not a second fact. */
+       field is its text behind the media's provenance line, paid from the same slot: the prefix and the frame around
+       the words are paid first and the words get what is left, so a cut transcript still says it was spoken, a cut
+       description still says it was seen, and neither loses its closing tag. The cut lands in `current_truncated` like
+       any other turn's, and it is the only record: which field it belonged to is not a second fact. */
     const std::size_t own_cap =
         instruction_turn ? PromptBudget::task_instructions_tokens : PromptBudget::current_message_tokens;
     std::string own = instruction_turn ? request.instruction : request.current.back().text;
@@ -158,9 +178,14 @@ PromptResult BudgetPromptBuilder::build(const PromptRequest& request) const {
                 field = &*request.description;
             if (field != nullptr) {
                 const std::size_t prefix_tokens = detail::estimate_tokens(prefix);
-                const std::size_t room = own_cap > prefix_tokens ? own_cap - prefix_tokens : 0;
-                own = fmt::format("{}{}", prefix, detail::truncate_tail(*field, room));
-                own_cut = detail::estimate_tokens(*field) > room;
+                /* The frame is paid before the words — its rule line and its two tags — and the words are cut inside it,
+                   on their sanitized form, so a long transcript loses its tail and never its closing tag. The cut is
+                   judged on what the model reads: text that grew in the escaping is cut even when its raw form fit. */
+                const std::size_t paid = prefix_tokens + detail::estimate_tokens(detail::fence("", request.nonce));
+                const std::size_t room = own_cap > paid ? own_cap - paid : 0;
+                own = fmt::format("{}{}", prefix, detail::fence(*field, request.nonce, room));
+                own_cut = detail::estimate_tokens(detail::sanitize(*field)) > room;
+                ++result.record.fenced_blocks;
             }
         }
     }
@@ -176,10 +201,12 @@ PromptResult BudgetPromptBuilder::build(const PromptRequest& request) const {
     std::vector<Candidate> candidates;
     for (const auto& message : std::views::reverse(request.history)) {
         if (is_current(message.message_id)) continue;
+        const bool fenced = untrusted(message);
         candidates.push_back(
             Candidate{.message_id = message.message_id,
                       .role = message.direction == core::MessageDirection::outgoing ? "assistant" : "user",
-                      .text = fmt::format("{}{}", provenance(message.kind), message.text)});
+                      .text = fmt::format("{}{}", provenance(message.kind), stored_text(message, request.nonce)),
+                      .fenced = fenced});
     }
     for (std::size_t index = 0; index + 1 < request.current.size(); ++index) {
         candidates.push_back(Candidate{.message_id = request.current.at(index).message_id,
@@ -216,6 +243,11 @@ PromptResult BudgetPromptBuilder::build(const PromptRequest& request) const {
             return left.message.created_at < right.message.created_at;
         return left.message.message_id < right.message.message_id;
     });
+    /* Each line is rendered whole before it is paid for — an untrusted hit framed, like the window's rows — so the
+       budget below drops a hit whole rather than ever cutting inside its frame. */
+    for (auto& hit : excerpts) {
+        hit.message.text = fmt::format("{}{}", provenance(hit.message.kind), stored_text(hit.message, request.nonce));
+    }
     const std::size_t remaining = PromptBudget::optional_tokens > used ? PromptBudget::optional_tokens - used : 0;
     const std::size_t excerpt_budget = std::min(PromptBudget::memory_excerpts_tokens, remaining);
     std::size_t excerpt_start = excerpts.size();
@@ -232,10 +264,12 @@ PromptResult BudgetPromptBuilder::build(const PromptRequest& request) const {
         section += '\n';
         for (std::size_t index = excerpt_start; index < excerpts.size(); ++index) {
             const auto& hit = excerpts.at(index);
-            section += fmt::format("- [{:%Y-%m-%d}] {}: {}{}\n", hit.message.created_at, role_of(hit.message.direction),
-                                   provenance(hit.message.kind), hit.message.text);
+            /* The line is the row's already — its provenance in front of its words or of their frame. */
+            section += fmt::format("- [{:%Y-%m-%d}] {}: {}\n", hit.message.created_at, role_of(hit.message.direction),
+                                   hit.message.text);
             result.record.excerpt_message_ids.push_back(hit.message.message_id);
             result.record.excerpt_scores.push_back(hit.score);
+            if (untrusted(hit.message)) ++result.record.fenced_blocks;
         }
         result.record.excerpt_model = request.excerpt_model;
         result.messages.push_back(core::llm::ChatMessage{
@@ -331,6 +365,7 @@ PromptResult BudgetPromptBuilder::build(const PromptRequest& request) const {
         result.messages.push_back(core::llm::ChatMessage{
             .role = candidate.role, .content = candidate.text, .tool_calls = {}, .tool_call_id = {}});
         result.record.selected_message_ids.push_back(candidate.message_id);
+        if (candidate.fenced) ++result.record.fenced_blocks;
     }
     /* Last, as the turn: the message being answered or the instruction that starts the turn. The instruction has no id
        — it is not a stored message — so it is the one tail `selected_message_ids` does not name. */

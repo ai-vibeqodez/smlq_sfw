@@ -97,7 +97,7 @@ public:
                  std::shared_ptr<core::channel::IChannelQueries> channel_queries = {},
                  std::shared_ptr<core::media::ITranscriber> transcriber = {},
                  std::shared_ptr<core::media::IImageDescriber> describer = {}, bool live_reply = true,
-                 std::shared_ptr<ToolIndex> tool_index = {})
+                 std::shared_ptr<ToolIndex> tool_index = {}, nonce_fn nonce = {})
         : bus_(std::move(bus)),
           telemetry_(std::move(telemetry)),
           llm_(std::move(llm)),
@@ -123,7 +123,8 @@ public:
           transcriber_(std::move(transcriber)),
           describer_(std::move(describer)),
           live_reply_(live_reply),
-          tool_index_(std::move(tool_index)) {}
+          tool_index_(std::move(tool_index)),
+          nonce_(std::move(nonce)) {}
 
     /* The turn, run to completion: everything the input needs is read here, the reply goes to the bus, and the two
        tails follow it on the same lane. A turn that shutdown cancelled before its publish sends and records nothing;
@@ -264,6 +265,10 @@ private:
        index's one embedding build, and the turns after it reuse it until the catalog version changes. Absent means a
        lookup falls back to the whole catalog. */
     std::shared_ptr<ToolIndex> tool_index_;
+    /* The turn's fence nonce, one draw per turn and handed to the builder with the request (`PromptRequest::nonce`).
+       Absent leaves the nonce empty, which is what a rig that never frames a block gets. */
+    /* ponytail: an absent nonce source frames with no nonce — a required parameter, a fixed source in every rig */
+    nonce_fn nonce_;
 };
 
 } // namespace aw::smlq_sfw::brain

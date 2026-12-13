@@ -14,11 +14,16 @@
 #include "core/types.hpp"
 
 #include <cstddef>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
 
 namespace aw::smlq_sfw::brain {
+
+/* The turn's fence nonce as the pipeline draws it from its source: 32 lowercase hex characters per call. A seam only
+   Brain consumes, so it lives here and the production draw beside the frame itself (prompt/untrusted_text.hpp). */
+using nonce_fn = std::function<std::string()>;
 
 /* The one budget table, owned here and read by every later phase that adds a section: the fixed parts are always
    paid, the optional ones are ceilings the builder fills in priority order, whole or dropped. The 8,192-token
@@ -99,6 +104,11 @@ struct PromptRequest {
         Empty for everything else; a burst has one last message and one attachment, so it and `transcript` are never
         both set. */
     std::optional<std::string> description;
+    /* The turn's nonce: the tag of every untrusted block's frame — a transcript or a description in the window, in the
+       excerpt section and as the turn's own field, and the web excerpts and chunks when their phases land. One per
+       turn, so a frame's two tags agree and no two turns share one; it is never logged and never a label. Empty is a
+       rig's that frames nothing: the frame is then tagged `untrusted_data_`. */
+    std::string nonce;
     /* A turn with nothing to answer — a proactive one — carries this instead of a burst: what the model is told to do,
        paid from the task-instruction slot and sent as the prompt's last message. Empty for a reply, which answers
        `current.back()`; both set is the misuse the builder ignores. */
@@ -126,6 +136,8 @@ struct PromptRecord {
     bool style_examples_truncated = false;
     /* Whether the mood section was dropped for want of room: it is included whole or not at all. */
     bool mood_truncated = false;
+    /* How many untrusted blocks the prompt carries, each in its own frame. A count, never the words or the nonce. */
+    std::size_t fenced_blocks = 0;
 };
 
 struct PromptResult {

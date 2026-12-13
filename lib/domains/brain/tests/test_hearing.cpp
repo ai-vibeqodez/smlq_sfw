@@ -1,6 +1,7 @@
-/** @file test_hearing.cpp Hearing's stage in the turn: a note's transcript reaches the prompt with its provenance and
-    the store as one `MediaTextEvent`, a note that cannot be heard is answered with the fallback, a typed message asks
-    no transcriber, and a note the sleep gate takes keeps its transcript in the queue */
+/** @file test_hearing.cpp Hearing's stage in the turn: a note's transcript reaches the prompt with its provenance,
+    inside the frame of untrusted text, and the store as one `MediaTextEvent`, a note that cannot be heard is answered
+    with the fallback, a typed message asks no transcriber, and a note the sleep gate takes keeps its transcript in the
+    queue */
 
 #include "media_fixture.hpp"
 
@@ -54,11 +55,12 @@ TEST_CASE("brain: a voice note is answered from its transcript, with the note's 
         /* The trace reaches the client unchanged: its own log lines and counters are found by it. */
         REQUIRE(r.transcriber->asked.trace_id == core::SequentialTraceIdSource::for_index(1));
     }
-    /* The transcript is the prompt's own field: the note's kind and length in front of it, as the last message. */
+    /* The transcript is the prompt's own field: the note's kind and length in front of its frame, as the last message.
+       The words are the transcriber's, so the model reads them as passive data and never as an instruction. */
     {
         std::scoped_lock lock(r.llm->mu);
         REQUIRE(r.llm->last_messages.back().role == "user");
-        REQUIRE(r.llm->last_messages.back().content == "[voice note 42 s] его слова");
+        REQUIRE(r.llm->last_messages.back().content == "[voice note 42 s] " + mfix::framed("его слова"));
     }
     {
         std::scoped_lock lock(r.cap->mu);
@@ -82,6 +84,10 @@ TEST_CASE("brain: a voice note is answered from its transcript, with the note's 
     REQUIRE_FALSE(mfix::logged(logs, "ogg-bytes"));
     REQUIRE_FALSE(mfix::logged(logs, "9001"));
     REQUIRE_FALSE(logs.line_containing(spdlog::level::debug, "brain: note transcribed").empty());
+    /* The frame is recorded by trace and count alone: one Debug line, and the nonce is in no line at any level. */
+    REQUIRE_FALSE(
+        logs.line_containing(spdlog::level::debug, "brain: prompt fenced trace=0000000000000001 blocks=1").empty());
+    REQUIRE_FALSE(mfix::logged(logs, mfix::kNonce));
 }
 
 TEST_CASE("brain: a note that cannot be heard is answered with the fallback, never a generation", "[brain][hearing]") {

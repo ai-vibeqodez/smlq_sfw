@@ -327,6 +327,9 @@ aw::tpl::threading::tasks::Task<void> TurnPipeline::run(TurnInput input, aw::tpl
     /* A seen turn's own field, the same way: the description behind its provenance line, and nothing for a typed or
     a spoken turn. */
     prompt_request.description = std::move(description);
+    /* The turn's nonce, drawn here once and handed to the builder: every frame this turn closes is tagged with it, no
+    other turn's is, and it is used nowhere else — not in a log line, not in a label. */
+    prompt_request.nonce = nonce_ ? nonce_() : std::string{};
     /* A turn with nothing to answer is told what to do: this is the prompt's last message, out of the
        task-instruction slot a reply leaves unspent. */
     if (proactive) prompt_request.instruction = std::string{kProactiveInstruction};
@@ -334,6 +337,10 @@ aw::tpl::threading::tasks::Task<void> TurnPipeline::run(TurnInput input, aw::tpl
     tel::Debug("brain: prompt trace={} messages={} selected={} tokens={} recent_cut={} current_cut={} system_cut={}",
                trace, prompt.messages.size(), prompt.record.selected_message_ids.size(), prompt.record.estimated_tokens,
                prompt.record.recent_truncated, prompt.record.current_truncated, prompt.record.system_truncated);
+    /* The frames the prompt carries, by count only: the nonce, the words and the bytes are never the record's. */
+    if (prompt.record.fenced_blocks > 0) {
+        tel::Debug("brain: prompt fenced trace={} blocks={}", trace, prompt.record.fenced_blocks);
+    }
     if (!prompt.record.excerpt_message_ids.empty() || prompt.record.excerpts_truncated) {
         tel::Debug("brain: recall trace={} selected={} model='{}' scores=[{}] cut={}", trace,
                    prompt.record.excerpt_message_ids.size(), prompt.record.excerpt_model,
