@@ -180,7 +180,9 @@ TEST_CASE("brain: a description carrying a forged tag or a control token reaches
 /* E2E-MEDIA-03: a forwarded post's words are a third party's, so the turn answers them inside the frame behind
    `[forwarded] ` exactly as it answers a transcript or a description — the channel's mark alone is what tells the post
    apart from his words. A closing tag forged with the turn's own nonce is text, and the log names the frame count only. */
-TEST_CASE("E2E-MEDIA-03 — A forwarded post's words reach the model inside one frame",
+/* The name is ASCII on purpose: `ctest` hands it back to the binary as the case filter, and on Windows a non-ASCII
+   character is transcoded through `argv` and matches nothing (TEST_CONTRACTS § What every test must do). */
+TEST_CASE("E2E-MEDIA-03 - A forwarded post's words reach the model inside one frame",
           "[brain][seeing][RULE-MEMORY-07][e2e][E2E-MEDIA-03]") {
     btesting::LogCapture logs;
     mfix::Rig r;

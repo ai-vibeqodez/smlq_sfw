@@ -20,6 +20,9 @@ responsibility, at most 500 lines** — `make lines-check` fails the gate on any
   `tests/testing.hpp`.
 - **A module with no behaviour is not in the tree** ([MODULES § Directory structure](../MODULES.md#directory-structure)):
   every module has a test binary, so the test count in `ctest` counts tests.
+- **Keep a case name ASCII.** `ctest` hands a discovered case its name back as the `-c` filter; on Windows the name
+  leaves `argv` through the ANSI code page, so an em dash or an en dash arrives as another character and the case
+  fails with `No test cases matched`. Prose dashes belong in the comment above the case, never in its name.
 
 ## The checks that pin these
 

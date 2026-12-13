@@ -274,7 +274,7 @@ TEST_CASE("web: a fetch that cannot be answered is one Warn and one counter, nev
 /* Pins docs/EVENT_FLOW.md § A web document and todo/mvp_web.md § Prompt: fetched text is data, not instructions — a
    page that says to ignore instructions, or that spells a closing fence as text, comes out as the same plain words in
    the excerpt, and the log carries none of them. The prompt's nonce fence is the prompt builder's own. */
-TEST_CASE("web: page text is data — an instruction or a closing tag in it is kept as the words it is",
+TEST_CASE("web: page text is data - an instruction or a closing tag in it is kept as the words it is",
           "[web][e2e][E2E-WEB-09]") {
     Rig rig;
     /* The closing tag is spelled as text — as a page that means to break a fence would spell it. */

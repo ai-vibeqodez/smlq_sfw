@@ -144,7 +144,7 @@ TEST_CASE("tools: a full note store is a refusal the model reads, not a failed c
     REQUIRE(h.steps == std::vector<std::string>{"save_note"});
 }
 
-TEST_CASE("tools: remember_note takes one text of 1–2000 code points and nothing else", "[tools]") {
+TEST_CASE("tools: remember_note takes one text of 1-2000 code points and nothing else", "[tools]") {
     const auto both = [](std::string arguments) {
         Harness h;
         const auto answered = h.call("remember_note", std::move(arguments));

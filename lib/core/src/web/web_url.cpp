@@ -9,7 +9,6 @@
 #include <ranges>
 #include <string>
 #include <system_error>
-#include <utility>
 
 namespace aw::smlq_sfw::core::web {
 
@@ -80,8 +79,11 @@ std::expected<WebUrl, std::string> WebUrl::parse(std::string_view text) {
     if (authority.contains('@') || !is_named_host(host) || (has_port && !is_port(port))) {
         return std::unexpected(std::string{kWebUrlRule});
     }
-    std::string origin = "https://" + std::string{authority};
-    return WebUrl{origin + std::string{path}, std::move(origin), std::string{host}};
+    const std::string origin = "https://" + std::string{authority};
+    /* Handed to both clauses by copy, never moved out of one: MSVC evaluates the two initializer clauses in the
+       opposite order, so moving `origin` in the second emptied it before the first concatenated it — the address
+       came back as its path alone, and every configured feed was read as a page instead of as a feed. */
+    return WebUrl{origin + std::string{path}, origin, std::string{host}};
 }
 
 } // namespace aw::smlq_sfw::core::web
