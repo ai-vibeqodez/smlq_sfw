@@ -6,8 +6,9 @@ of the production `WebContentSource` and its extractor over a scripted `IHttpTra
 `ITelemetry` and the log capture: the trace `0000000000000001`, the fetch deadline `7000` ms and the body cap `4096`
 bytes of the rig's options, a clock that advances `250` ms per read; the configured feed, where one is configured, is
 `https://example.com/feed`. E2E-WEB-13..15 run the production `WebIngest` poll over a scripted `IWebContentSource`,
-the recording `ITelemetry`, the in-process bus with one `WebContentEvent` subscriber, a hand-set clock and a sleeper that
-never waits: one trace per poll, the window `60` minutes. E2E-WEB-11..12 are process runs of the app's own bootstrap.
+the recording `ITelemetry`, the in-process bus with one `WebContentEvent` subscriber, a hand-set clock and a sleeper
+that never waits: one trace per poll, the window `60` minutes; the chunks it makes are on
+[Web retrieval](web-retrieval.md). E2E-WEB-11..12 are process runs of the app's own bootstrap.
 [Configuration](configuration.md) and [Observability](observability.md) hold the settings and the served families.
 
 **Sources:** [CONFIGURATION § Keys](../CONFIGURATION.md#keys), [CONFIGURATION § Validation](../CONFIGURATION.md#validation),
@@ -120,8 +121,7 @@ never waits: one trace per poll, the window `60` minutes. E2E-WEB-11..12 are pro
     HTTP 404` — after exactly one request
   - metrics: `web_fetch_total{status="error"} += 1` for the first and the third, `status="timeout" += 1` for the
     second; one latency observed per run; `web_bytes` unchanged
-  - log: one `Warn` line `web: WEB_FETCH_FAIL trace_id=0000000000000001 host=example.com code=web_fetch_fail` per
-    run
+  - log: one `Warn` line `web: WEB_FETCH_FAIL trace_id=0000000000000001 host=example.com code=web_fetch_fail` per run
 
 ### E2E-WEB-09 — Page text is data: an instruction or a closing tag in it is kept as the words it is
 - **Tag:** [auto-e2e] · drive=graph · source: [EVENT_FLOW § A web document](../EVENT_FLOW.md#a-web-document)
@@ -137,8 +137,7 @@ never waits: one trace per poll, the window `60` minutes. E2E-WEB-11..12 are pro
 - **Setup:** the address `http://example.com/posts/1`
 - **Action:** the caller fetches the address
 - **Assert:**
-  - action: `web_content_rejected` whose message starts with `must be an https:// URL`; no request reached the
-    transport
+  - action: `web_content_rejected` whose message starts with `must be an https:// URL`; no request reached the transport
   - metrics: `web_fetch_total{status="rejected"} += 1`; no latency observed; `web_bytes` unchanged
   - log: one `Warn` line `WEB_CONTENT_REJECTED trace_id=0000000000000001` naming the rule and never the address
 
@@ -162,6 +161,7 @@ never waits: one trace per poll, the window `60` minutes. E2E-WEB-11..12 are pro
 - **Assert:**
   - metrics: `web_fetch_total{status="ok"} 0`, and `0` as well for `status="rejected"`, `"error"` and `"timeout"`
   - metrics: `web_fetch_latency_seconds_count 0`, its top bucket `le="10"`; `web_bytes 0`; `web_items_total{status="stored|duplicate|error"} 0`
+  - metrics: `web_search_latency_seconds_count 0`; `web_search_hits_count 0`
 
 ### E2E-WEB-13 — The feeds are polled every fifteen minutes and each stored document is published
 - **Tag:** [auto-e2e] · drive=graph · source: [EVENT_FLOW § A web document](../EVENT_FLOW.md#a-web-document)

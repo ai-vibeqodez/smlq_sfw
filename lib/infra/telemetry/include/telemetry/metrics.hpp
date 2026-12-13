@@ -106,6 +106,8 @@ public:
     void embedding_request(core::EmbeddingStatus status) override;
     void observe_memory_search(std::chrono::duration<double> elapsed) override;
     void memory_search_hits(std::size_t hits) override;
+    void observe_web_search(std::chrono::duration<double> elapsed) override;
+    void web_search_hits(std::size_t hits) override;
     void facts_written() override;
     void facts_rejected() override;
     void facts_used(std::size_t facts) override;

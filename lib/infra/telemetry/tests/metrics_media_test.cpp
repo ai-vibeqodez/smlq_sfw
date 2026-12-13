@@ -62,6 +62,9 @@ TEST_CASE("telemetry: media, hearing, seeing and speech are counted by kind and 
         REQUIRE(has(text, R"(web_items_total{status="stored"} 0)"));
         REQUIRE(has(text, R"(web_items_total{status="duplicate"} 0)"));
         REQUIRE(has(text, R"(web_items_total{status="error"} 0)"));
+        /* The chunk search's two, likewise at zero before the first turn asks the store for chunks. */
+        REQUIRE(has(text, "web_search_latency_seconds_count 0"));
+        REQUIRE(has(text, "web_search_hits_count 0"));
         /* The image generator's four exist before the first picture is asked for: one series per outcome, the job's
            time, the queue's depth and the one kind of generated media this build can send. */
         REQUIRE(has(text, R"(image_generation_total{status="ok"} 0)"));
@@ -167,6 +170,13 @@ TEST_CASE("telemetry: media, hearing, seeing and speech are counted by kind and 
         REQUIRE(has(web, R"(web_fetch_latency_seconds_bucket{le="0.25"} 1)"));
         REQUIRE(has(web, R"(web_fetch_latency_seconds_bucket{le="10"} 1)"));
         REQUIRE(has(web, "web_bytes 1048586\n"));
+        /* The chunk search's two: one time inside its bucket, and the hits of the one successful search. */
+        telemetry.observe_web_search(std::chrono::microseconds(300));
+        telemetry.web_search_hits(5);
+        REQUIRE(has(telemetry.render(), "web_search_latency_seconds_count 1"));
+        REQUIRE(has(telemetry.render(), R"(web_search_latency_seconds_bucket{le="0.0005"} 1)"));
+        REQUIRE(has(telemetry.render(), "web_search_hits_count 1"));
+        REQUIRE(has(telemetry.render(), R"(web_search_hits_bucket{le="8"} 1)"));
     }
 
     /* An image job is bounded by the generator's ten-minute deadline, queue wait included, so the histogram resolves

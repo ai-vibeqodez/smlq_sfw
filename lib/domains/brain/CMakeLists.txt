@@ -45,6 +45,7 @@ aw_smlq_sfw__add_domain(brain
         tests/test_prompt_fence.cpp
         tests/test_prompt_media.cpp
         tests/test_prompt_mood.cpp
+        tests/test_prompt_web.cpp
         tests/test_personality.cpp
         tests/test_personality_prompt.cpp
         tests/test_proactive.cpp

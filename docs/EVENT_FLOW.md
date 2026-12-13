@@ -401,19 +401,33 @@ has no crawler, follows no link inside a page, and reads RSS only for the feeds 
    document goes to `IMemoryStore::save_web_document` with the cutoff `wake-up − web.dedup_minutes`, and the store's one
    statement is both the lookup and the insert ([MEMORY § Schema](MEMORY.md#schema)): a document whose canonical address
    (SHA-256) the store holds, fetched inside the window or with the same excerpt, is a repeat — nothing written, nothing
-   published — and a new one is a row of `web_documents` followed by one `WebContentEvent{trace_id, document}` on the
-   bus, under the poll's trace. A feed the source could not answer is already its one Warn and its one counter; a
+   published — and a new one is a row of `web_documents`, answered by its id, followed by one
+   `WebContentEvent{trace_id, document}` on the bus, under the poll's trace. A pass stores at most five new documents
+   and reads no feed after the one that filled it: the rest wait for the next poll, which the dedup window lets skip
+   what the last one took. A feed the source could not answer is already its one Warn and its one counter; a
    store refusal is one `WEB_DOCUMENT_UNSTORED` `Warn` naming the code and the poll goes on at its next interval, never a
    tight retry. A pass that is storing when the cancellation lands finishes the fetch it is in under the source's
-   deadline and skips the feeds after it.
+   deadline and the chunk it is embedding under the client's, and skips the feeds after it.
+6. **The chunks.** After the event, the same pass splits the document's text — `chunk_web_text`: pieces of 800 code
+   points overlapping by 120, at most 16 — and stores them under its row in one call, then embeds each once through the
+   injected `ILLMClient`, storing the vector beside the chunk. An embedding is enrichment: one attempt, a failure is one
+   `WEB_CHUNK_UNEMBEDDED` `Warn` naming the chunk's place and the code, and the chunk stays — stored, never retrieved.
+   The poll with no client stores the chunks and embeds nothing.
+7. **The turn's section.** When recall ran, `TurnPipeline` searches the chunks by the recall query's own embedding —
+   `IMemoryStore::search_web_chunks`, the newest 2,000 embedded chunks ranked by cosine, the best eight — so the
+   embedding server is asked once per turn; the prompt's Web section carries them, each behind its source address and
+   inside the nonce fence ([MEMORY § Prompt](MEMORY.md#prompt)). A turn that retrieved nothing — recall skipped, the
+   search failed, no hit — is shown the newest three documents instead, and a failed read of those is one `Warn` and a
+   prompt without the section.
 
 A rejected page is one `WEB_CONTENT_REJECTED` `Warn` naming the host and the reason, and one
 `web_fetch_total{status="rejected"}`; a fetch that could not be answered is one `WEB_FETCH_FAIL` `Warn` and `error`, or
 `timeout` when the deadline ended it. The poll counts every document it offered the store as
 `web_items_total{status="stored|duplicate|error"}` and writes one `Debug` line per pass with the three counts
-([RUNTIME § Health endpoint](RUNTIME.md#health-endpoint)). None of them is ever a retried job, and no record carries the
-page, its title or its address: a host is the most any line names. The text is data a page authored — it reaches a
-prompt as a quoted document with its source, never as an instruction.
+([RUNTIME § Health endpoint](RUNTIME.md#health-endpoint)); the turn's search reports `web_search_latency_seconds`
+and `web_search_hits`. None of them is ever a retried job, and no record carries the page, its title, its address or
+a chunk of its text: a host is the most any line names. The text is data a page authored — it reaches a prompt as a
+quoted document with its source, never as an instruction.
 
 ## Every arrow is an event
 

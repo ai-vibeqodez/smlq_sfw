@@ -193,6 +193,8 @@ struct ScriptedLlm final : cllm::ILLMClient {
     std::atomic<int> reply_calls{0};
     /* How many times the mood tail asked: a media turn whose burst has no words must never reach it. */
     std::atomic<int> mood_calls{0};
+    /* How many times a turn asked for an embedding: the recall query's, and no second one for the web section. */
+    std::atomic<int> embed_calls{0};
     std::vector<cllm::ChatMessage> last_messages;
     std::mutex mu;
 
@@ -212,6 +214,7 @@ struct ScriptedLlm final : cllm::ILLMClient {
     }
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<cllm::EmbeddingResponse, core::Error>>
     embed(cllm::EmbeddingRequest) override {
+        ++embed_calls;
         co_return cllm::EmbeddingResponse{.model = "scripted-embed", .vector = {1.0F, 0.0F}};
     }
 };

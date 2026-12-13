@@ -25,14 +25,16 @@ time behind a mutex, so the same thread never runs two statements at once. The r
 `IMemoryStore::facts_for` (the facts at or above a confidence floor, newest first),
 `IMemoryStore::current_personality` (the newest approved profile with its examples),
 `IMemoryStore::mood_state` (one chat's mood, or none), `IMemoryStore::notes_matching` (a chat's notes by keyword,
-newest first), `IMemoryStore::similar_notes` (the notes by meaning) and `IMemoryStore::recent_web_documents` (the
-newest fetched web documents, newest first); the write surface is `IMemoryStore::save`
+newest first), `IMemoryStore::similar_notes` (the notes by meaning), `IMemoryStore::recent_web_documents` (the newest fetched
+web documents, newest first) and `IMemoryStore::search_web_chunks` (the web chunks by meaning); the write surface is
+`IMemoryStore::save`
 (idempotent), `attach_media_text` (the transcript or description of a media message, upserted by its ids),
 `save_embedding` (the vector that follows a save), `upsert_fact` (the fact store, the one write Brain makes itself:
 only the handler knows what the extraction accepted), `save_personality_profile` (the operator's approval — an append,
 never an edit), `save_mood_state` (one row per chat, replaced), `save_note` (the next note of a chat),
 `save_note_embedding` (the vector that follows a note), `save_web_document` (a fetched document, refused as a repeat
-inside the dedup window) and `remove_older_than` for retention.
+inside the dedup window and otherwise answering its row id), `save_web_chunks` (a document's chunks, one transaction),
+`save_web_chunk_embedding` (the vector that follows a chunk) and `remove_older_than` for retention.
 
 **Migrations.** `PRAGMA user_version` counts the migrations that ran. One migration is one file under
 `lib/infra/storage/src/migrations/`, named after what it creates and holding both halves: its `up` statements and the
@@ -41,7 +43,8 @@ its own transaction, recording `user_version` in that same transaction. A step i
 file already ran the earlier ones. The list is Memory's `conversation_messages`, Recall's `embeddings`, Facts'
 `facts`, History import's `import_cursor`, Personality's `personality_profile` and `personality_example`, Mood's
 `mood_state`, Tracing's `turn_traces`, Media's `kind` column, Notes' `notes` and `note_embeddings` tables and Web's
-`web_documents`; later phases append their files the same way — Contacts' audit and confirmation tables. A file whose
+`web_documents` and `web_chunks` with `web_chunk_embeddings`; later phases append their files the same way — Contacts'
+audit and confirmation tables. A file whose
 version is past this build's list is refused with `memory_schema_error`, never written. `rollback_to` runs the `down`
 statements newest first; the bot itself only migrates up, so rollback is the restore drill and the test that keeps
 every `down` inverse of its `up`.
@@ -164,6 +167,22 @@ CREATE TABLE web_documents (
   fetched_at TEXT NOT NULL
 );
 CREATE INDEX web_documents_hash_time_idx ON web_documents (url_hash, fetched_at DESC);
+
+CREATE TABLE web_chunks (
+  id INTEGER PRIMARY KEY,
+  document_id INTEGER NOT NULL REFERENCES web_documents(id) ON DELETE CASCADE,
+  chunk_index INTEGER NOT NULL,
+  text TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX web_chunks_document_idx ON web_chunks (document_id, chunk_index);
+CREATE TABLE web_chunk_embeddings (
+  chunk_id INTEGER PRIMARY KEY REFERENCES web_chunks(id) ON DELETE CASCADE,
+  model TEXT NOT NULL,
+  dimension INTEGER NOT NULL CHECK(dimension > 0),
+  vector BLOB NOT NULL,
+  created_at TEXT NOT NULL
+);
 ```
 
 - `message_id` is Telegram's own id in both directions. A reply's id exists only in the send outcome, so the channel
@@ -243,6 +262,14 @@ CREATE INDEX web_documents_hash_time_idx ON web_documents (url_hash, fetched_at 
   same canonical address through another feed is the same document. The canonical address is not read back:
   `recent_web_documents` answers the source address as the provenance
   ([EVENT_FLOW § A web document](EVENT_FLOW.md#a-web-document)).
+- `web_chunks` holds a document in pieces — `kWebChunkChars` = 800 code points each, overlapping by 120, at most 16
+  per document, in `chunk_index` order — so a turn can be shown the part that matches it rather than the whole; a
+  deleted document takes its chunks with it. `web_chunk_embeddings` is the notes' shape keyed by the chunk row: one
+  vector of `model` and `dimension`, written once by the poll after the chunk is stored (a failed embedding leaves
+  the chunk, never retrieved), `created_at` the store's own UTC clock. `search_web_chunks` ranks the newest
+  `kWebSearchCandidates` = 2,000 embedded chunks by cosine over the query's model and dimension — a BLOB of another
+  length is skipped — and answers the best `kWebChunkHits` = 8 ([§ Prompt](#prompt)). The scan is application-side
+  over the window — the ceiling docs/DEBT.md records, a vector extension the upgrade.
 
 ## Notes
 
@@ -456,8 +483,15 @@ Telegram's file handle ever reaches a log or a metric label
 `Ранее в этом разговоре:` followed by one `- [YYYY-MM-DD] user|assistant: text` line per excerpt, chronological; it
 is cut the same way and its ids, scores, model and cut flag are recorded too ([§ Recall](#recall)). The facts section
 follows it — `Что я знаю о собеседнике:` and one `key: value` line per fact, in the store's newest-updated-first order,
-cut by whole facts with the count that reached the prompt and the cut flag in the record ([§ Facts](#facts)).
-Personality's section comes last of the style ones — `Так я пишу:` and one `- ` line per approved style example, at
+cut by whole facts with the count that reached the prompt and the cut flag in the record ([§ Facts](#facts)). Web's
+section follows the facts, priority 5 — `Из интернета по теме разговора:` and one entry per page, `- {source address}`
+and then the title and the words inside one frame: the chunks `TurnPipeline` retrieved with the recall query's own
+embedding (`IMemoryStore::search_web_chunks`; the embedding server is asked once per turn), in the store's best-first
+order, or, for a turn whose recall did not run, whose search failed or which retrieved nothing, the newest three
+documents each cut to 2,000 code points (`web_document_chars`). An entry is rendered whole before it is paid for, so
+one that does not fit is dropped with the rest after it and the record holds the count and the cut; a failed search is
+one `Warn` and the documents, a failed document read one `Warn` and a prompt without the section. Personality's
+section comes last of the style ones — `Так я пишу:` and one `- ` line per approved style example, at
 most five and each whole, in the order the chat's mood label picks: the examples approved for that mood first, then
 the untagged ones, then the rest ([§ Personality](#personality)); an example that does not fit ends the section, and
 the count with its cut flag is in the record. Mood's section follows it, priority 7: `Настроение: грустное.` (or
@@ -501,22 +535,22 @@ whole, and the drop is recorded.
 | Tool results (Tools) | 1,000 (≈3,000 characters) | 2 |
 | Memory excerpts (Recall) | 2,200 | 3 |
 | Facts (Facts) | 600 | 4 |
-| Web documents (Web) | 2,000 | 5 |
+| Web chunks (Web) | 2,000 | 5 |
 | Personality examples (Personality) | 800 | 6 |
 | Mood guidance (Mood) | 300 | 7 |
 
 The 8,192-token context (the Compose model server's) leaves 4,392 for the optional sections after the fixed 3,800;
 the caps add up to more than that on purpose — a phase states its ceiling and the builder decides what fits. Recall's
-section is priority 3, Facts' 4, Personality's 6 and Mood's 7, so they are filled after the recent window in that
-order, and Web's section (priority 5) takes nothing until that phase lands. Tool results are priority 2 but are not
+section is priority 3, Facts' 4, Web's 5, Personality's 6 and Mood's 7, so they are filled after the recent window in
+that order, each taking its own cap or what the earlier ones left. Tool results are priority 2 but are not
 the builder's section: `brain::ToolRunner` fills them inside the loop, one `role: "tool"` turn per call, and cuts the
 last result that would cross the 1,000-token (≈3,000-character) ceiling at a character boundary, answering every call
 past it with an explicit budget error so the replay still correlates. Each builder section takes its own cap or what
 the earlier ones left, whichever is smaller. A later phase that needs a larger cap changes this table in
 the same change that adds the section, never by adding a second budget. The numbers are pinned by `test_prompt.cpp`,
 so the page and the code move together. A frame is paid out of its block's own budget ([§ Prompt](#prompt)): its rule
-line and two tags count as the row's or the excerpt's tokens — so a framed block that no longer fits is dropped whole —
-and, for the turn's own field, as the current message's, ahead of the words.
+line and two tags count as the row's, the excerpt's or the web entry's tokens — so a framed block that no longer fits
+is dropped whole — and, for the turn's own field, as the current message's, ahead of the words.
 
 The token estimate is `ceil(bytes / 3)`: no tokenizer runs in this process, and the number must over-count rather
 than under-count (English is ~4 bytes/token, Russian ~6). It is a deliberate ceiling — `ponytail:` on the estimate
@@ -674,7 +708,10 @@ failed read.
 - `embedding_requests_total{status="ok|error|dimension_mismatch"}` — one per embedding call, the reply path's query
   and the writer's stored message alike.
 - `memory_search_latency_seconds` — the semantic search alone (the query embedding excluded), and
-  `memory_search_hits` — hits one successful search returned, a histogram because zero is a real answer.
+  `memory_search_hits` — hits one successful search returned, a histogram because zero is a real answer. The web chunk
+  search has the same pair, `web_search_latency_seconds` and `web_search_hits`: its query embedding is Recall's, so it
+  reports none of its own, and zero hits is the turn that falls back to the newest documents. The poll's chunk
+  embeddings are counted by `embedding_requests_total` like every other call.
 - `facts_written_total` counts stored facts one by one, `facts_rejected_total` the extractions that stored nothing and
   `facts_used_total` the facts a reply prompt carried; the key of a stored fact is one `Debug` line, its value never.
 - `history_import_records_total{status="imported|skipped|quarantined"}` and `history_import_batches_total` count one
@@ -690,8 +727,10 @@ failed read.
   engine, as `error`; with
   `mood_state_load_total` the reads of a chat's state, the load inside an update included ([§ Mood](#mood)).
 - The prompt record is one `Debug` line (message count, selected ids, estimate, the recent/current/system cut
-  flags); the recall record is a second one with the excerpt ids, scores, model and cut flag, and the personality
-  record a third with the example count and its cut flag. Message text is never logged, and no chat or user id
+  flags); the recall record is a second one with the excerpt ids, scores, model and cut flag, the personality record a
+  third with the example count and its cut flag, and the web record a fourth with the entry count and its cut flag
+  (`brain: web in prompt`); the poll's chunk failures are `WEB_CHUNKS_UNSTORED` and `WEB_CHUNK_UNEMBEDDED`, one `Warn`
+  each naming the chunk's place and the code. Message text is never logged, and no chat or user id
   becomes a metric label.
 - The retention result is one `Info` line with the removed count.
 - The observability profile's dashboard has a panel per outcome of the embedding call and one each for the search
@@ -705,7 +744,11 @@ retention, the date text, the bounded semantic search (ranking, chat scope, the 
 skips) and the facts store (the `(chat_id, key)` upsert, the higher-confidence rule, the read's floor and order, and
 the confidence bounds); `notes_store_test.cpp` the notes' own migration and its `down`, save and read, the
 keyword escaping and the ASCII case rule, the semantic ranking and its skips, chat scope, the 500-note ceiling, the
-text bound and the vector cascade; `media_store_test.cpp` the media text's attach —
+text bound and the vector cascade; `web_store_test.cpp` the two web migrations and their `down`, the dedup insert and
+the id it answers, the chunks stored in order, their vectors, the cosine ranking with its model, dimension and BLOB
+skips, the 2,000-chunk window and the cascade, and `app/tests/test_web_chunks.cpp` the chunker's size, overlap,
+code-point bound and 16-chunk cap, the five-document pass, the embedding failure that leaves its chunk and the
+client-less poll; `media_store_test.cpp` the media text's attach —
 the placeholder updated, the race's insert, one row per chat — the kind both reads return, the refusal of a kind this
 build does not know, and the column's own step with its `down`; `mood_store_test.cpp` the mood row's round trip, one row per chat, the replacing write and a
 row the store cannot date; `lib/domains/brain/tests/test_mood.cpp` the neutral baseline, the label thresholds, the
@@ -721,7 +764,12 @@ the provenance line and inside the frame; `test_prompt_fence.cpp` the sanitizing
 and its order, the C0 controls), the frame's rule line and nonce-tagged tags, the production nonce source's format
 and per-turn difference, the three places a transcript or a description is framed and the author's words that are
 not, a long description cut inside its frame and a framed window row dropped whole, and two turns drawing two
-nonces with one `Debug` line each; `test_prompt_mood.cpp` the mood
+nonces with one `Debug` line each; `test_prompt_web.cpp` the web section's frame around a chunk's title and words
+behind its source address, a forged tag and an instruction kept as text, the chunks outranking the documents, the
+priority between the facts and the style examples, a chunk dropped whole with the count and the cut in the record,
+the fallback documents framed three at most and cut to 2,000 code points, and the pipeline's one embedding call for
+recall and the search, its fallback to the newest documents and its section-less reply when both reads fail;
+`test_prompt_mood.cpp` the mood
 section's label, its three-instruction bound, the style-only rule, the neutral label adding nothing and the priority-7
 drop; `test_llm.cpp` the one reply per burst, the read-failure
 path, the recall query and the failed-embedding/search path; `test_hearing.cpp` the note's transcript reaching the

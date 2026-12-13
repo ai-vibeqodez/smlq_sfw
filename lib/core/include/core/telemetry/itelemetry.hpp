@@ -125,6 +125,12 @@ public:
     virtual void observe_memory_search(std::chrono::duration<double> /*elapsed*/) {}
     /* Hits one successful semantic search returned: 0 is a real answer, a failed search reports nothing here. */
     virtual void memory_search_hits(std::size_t /*hits*/) {}
+    /* The web chunk search itself, the query embedding excluded — it reuses the recall query's, so no embedding is
+       reported for it. */
+    virtual void observe_web_search(std::chrono::duration<double> /*elapsed*/) {}
+    /* Hits one successful web search returned: 0 is a real answer — nothing stored matches the turn — and the
+       turn then falls back to the newest documents. A failed search reports nothing here. */
+    virtual void web_search_hits(std::size_t /*hits*/) {}
     /* One fact the extraction stored, so three accepted facts move the counter by three. */
     virtual void facts_written() {}
     /* One extraction that stored nothing: a failed call, or an answer the schema or its bounds refused. */

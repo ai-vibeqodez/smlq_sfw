@@ -56,3 +56,5 @@ def web_12_family_exists_at_zero(sandbox: support.Sandbox) -> None:
     assert "web_bytes 0\n" in text
     for status in ("stored", "duplicate", "error"):
         assert f'web_items_total{{status="{status}"}} 0' in text, status
+    assert "web_search_latency_seconds_count 0" in text
+    assert "web_search_hits_count 0" in text

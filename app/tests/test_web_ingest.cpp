@@ -1,259 +1,45 @@
 /** @file test_web_ingest.cpp WebIngest: the poll cadence on an injected clock — one wake-up every fifteen minutes, each
     feed once — the dedup window the store is asked with, a repeat that stores and publishes nothing, a store failure
     that is one Warn and one counter while the poll goes on at its next interval, and one WebContentEvent per stored
-    document */
+    document; the rig is web_fixture.hpp, the chunking is test_web_chunks.cpp */
 
-#include "core/events/web.hpp"
-#include "core/storage/memory_store.hpp"
-#include "core/trace_id.hpp"
 #include "log_capture.hpp"
 #include "storage/memory_store_factory.hpp"
 #include "test_env.hpp"
+#include "web_fixture.hpp"
 #include "wiring/web_ingest.hpp"
 
-#include <aw/tpl/operation_canceled_exception.hpp>
-#include <aw/tpl/threading/cancellation_token_source.hpp>
-#include <aw/tpl/threading/tasks/spawn.hpp>
-#include <aw/tpl/threading/tasks/task.hpp>
-#include <aw/tpl/threading/tasks/task_group.hpp>
 #include <aw/tobus/transports/in_process_bus.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <chrono>
 #include <cstddef>
-#include <cstdint>
-#include <expected>
 #include <memory>
-#include <mutex>
-#include <optional>
 #include <string>
-#include <utility>
 #include <vector>
 
 namespace core = aw::smlq_sfw::core;
 namespace app = aw::smlq_sfw::app::wiring;
-namespace tasks = aw::tpl::threading::tasks;
 namespace storage = aw::smlq_sfw::infra::storage;
+namespace wfix = aw::smlq_sfw::app::testing::web;
 
 namespace {
 
-/* 2025-12-09T00:00:00Z, and the instants the clock answers in call order. */
-constexpr std::int64_t kT0 = 1765238400;
-constexpr auto kInterval = std::chrono::minutes{15};
-constexpr auto kWindow = std::chrono::minutes{60};
-
-core::Timestamp at(std::int64_t unix_seconds) {
-    return core::Timestamp{std::chrono::seconds{unix_seconds}};
-}
-
-std::chrono::system_clock::time_point after(std::chrono::minutes offset) {
-    return std::chrono::system_clock::time_point{std::chrono::seconds{kT0}} + offset;
-}
-
-/* One document of `path` under example.com with the given text. */
-core::web::ContentDocument document(std::string path, std::string excerpt) {
-    core::web::ContentDocument doc;
-    doc.title = "T";
-    doc.source_url = "https://example.com/feed";
-    doc.canonical_url = "https://example.com/" + path;
-    doc.excerpt = std::move(excerpt);
-    doc.fetched_at = at(kT0);
-    return doc;
-}
-
-using Documents = std::expected<std::vector<core::web::ContentDocument>, core::Error>;
-
-/* The source as far as the poll sees it: every fetch answered from a script, one entry per call in order; past the
-   script a fetch fails like a feed that is down. */
-struct FakeSource final : core::web::IWebContentSource {
-    std::vector<Documents> script;
-    std::vector<std::string> asked;
-    std::size_t next = 0;
-
-    [[nodiscard]] tasks::Task<Documents> fetch(std::string url, core::TraceId) override {
-        asked.push_back(std::move(url));
-        if (next >= script.size()) {
-            co_return std::unexpected(core::Error{core::ErrorCode::web_fetch_fail, "script exhausted"});
-        }
-        co_return std::move(script.at(next++));
-    }
-};
-
-/* Records every document the poll offered the store with the cutoff it judged it by; `fail_next` makes the next save
-   the store's own failure, and `answer` is what every other save says — stored or a repeat. */
-struct FakeStore final : core::IMemoryStore {
-    struct Offered {
-        core::web::ContentDocument document;
-        core::Timestamp cutoff;
-    };
-    std::vector<Offered> offered;
-    bool fail_next = false;
-    bool answer = true;
-
-    [[nodiscard]] tasks::Task<std::expected<bool, core::Error>>
-    save_web_document(core::TraceId, core::web::ContentDocument document, core::Timestamp cutoff) override {
-        offered.push_back(Offered{std::move(document), cutoff});
-        if (fail_next) {
-            fail_next = false;
-            co_return std::unexpected(core::Error{core::ErrorCode::storage_query_fail, "scripted"});
-        }
-        co_return answer;
-    }
-    [[nodiscard]] tasks::Task<std::expected<std::vector<core::web::ContentDocument>, core::Error>>
-    recent_web_documents(core::TraceId, std::size_t) override {
-        co_return std::vector<core::web::ContentDocument>{};
-    }
-    /* Nothing else is what these cases script: every other call answers an empty store and a save that stores
-       nothing. */
-    [[nodiscard]] tasks::Task<std::expected<void, core::Error>> save(core::TraceId, core::MemoryMessage) override {
-        co_return std::expected<void, core::Error>{};
-    }
-    [[nodiscard]] tasks::Task<std::expected<void, core::Error>> attach_media_text(core::TraceId,
-                                                                                  core::MemoryMessage) override {
-        co_return std::expected<void, core::Error>{};
-    }
-    [[nodiscard]] tasks::Task<std::expected<void, core::Error>>
-    save_embedding(core::TraceId, core::ChatId, core::MessageId, std::string, std::vector<float>) override {
-        co_return std::expected<void, core::Error>{};
-    }
-    [[nodiscard]] tasks::Task<std::expected<std::vector<core::MemoryMessage>, core::Error>>
-    recent(core::TraceId, core::ChatId, std::size_t) override {
-        co_return std::vector<core::MemoryMessage>{};
-    }
-    [[nodiscard]] tasks::Task<std::expected<std::vector<core::SearchHit>, core::Error>>
-    similar_messages(core::TraceId, core::ChatId, std::string, std::vector<float>, std::size_t) override {
-        co_return std::vector<core::SearchHit>{};
-    }
-    [[nodiscard]] tasks::Task<std::expected<std::size_t, core::Error>> remove_older_than(core::TraceId,
-                                                                                         core::Timestamp) override {
-        co_return std::size_t{0};
-    }
-    [[nodiscard]] tasks::Task<std::expected<void, core::Error>> upsert_fact(core::TraceId, core::UserFact) override {
-        co_return std::expected<void, core::Error>{};
-    }
-    [[nodiscard]] tasks::Task<std::expected<std::vector<core::UserFact>, core::Error>>
-    facts_for(core::TraceId, core::ChatId, double, std::size_t) override {
-        co_return std::vector<core::UserFact>{};
-    }
-    [[nodiscard]] tasks::Task<std::expected<std::optional<core::PersonalityProfile>, core::Error>>
-    current_personality(core::TraceId) override {
-        co_return std::optional<core::PersonalityProfile>{};
-    }
-    [[nodiscard]] tasks::Task<std::expected<void, core::Error>>
-    save_personality_profile(core::TraceId, core::ProfileVersion, std::vector<core::StyleExample>) override {
-        co_return std::expected<void, core::Error>{};
-    }
-    [[nodiscard]] tasks::Task<std::expected<std::optional<core::MoodRecord>, core::Error>>
-    mood_state(core::TraceId, core::ChatId) override {
-        co_return std::optional<core::MoodRecord>{};
-    }
-    [[nodiscard]] tasks::Task<std::expected<void, core::Error>> save_mood_state(core::TraceId,
-                                                                                core::MoodRecord) override {
-        co_return std::expected<void, core::Error>{};
-    }
-    [[nodiscard]] tasks::Task<std::expected<std::int64_t, core::Error>> save_note(core::TraceId, core::ChatId,
-                                                                                  std::string) override {
-        co_return std::int64_t{0};
-    }
-    [[nodiscard]] tasks::Task<std::expected<void, core::Error>>
-    save_note_embedding(core::TraceId, std::int64_t, std::string, std::vector<float>) override {
-        co_return std::expected<void, core::Error>{};
-    }
-    [[nodiscard]] tasks::Task<std::expected<std::vector<core::Note>, core::Error>>
-    notes_matching(core::TraceId, core::ChatId, std::string, std::size_t) override {
-        co_return std::vector<core::Note>{};
-    }
-    [[nodiscard]] tasks::Task<std::expected<std::vector<core::NoteHit>, core::Error>>
-    similar_notes(core::TraceId, core::ChatId, std::string, std::vector<float>, std::size_t) override {
-        co_return std::vector<core::NoteHit>{};
-    }
-};
-
-struct Recorder final : core::ITelemetry {
-    std::atomic<int> stored{0};
-    std::atomic<int> duplicate{0};
-    std::atomic<int> error{0};
-
-    void web_item(core::WebItemStatus status) override {
-        switch (status) {
-        case core::WebItemStatus::stored:
-            ++stored;
-            break;
-        case core::WebItemStatus::duplicate:
-            ++duplicate;
-            break;
-        case core::WebItemStatus::error:
-            ++error;
-            break;
-        }
-    }
-};
-
-/* The bus's one subscriber: a handler object, so the state it records into outlives the call by construction, and a
-   coroutine that never suspends. */
-struct EventSink {
-    struct Received {
-        std::mutex mu;
-        std::vector<core::events::WebContentEvent> events;
-    };
-    std::shared_ptr<Received> received = std::make_shared<Received>();
-
-    [[nodiscard]] tasks::Task<void> operator()(core::events::WebContentEvent event) const {
-        std::scoped_lock lock(received->mu);
-        received->events.push_back(std::move(event));
-        co_return;
-    }
-};
-
-/* A clock the test sets: the n-th read answers the n-th instant, the last one for every read after. */
-struct StepClock {
-    std::vector<std::chrono::system_clock::time_point> instants;
-    mutable std::size_t calls = 0;
-
-    [[nodiscard]] std::chrono::system_clock::time_point operator()() const {
-        const auto index = calls < instants.size() ? calls : instants.size() - 1;
-        ++calls;
-        return instants.at(index);
-    }
-};
-
-/* The sleeper never waits: the first `allowed` sleeps return at once, the one after them throws, which is how
-   shutdown cancels the loop. Every wait asked for is recorded. */
-struct ScriptedSleep {
-    /* Shared: the poll holds a copy of this object inside its std::function, and the case reads the copy's record. */
-    std::shared_ptr<std::vector<std::chrono::milliseconds>> waits =
-        std::make_shared<std::vector<std::chrono::milliseconds>>();
-    std::size_t allowed = 0;
-
-    [[nodiscard]] tasks::detail::CancelableSleepAwaiter operator()(std::chrono::milliseconds delay,
-                                                                   aw::tpl::threading::CancellationToken token) const {
-        waits->push_back(delay);
-        if (waits->size() > allowed) throw aw::tpl::OperationCanceledException{};
-        return {std::chrono::milliseconds{0}, token};
-    }
-};
-
-std::vector<std::string> canonicals(const std::vector<core::events::WebContentEvent>& events) {
-    std::vector<std::string> result;
-    result.reserve(events.size());
-    for (const auto& event : events) {
-        result.push_back(event.document.canonical_url);
-    }
-    return result;
-}
-
-/* Runs the loop to its cancellation and checks it ended without an error escaping. */
-void run_to_cancel(app::WebIngest& ingest) {
-    aw::tpl::threading::CancellationTokenSource cancel;
-    tasks::TaskGroup group;
-    std::exception_ptr error;
-    tasks::co_spawn(group, ingest.run(cancel.token()), [&error](std::exception_ptr ep) { error = ep; });
-    group.wait();
-    REQUIRE(!error);
-}
+using wfix::after;
+using wfix::canonicals;
+using wfix::document;
+using wfix::Documents;
+using wfix::EventSink;
+using wfix::FakeSource;
+using wfix::FakeStore;
+using wfix::kInterval;
+using wfix::kWindow;
+using wfix::Recorder;
+using wfix::run_to_cancel;
+using wfix::ScriptedSleep;
+using wfix::StepClock;
 
 } // namespace
 
@@ -272,15 +58,11 @@ TEST_CASE("app: the web poll reads every feed every fifteen minutes and publishe
     EventSink sink;
     auto subscription = bus->subscribe<core::events::WebContentEvent>(sink);
     const std::vector<std::string> feeds{"https://example.com/feed", "https://example.org/rss"};
-    app::WebIngest ingest{source,
-                          store,
-                          bus,
-                          telemetry,
-                          feeds,
-                          kWindow,
-                          [clock] { return (*clock)(); },
-                          sleep,
-                          core::make_trace_id_fn(std::make_shared<core::SequentialTraceIdSource>())};
+    app::WebIngest ingest{source,          store,
+                          /*llm=*/nullptr, bus,
+                          telemetry,       feeds,
+                          kWindow,         [clock] { return (*clock)(); },
+                          sleep,           core::make_trace_id_fn(std::make_shared<core::SequentialTraceIdSource>())};
     clock->instants = {after(kInterval), after(2 * kInterval)};
     for (int poll = 0; poll < 2; ++poll) {
         source->script.emplace_back(
@@ -339,15 +121,11 @@ TEST_CASE("app: a repeat inside the dedup window adds nothing and a changed exce
     auto bus = std::make_shared<aw::tobus::InProcessBus>();
     EventSink sink;
     auto subscription = bus->subscribe<core::events::WebContentEvent>(sink);
-    app::WebIngest ingest{source,
-                          *created,
-                          bus,
-                          telemetry,
-                          std::vector<std::string>{"https://example.com/feed"},
-                          kWindow,
-                          [clock] { return (*clock)(); },
-                          sleep,
-                          core::make_trace_id_fn(std::make_shared<core::SequentialTraceIdSource>())};
+    app::WebIngest ingest{source,          *created,
+                          /*llm=*/nullptr, bus,
+                          telemetry,       std::vector<std::string>{"https://example.com/feed"},
+                          kWindow,         [clock] { return (*clock)(); },
+                          sleep,           core::make_trace_id_fn(std::make_shared<core::SequentialTraceIdSource>())};
     clock->instants = {after(std::chrono::minutes{15}), after(std::chrono::minutes{30}),
                        after(std::chrono::minutes{135}), after(std::chrono::minutes{255})};
     /* Poll 1 holds two new documents; polls 2 and 3 the same two; poll 4 the first one changed. */
@@ -401,15 +179,11 @@ TEST_CASE("app: a store failure is one Warn and the poll goes on at the next int
     auto bus = std::make_shared<aw::tobus::InProcessBus>();
     EventSink sink;
     auto subscription = bus->subscribe<core::events::WebContentEvent>(sink);
-    app::WebIngest ingest{source,
-                          store,
-                          bus,
-                          telemetry,
-                          std::vector<std::string>{"https://example.com/feed"},
-                          kWindow,
-                          [clock] { return (*clock)(); },
-                          sleep,
-                          core::make_trace_id_fn(std::make_shared<core::SequentialTraceIdSource>())};
+    app::WebIngest ingest{source,          store,
+                          /*llm=*/nullptr, bus,
+                          telemetry,       std::vector<std::string>{"https://example.com/feed"},
+                          kWindow,         [clock] { return (*clock)(); },
+                          sleep,           core::make_trace_id_fn(std::make_shared<core::SequentialTraceIdSource>())};
     clock->instants = {after(kInterval), after(2 * kInterval)};
     const auto one = std::vector<core::web::ContentDocument>{document("a", "private words")};
     source->script = {Documents{one}, Documents{one}};

@@ -1,8 +1,8 @@
 /** @file budget_prompt_builder.cpp The budget arithmetic: fixed sections capped, the window cut oldest-first by
-    whole messages, the semantic excerpts, the known facts, the approved style examples and the mood guidance behind
-    it, every transcript and description framed as untrusted text, and the turn's own text as the tail — the message
-    being answered, the words of a note or the description of an image behind its provenance, or the instruction of a
-    turn that answers nothing */
+    whole messages, the semantic excerpts, the known facts, the web pages the turn retrieved, the approved style
+    examples and the mood guidance behind it, every transcript, description and web entry framed as untrusted text, and
+    the turn's own text as the tail — the message being answered, the words of a note or the description of an image
+    behind its provenance, or the instruction of a turn that answers nothing */
 
 #include "budget_prompt_builder.hpp"
 
@@ -47,6 +47,23 @@ constexpr std::string_view kFactsHeader = "Что я знаю о собесед�
 
 /* The approved style examples, after the facts: the header's tokens are paid first, as for every section. */
 constexpr std::string_view kPersonalityHeader = "Так я пишу:";
+
+/* Web's section, priority 5, between the facts and the style examples: the pages the turn retrieved. The entries say
+   what they are — a page's words with its address — and every one of them is framed, so the header needs no rule of
+   its own. */
+constexpr std::string_view kWebHeader = "Из интернета по теме разговора:";
+
+/* The longest head of `text` that is at most `count` code points, cut on a UTF-8 boundary: a fallback document is
+   shown by the same count the document cap uses, never by bytes. */
+std::string code_point_head(std::string_view text, std::size_t count) {
+    std::size_t points = 0;
+    for (std::size_t index = 0; index < text.size(); ++index) {
+        if ((static_cast<unsigned char>(text.at(index)) & 0xC0) == 0x80) continue;
+        if (points == count) return std::string{text.substr(0, index)};
+        ++points;
+    }
+    return std::string{text};
+}
 
 /* Mood's section, priority 7: the label and exactly three fixed style lines. The strings are code — a configurable
    instruction set is not this phase's — and test_prompt_mood.cpp pins them. The header says what the section may not
@@ -116,6 +133,16 @@ std::string_view provenance(core::MessageKind kind) {
 std::string stored_text(const core::MemoryMessage& message, std::string_view nonce) {
     if (!untrusted(message)) return message.text;
     return detail::fence(message.text, nonce);
+}
+
+/* One entry of the Web section as the model reads it: the document's address as the line's label — provenance, as a
+   media message's word is, escaped like any text because an address is a page's own spelling — and the title and the
+   words inside one frame. The title is the page's too, so it is data like the text and never a bare line the model
+   could take for hers. Rendered whole before it is paid for, like every framed block. */
+std::string web_entry(std::string_view source_url, std::string_view title, std::string_view text,
+                      std::string_view nonce) {
+    const std::string body = fmt::format("{}\n\n{}", title, text);
+    return fmt::format("- {}\n{}\n", detail::sanitize(source_url), detail::fence(body, nonce));
 }
 
 /* The typed field a spoken turn arrives as: `[voice note 42 s] ` in front of the transcript. A stored row keeps no
@@ -307,13 +334,60 @@ PromptResult BudgetPromptBuilder::build(const PromptRequest& request) const {
         result.record.estimated_tokens += facts_used;
     }
 
+    /* Web's section, priority 5: the chunks the store retrieved for this turn, in its best-first order, or — for a
+       turn that retrieved none — the newest web_fallback_documents documents, each cut to web_document_chars code
+       points before it is framed. One entry per document: its address, then one frame around its title and words. An
+       entry is rendered whole before it is paid for, so one that does not fit is dropped whole with the rest after it;
+       the record says how many reached the model and whether any did not. The section takes what the facts left. */
+    std::vector<std::string> web_lines;
+    if (!request.web_chunks.empty()) {
+        for (const auto& chunk : request.web_chunks) {
+            web_lines.push_back(web_entry(chunk.source_url, chunk.title, chunk.text, request.nonce));
+        }
+    } else {
+        for (const auto& document : request.web_documents | std::views::take(PromptBudget::web_fallback_documents)) {
+            web_lines.push_back(web_entry(document.source_url, document.title,
+                                          code_point_head(document.excerpt, PromptBudget::web_document_chars),
+                                          request.nonce));
+        }
+    }
+    const std::size_t facts_spent = facts_included > 0 ? facts_used : 0;
+    const std::size_t after_facts = spent + facts_spent;
+    const std::size_t web_room =
+        PromptBudget::optional_tokens > after_facts ? PromptBudget::optional_tokens - after_facts : 0;
+    const std::size_t web_budget = std::min(PromptBudget::web_tokens, web_room);
+    std::size_t web_used = detail::estimate_tokens(kWebHeader);
+    std::size_t web_included = 0;
+    std::string web_section;
+    if (!web_lines.empty() && web_budget >= web_used) {
+        for (const auto& line : web_lines) {
+            const std::size_t tokens = detail::estimate_tokens(line);
+            if (web_used + tokens > web_budget) break;
+            web_used += tokens;
+            web_section += line;
+            ++web_included;
+        }
+    }
+    result.record.web_chunks_included = web_included;
+    result.record.web_truncated = web_included < web_lines.size();
+    const std::size_t web_spent = web_included > 0 ? web_used : 0;
+    if (web_included > 0) {
+        std::string section{kWebHeader};
+        section += '\n';
+        section += web_section;
+        result.messages.push_back(core::llm::ChatMessage{
+            .role = "system", .content = std::move(section), .tool_calls = {}, .tool_call_id = {}});
+        result.record.estimated_tokens += web_used;
+        result.record.fenced_blocks += web_included;
+    }
+
     /* Personality's section, priority 6: the approved examples, at most five and one whole line each. The persona is
        already the first system message — the handler hands the loaded profile's text in as `system_prompt` — so this
        section adds style only, after the facts and before the window's turns. A section that cannot hold one example
        is dropped whole rather than shown as a header over nothing. */
-    const std::size_t facts_spent = facts_included > 0 ? facts_used : 0;
-    const std::size_t personality_room =
-        PromptBudget::optional_tokens > spent + facts_spent ? PromptBudget::optional_tokens - spent - facts_spent : 0;
+    const std::size_t personality_room = PromptBudget::optional_tokens > after_facts + web_spent
+                                             ? PromptBudget::optional_tokens - after_facts - web_spent
+                                             : 0;
     const std::size_t personality_budget = std::min(PromptBudget::personality_tokens, personality_room);
     const std::size_t examples_offered = std::min(request.style_examples.size(), kMaxStyleExamples);
     std::size_t personality_used = detail::estimate_tokens(kPersonalityHeader);
@@ -345,7 +419,7 @@ PromptResult BudgetPromptBuilder::build(const PromptRequest& request) const {
        the tone moves and the content does not. A section that does not fit is not shown at all: `mood_truncated` is the
        record of that. */
     const std::size_t personality_spent = examples_included > 0 ? personality_used : 0;
-    const std::size_t before_mood = spent + facts_spent + personality_spent;
+    const std::size_t before_mood = after_facts + web_spent + personality_spent;
     const std::size_t mood_room =
         PromptBudget::optional_tokens > before_mood ? PromptBudget::optional_tokens - before_mood : 0;
     const std::size_t mood_budget = std::min(PromptBudget::mood_tokens, mood_room);

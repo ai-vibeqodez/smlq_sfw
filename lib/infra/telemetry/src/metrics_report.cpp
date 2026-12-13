@@ -177,6 +177,14 @@ void Telemetry::memory_search_hits(std::size_t hits) {
     impl_->memory_search_hits->Observe(static_cast<double>(hits));
 }
 
+void Telemetry::observe_web_search(std::chrono::duration<double> elapsed) {
+    impl_->web_search->Observe(elapsed.count());
+}
+
+void Telemetry::web_search_hits(std::size_t hits) {
+    impl_->web_search_hits->Observe(static_cast<double>(hits));
+}
+
 void Telemetry::facts_written() {
     impl_->facts_written->Increment();
 }

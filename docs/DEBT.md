@@ -5,18 +5,18 @@ and the better version is written down instead of half-built. `scripts/gen_debt.
 every marker under `app/` and `lib/`, and `make debt-check` fails the gate when the two disagree. Paying a debt means
 deleting the marker and regenerating this page in the same commit, so the row goes with it.
 
-34 markers
+35 markers
 
 | Marker | File:line | Ceiling | Upgrade path |
 |---|---|---|---|
-| `web_ingest.cpp` | `app/src/wiring/web_ingest.cpp:33` | a fetch in flight outlives the cancellation | a CancellationToken on IWebContentSource::fetch. |
+| `web_ingest.cpp` | `app/src/wiring/web_ingest.cpp:67` | a fetch in flight outlives the cancellation | a CancellationToken on IWebContentSource::fetch. |
 | `illm_client.hpp` | `lib/core/include/core/llm/illm_client.hpp:90` | raw message text, no `search_document:`/`search_query:` prefix | a per-model prefix pair if recall quality binds. |
 | `config.cpp` | `lib/core/src/config/config.cpp:189` | the DOM and the file text keep unwiped secret copies | read the file in app or grant the edge |
 | `handler.hpp` | `lib/domains/brain/include/brain/handler.hpp:275` | a throw inside co_spawn strands its group count | make add transactional in aw::tpl. |
-| `turn_pipeline.hpp` | `lib/domains/brain/include/brain/turn_pipeline.hpp:270` | an absent nonce source frames with no nonce | a required parameter, a fixed source in every rig |
+| `turn_pipeline.hpp` | `lib/domains/brain/include/brain/turn_pipeline.hpp:271` | an absent nonce source frames with no nonce | a required parameter, a fixed source in every rig |
 | `mood_engine.cpp` | `lib/domains/brain/src/character/mood_engine.cpp:61` | the load and the write are two store calls, so two updates of one chat at the same instant lose one | Brain's one lane serialises a chat's turns; an update-and-return in the store when a second writer appears. |
 | `token_budget.hpp` | `lib/domains/brain/src/prompt/token_budget.hpp:15` | a byte estimate, not a tokenizer | a SentencePiece model if the budget ever binds. |
-| `turn_pipeline.cpp` | `lib/domains/brain/src/turn/turn_pipeline.cpp:195` | a deferred image reads as typed text to the morning turn and both tails | a kind on the queue's row |
+| `turn_pipeline.cpp` | `lib/domains/brain/src/turn/turn_pipeline.cpp:196` | a deferred image reads as typed text to the morning turn and both tails | a kind on the queue's row |
 | `turn_pipeline_reply.cpp` | `lib/domains/brain/src/turn/turn_pipeline_reply.cpp:32` | the delivery loop polls the chunker every 10 ms | a wake-up from the stream's thread if that ever shows |
 | `tg_channel_auth.cpp` | `lib/domains/channel_tg/src/channel/tg_channel_auth.cpp:264` | TDLib and the tty keep their own copies | mlock/PR_SET_DUMPABLE if a core dump enters scope. |
 | `tg_channel_factory.hpp` | `lib/domains/channel_tg/src/channel/tg_channel_factory.hpp:41` | 3 s is a fixed value | a telegram.* setting only if an operator must tune the stop timeout. |
@@ -36,6 +36,7 @@ deleting the marker and regenerating this page in the same commit, so the row go
 | `sqlite_memory_store.cpp` | `lib/infra/storage/src/sqlite_memory_store.cpp:6` | a busy wait blocks a pool thread | a storage thread if it ever starves the pool. |
 | `sqlite_memory_store.cpp` | `lib/infra/storage/src/sqlite_memory_store.cpp:276` | application-side cosine over the newest 32 rows | a vector extension or pgvector if the window binds. |
 | `sqlite_note_store.cpp` | `lib/infra/storage/src/sqlite_note_store.cpp:154` | a LIKE scan, ASCII case-insensitive only | an FTS5 index if the scan or Russian case binds. |
+| `sqlite_web_store.cpp` | `lib/infra/storage/src/sqlite_web_store.cpp:204` | a 2,000-chunk cosine scan in the application per turn | a vector extension when the scan binds |
 | `web_content_source.cpp` | `lib/infra/web/src/web_content_source.cpp:46` | a document-relative redirect is refused, not merged | RFC 3986's merge, if a public site ever needs it |
 | `tcp_stream.hpp` | `lib/shared/platform/include/platform/tcp_stream.hpp:39` | a write waits for a peer that stops reading | a slice-bounded write its caller retries |
 | `console_line.cpp` | `lib/shared/platform/src/win32/console_line.cpp:14` | never exercised on a real Windows console, so input never arrives | implement with ReadConsoleW. |

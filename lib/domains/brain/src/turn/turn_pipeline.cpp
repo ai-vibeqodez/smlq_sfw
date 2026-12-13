@@ -1,5 +1,6 @@
 /** @file turn_pipeline.cpp The turn's stages up to the reply and after it: one typing indicator and presence pause,
-    the query embedding and semantic search, the facts, the approved profile and the mood guidance the prompt carries,
+    the query embedding and semantic search, the web chunks the same embedding retrieves, the facts, the approved
+    profile and the mood guidance the prompt carries,
     the bounded prompt — the burst being answered, or the instruction of a turn with nothing to answer — the reply's
     own stage (turn_pipeline_reply.cpp), and the two bounded side calls that follow the published reply: the fact
     extraction and the mood proposal */
@@ -254,9 +255,11 @@ aw::tpl::threading::tasks::Task<void> TurnPipeline::run(TurnInput input, aw::tpl
         }
     }
     /* Recall: the query is embedded first, then the chat's newest embedded messages are ranked against it. Both are
-       best-effort — a failure is one Warn and one counter and the reply simply goes out without older context. */
+       best-effort — a failure is one Warn and one counter and the reply simply goes out without older context. The
+       embedding is kept: the Web section below searches by the same vector, so the embedding server is asked once. */
     std::vector<core::SearchHit> excerpts;
     std::string excerpt_model;
+    std::optional<core::llm::EmbeddingResponse> query_embedding;
     if (history && !history->empty()) {
         auto query_text = recall_query_text(*history, input.current);
         if (!query_text.empty()) {
@@ -277,6 +280,7 @@ aw::tpl::threading::tasks::Task<void> TurnPipeline::run(TurnInput input, aw::tpl
                     tel::Warn("brain: recall search failed trace={} chat={} code={} — answering without it", trace,
                               chat_id, hits.error().code_name());
                 }
+                query_embedding = std::move(*embedding);
             } else {
                 tel::Warn("brain: recall embedding failed trace={} chat={} code={} — answering without it", trace,
                           chat_id, embedding.error().code_name());
@@ -284,6 +288,34 @@ aw::tpl::threading::tasks::Task<void> TurnPipeline::run(TurnInput input, aw::tpl
         }
     }
     if (cancel.is_cancellation_requested()) co_return;
+
+    /* The Web section, priority 5: the chunks the store finds by the recall query's own embedding — no second call to
+       the embedding server — and, when recall did not run, the search failed or answered nothing, the newest documents.
+       A store failure is one Warn and the prompt without the section, never a failed reply. */
+    std::vector<core::WebChunkHit> web_chunks;
+    std::vector<core::web::ContentDocument> web_documents;
+    if (query_embedding) {
+        const auto web_started = now();
+        auto chunks = co_await memory_->search_web_chunks(trace, query_embedding->model, query_embedding->vector,
+                                                          core::kWebChunkHits);
+        telemetry_->observe_web_search(now() - web_started);
+        if (chunks) {
+            telemetry_->web_search_hits(chunks->size());
+            web_chunks = std::move(*chunks);
+        } else {
+            tel::Warn("brain: web search failed trace={} chat={} code={} — the newest documents instead", trace,
+                      chat_id, chunks.error().code_name());
+        }
+    }
+    if (web_chunks.empty()) {
+        auto newest = co_await memory_->recent_web_documents(trace, PromptBudget::web_fallback_documents);
+        if (newest) {
+            web_documents = std::move(*newest);
+        } else {
+            tel::Warn("brain: web documents unavailable trace={} chat={} code={} — answering without them", trace,
+                      chat_id, newest.error().code_name());
+        }
+    }
 
     /* The facts the store knows about him, at or above the floor: the prompt's "what I know" section. Best-effort like
        recall — a failed read is one Warn and the reply goes out without them. */
@@ -320,6 +352,9 @@ aw::tpl::threading::tasks::Task<void> TurnPipeline::run(TurnInput input, aw::tpl
     prompt_request.excerpts = std::move(excerpts);
     prompt_request.excerpt_model = std::move(excerpt_model);
     prompt_request.facts = std::move(facts);
+    /* The Web section's input: the retrieved chunks, or the newest documents for a turn that retrieved none. */
+    prompt_request.web_chunks = std::move(web_chunks);
+    prompt_request.web_documents = std::move(web_documents);
     prompt_request.current = std::move(input.current);
     /* A spoken turn's own field: the transcript the builder renders as something said, with the note's length in front
        of it, instead of a tag inside his words. Empty for everything else. */
@@ -356,6 +391,10 @@ aw::tpl::threading::tasks::Task<void> TurnPipeline::run(TurnInput input, aw::tpl
     if (prompt.record.style_examples_included > 0 || prompt.record.style_examples_truncated) {
         tel::Debug("brain: personality in prompt trace={} used={} cut={}", trace, prompt.record.style_examples_included,
                    prompt.record.style_examples_truncated);
+    }
+    if (prompt.record.web_chunks_included > 0 || prompt.record.web_truncated) {
+        tel::Debug("brain: web in prompt trace={} included={} cut={}", trace, prompt.record.web_chunks_included,
+                   prompt.record.web_truncated);
     }
     /* Always logged: the label is the one fact about the tone a reader needs, and the cut says whether the model was
        told it. */

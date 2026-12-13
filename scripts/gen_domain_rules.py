@@ -462,9 +462,10 @@ ROWS += [
       ("brain: a contact's chat produces no facts unless facts.extract_contacts is set", None),
       ("brain: a malformed or out-of-range extraction is one Warn and one rejection", None)]),
     ("MEMORY", "07",
-     "**Untrusted words are framed, never obeyed.** The words a machine wrote from what reached the process from outside "
-     "— the transcript of his voice note, the description of his image, in the window, in the excerpt section and as "
-     "the turn's own field alike — are never prompt markup. The builder sanitizes them: the reply template's control "
+     "**Untrusted words are framed, never obeyed.** The words that reached the process from outside — the transcript "
+     "of his voice note, the description of his image, the title and the text of a web page — in the window, in the "
+     "excerpt section, as the turn's own field and in the web section alike are never prompt markup. The builder "
+     "sanitizes them: the reply template's control "
      "tokens `<start_of_turn>`, `<end_of_turn>`, `<tool_call>` and `<tool_response>` are removed whole, then `&`, `<` "
      "and `>` become `&amp;`, `&lt;` and `&gt;` in that order — so nothing in the text can open or close a tag, and an "
      "input already carrying `&lt;` becomes `&amp;lt;` — and the C0 controls other than newline and tab are dropped. "
@@ -488,7 +489,9 @@ ROWS += [
       ("brain: a framed window row is dropped whole when its frame no longer fits", None),
       ("brain: two turns draw two nonces, and each records its frames in one Debug line", None),
       ("brain: a description carrying a forged tag or a control token reaches the model as text inside one frame",
-       None)]),
+       None),
+      ("brain: the web section carries the retrieved chunks inside the nonce fence, each with its source", None),
+      ("brain: the fallback documents are framed, three at most and each cut to 2,000 code points", None)]),
 ]
 
 ROWS += [

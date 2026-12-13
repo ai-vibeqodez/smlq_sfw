@@ -1,5 +1,6 @@
 /** @file metrics_web.cpp The web's families — the source's fetches by outcome, a fetch's time and the body bytes read
-    from the web, and the poll's offered documents by what became of them — built into the registry metrics.cpp creates */
+    from the web, the poll's offered documents by what became of them, and the chunk search's time and hits — built into
+    the registry metrics.cpp creates */
 
 /* Split from metrics.cpp by the 500-line ceiling, as metrics_image.cpp was: the families one feature reports are one
    responsibility, apart from the exposer and from the calls a domain makes. */
@@ -50,6 +51,20 @@ void Telemetry::build_web_families(Impl& impl) {
     for (const auto status : kWebItemStatuses) {
         impl.web_items.at(static_cast<std::size_t>(status)) = &items.Add({{"status", label(status)}});
     }
+    /* The chunk search a turn makes: its time and the hits it answered, over the same buckets as the conversation
+       search — the window is bounded and the answer is at most eight, so 8 is the top bucket here too. */
+    impl.web_search = &prometheus::BuildHistogram()
+                           .Name("web_search_latency_seconds")
+                           .Help("Time of one web chunk search over the bounded candidate window; the query embedding "
+                                 "is Recall's and is excluded")
+                           .Register(*impl.registry)
+                           .Add({}, std::vector<double>(kSearchBuckets.begin(), kSearchBuckets.end()));
+    impl.web_search_hits = &prometheus::BuildHistogram()
+                                .Name("web_search_hits")
+                                .Help("Chunks one successful web search returned; zero is a real answer and the turn "
+                                      "falls back to the newest documents")
+                                .Register(*impl.registry)
+                                .Add({}, std::vector<double>(kSearchHitBuckets.begin(), kSearchHitBuckets.end()));
 }
 
 } // namespace aw::smlq_sfw::telemetry

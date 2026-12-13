@@ -46,6 +46,12 @@ struct PromptBudget {
        most facts the handler asks it for — the section is filled after Recall's and gets what is left. */
     static constexpr std::size_t facts_tokens = 600;
     static constexpr std::size_t facts_limit = 20;
+    /* Web's section, priority 5: the chunks the store retrieved for this turn — or, when it retrieved none, the newest
+       three documents — each framed and whole, filled after the facts and before the style examples. A fallback
+       document is cut to web_document_chars code points before it is framed; a chunk is never cut. */
+    static constexpr std::size_t web_tokens = 2000;
+    static constexpr std::size_t web_document_chars = 2000;
+    static constexpr std::size_t web_fallback_documents = 3;
     /* Personality's section, priority 6: the approved style examples, filled after the facts. */
     static constexpr std::size_t personality_tokens = 800;
     /* Mood's section, priority 7: the label and its three fixed style lines, filled last and whole or dropped whole. */
@@ -105,10 +111,16 @@ struct PromptRequest {
         both set. */
     std::optional<std::string> description;
     /* The turn's nonce: the tag of every untrusted block's frame — a transcript or a description in the window, in the
-       excerpt section and as the turn's own field, and the web excerpts and chunks when their phases land. One per
-       turn, so a frame's two tags agree and no two turns share one; it is never logged and never a label. Empty is a
-       rig's that frames nothing: the frame is then tagged `untrusted_data_`. */
+       excerpt section and as the turn's own field, and every entry of the Web section. One per turn, so a frame's two
+       tags agree and no two turns share one; it is never logged and never a label. Empty is a rig's that frames
+       nothing: the frame is then tagged `untrusted_data_`. */
     std::string nonce;
+    /* Web's section, priority 5: the chunks the store retrieved for this turn, each a page's words — data, never an
+       instruction — and, for a turn that retrieved none, the newest documents the store answered as the fallback.
+       The builder renders the chunks when there are any and the documents otherwise; the pipeline has already made
+       that choice, so a caller that knows what it is doing never sets both. */
+    std::vector<core::WebChunkHit> web_chunks;
+    std::vector<core::web::ContentDocument> web_documents;
     /* A turn with nothing to answer — a proactive one — carries this instead of a burst: what the model is told to do,
        paid from the task-instruction slot and sent as the prompt's last message. Empty for a reply, which answers
        `current.back()`; both set is the misuse the builder ignores. */
@@ -138,6 +150,10 @@ struct PromptRecord {
     bool mood_truncated = false;
     /* How many untrusted blocks the prompt carries, each in its own frame. A count, never the words or the nonce. */
     std::size_t fenced_blocks = 0;
+    /* How many entries of the Web section reached the prompt — retrieved chunks, or the fallback documents when none
+       were retrieved — and whether any the pipeline handed over did not fit: an entry is whole or dropped whole. */
+    std::size_t web_chunks_included = 0;
+    bool web_truncated = false;
 };
 
 struct PromptResult {

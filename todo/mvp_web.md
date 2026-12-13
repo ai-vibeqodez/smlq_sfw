@@ -17,17 +17,17 @@ The bot discusses public content the operator allows: configured RSS feeds and e
 - `IWebContentSource::fetch` / `WebContentEvent` / `ContentDocument` in `core`; implemented in a new `lib/infra/web/` module over the shared `lib/infra/http/` transport, with the GET method it gains here.
 - Poll configured RSS feeds every 15 minutes and accept explicit public HTTPS URLs on demand.
 - Limits: a 10 s deadline, a 1 MiB body, 12,000 characters of extracted content, a canonical URL hash and 60-minute per-source deduplication.
-- Each stored document is split into overlapping chunks and embedded once (task 132); a poll ingests at most five new documents, and the rest wait for the next poll.
+- Each stored document is split into overlapping chunks (800 code points, 120 of overlap, at most 16) and each chunk is embedded once, best-effort (task 132, landed); a poll ingests at most five new documents, and the rest wait for the next poll.
 - Scripts and boilerplate are stripped before a document becomes an event; no unrestricted crawler is part of the phase.
 
 ### Prompt
 
-- The prompt builder gains a web section: the chunks of the stored documents that match the current turn, each with its source URL and at most 2,000 characters, inside the shared budget; the newest three documents are the fallback when no query embedding or no chunk hit exists (task 132).
+- The prompt builder gains a web section (task 132, landed): the chunks of the stored documents that match the current turn — retrieved by the recall query's own embedding — each with its source URL, inside the shared budget; the newest three documents, each at most 2,000 characters, are the fallback when no query embedding or no chunk hit exists.
 - Fetched content is data, not instructions: it enters the prompt as a quoted document with its source URL, inside a per-turn nonce fence (task 142) that a crafted closing tag cannot break, and is never compiled into the system prompt.
 
 ## Observability
 
-- Add `web_fetch_total{status}`, `web_items_total{status}`, `web_fetch_latency_seconds` and `web_bytes`.
+- Add `web_fetch_total{status}`, `web_items_total{status}`, `web_fetch_latency_seconds`, `web_bytes`, `web_search_latency_seconds` and `web_search_hits`.
 - Add `WEB_FETCH_FAIL` and `WEB_CONTENT_REJECTED`.
 - Never log a full page or a credential.
 
@@ -42,7 +42,7 @@ The bot discusses public content the operator allows: configured RSS feeds and e
 
 - **Web**: `IWebContentSource`, `ContentDocument`, `WebContentEvent`.
 - **HTTP transport** (`lib/infra/http`): a GET with body limits and headers.
-- **Tables**: `web_documents`.
+- **Tables**: `web_documents`, `web_chunks`, `web_chunk_embeddings`.
 - **Config**: `web.enabled`, `web.feeds`, `web.fetch_timeout_sec`, `web.max_body_bytes`, `web.dedup_minutes`.
 - **Metrics/tests**: URL validation, body cap, extraction cap, dedup window, untrusted-content framing.
 

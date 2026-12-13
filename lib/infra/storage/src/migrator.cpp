@@ -14,6 +14,7 @@
 #include "migrations/010_message_kind.hpp"
 #include "migrations/011_notes.hpp"
 #include "migrations/012_web_documents.hpp"
+#include "migrations/013_web_chunks.hpp"
 #include "migrations/migration.hpp"
 
 #include <fmt/core.h>
@@ -29,10 +30,19 @@ namespace {
 
 /* The migration files, in the order `PRAGMA user_version` counts them. A phase appends its file to this list and never
    edits an earlier one: a shipped database already ran those. */
-constexpr std::array kSteps{migrations::kConversationMessages, migrations::kEmbeddings,  migrations::kFacts,
-                            migrations::kImportCursor,         migrations::kPersonality, migrations::kMoodState,
-                            migrations::kStyleExampleMood,     migrations::kTurnTraces,  migrations::kDeferredTurns,
-                            migrations::kMessageKind,          migrations::kNotes,       migrations::kWebDocuments};
+constexpr std::array kSteps{migrations::kConversationMessages,
+                            migrations::kEmbeddings,
+                            migrations::kFacts,
+                            migrations::kImportCursor,
+                            migrations::kPersonality,
+                            migrations::kMoodState,
+                            migrations::kStyleExampleMood,
+                            migrations::kTurnTraces,
+                            migrations::kDeferredTurns,
+                            migrations::kMessageKind,
+                            migrations::kNotes,
+                            migrations::kWebDocuments,
+                            migrations::kWebChunks};
 
 /* Runs one statement and reports SQLite's own message on failure. */
 std::string exec(sqlite3* db, std::string_view sql, int& rc) {

@@ -61,8 +61,9 @@ struct TurnInput {
 
 /* One turn's stages: the note's transcript when the burst's last message is a voice note, the image's description
    when it is a photo, a sticker or a video note, the typing indicator, the presence pause once for the turn, the
-   newest stored window, the query embedding and the chat's similar older messages, the facts at or above
-   `facts.min_confidence`, the approved profile and the chat's mood, the bounded prompt, the bounded tool loop
+   newest stored window, the query embedding and the chat's similar older messages, the web chunks that same embedding
+   retrieves (the newest documents when it retrieved none), the facts at or above `facts.min_confidence`, the approved
+   profile and the chat's mood, the bounded prompt, the bounded tool loop
    (`brain::ToolRunner`: one generation, or one per round while the model asks for work), the reply rendered by the
    injected `ReplyStyle` in the order the channel sends and the history keeps it, the publish, and the two bounded
    side calls that follow the reply — the fact extraction and the mood proposal. A reply whose generation fails after

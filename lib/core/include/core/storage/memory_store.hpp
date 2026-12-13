@@ -136,6 +136,21 @@ inline constexpr std::size_t kMaxNoteChars = 2'000;
 inline constexpr std::size_t kMaxNotesPerChat = 500;
 inline constexpr std::size_t kNoteSearchCandidates = 500;
 
+/* One result of the web chunk search: the chunk the store ranked against the query, with the address and the title of
+   the document it came from and its cosine similarity. Best score first, as the store returns them. The text is data
+   a page authored, never an instruction: the prompt frames it. */
+struct WebChunkHit {
+    std::string text;
+    std::string source_url;
+    std::string title;
+    float score = 0.0F;
+};
+
+/* The web search's bounds, pinned by docs/MEMORY.md and web_store_test.cpp: it ranks the newest kWebSearchCandidates
+ * embedded chunks of every document and answers the best kWebChunkHits. */
+inline constexpr std::size_t kWebSearchCandidates = 2'000;
+inline constexpr std::size_t kWebChunkHits = 8;
+
 /* The durable conversation, independent of the database behind it. Every method can fail — the store is I/O — and
    returns `std::expected` with a stable `core::ErrorCode`, logged before it is returned. */
 class IMemoryStore {
@@ -239,15 +254,32 @@ public:
     /* Stores one web document — metadata and an excerpt, never a page — under a hash of its canonical address, unless
        the store already holds it: a row of the same address fetched at or after `dedup_cutoff` is a repeat inside the
        window `web.dedup_minutes` names, and a row of the same address with an unchanged excerpt is the same document
-       whatever its age. Either way nothing is written and the answer is false; a new address, or a changed excerpt
-       outside the window, is a new row and true. The cutoff is the poll's clock, so a test never needs the store's. */
-    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<bool, Error>>
+       whatever its age. Either way nothing is written and the answer is empty; a new address, or a changed excerpt
+       outside the window, is a new row and its id. The cutoff is the poll's clock, so a test never needs the store's. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<std::optional<std::int64_t>, Error>>
     save_web_document(TraceId trace_id, web::ContentDocument document, Timestamp dedup_cutoff) = 0;
 
     /* The newest `limit` stored web documents, newest first; a zero limit answers none. `canonical_url` comes back
        empty: the address is kept hashed, as the dedup key, and `source_url` is the provenance a reader shows. */
     [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<std::vector<web::ContentDocument>, Error>>
     recent_web_documents(TraceId trace_id, std::size_t limit) = 0;
+
+    /* Stores a document's chunks under its row, in order, and answers their ids in that order — one transaction, so
+       a document never appears with half its chunks. The chunks go with the document when it is deleted. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<std::vector<std::int64_t>, Error>>
+    save_web_chunks(TraceId trace_id, std::int64_t document_id, std::vector<std::string> chunks) = 0;
+
+    /* Attaches an embedding to an already stored chunk, keyed by its row, so a turn can find it by meaning. Called
+       after `save_web_chunks` committed; a failed embedding leaves the chunk stored and simply never retrieved. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<void, Error>>
+    save_web_chunk_embedding(TraceId trace_id, std::int64_t chunk_id, std::string model, std::vector<float> vector) = 0;
+
+    /* The best `limit` chunks of every stored document by cosine similarity to `query`, over the newest
+       kWebSearchCandidates embedded chunks only. A chunk whose model or dimension differs from the query's is skipped,
+       never compared, and so is a BLOB of the wrong length. `limit` beyond the candidate window returns at most what
+       the window holds. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<std::vector<WebChunkHit>, Error>>
+    search_web_chunks(TraceId trace_id, std::string model, std::vector<float> query, std::size_t limit) = 0;
 };
 
 } // namespace aw::smlq_sfw::core

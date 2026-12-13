@@ -243,9 +243,10 @@ std::expected<std::unique_ptr<Graph>, int> build_graph(const core::Config& confi
             std::make_shared<infra::web::WebContentSource>(std::move(web_transport), std::move(web), graph->telemetry,
                                                            [] { return std::chrono::steady_clock::now(); });
         /* Its poller, over the same feeds and the section's dedup window: the one caller of the source until a turn
-           may name an address. One coroutine on the pool, cancelled and joined at shutdown like the retention job. */
+           may name an address. One coroutine on the pool, cancelled and joined at shutdown like the retention job. The
+           raw client goes in for the chunks' embeddings — not a generation of a turn, like the writer's. */
         graph->web_ingest = std::make_unique<WebIngest>(
-            graph->web, graph->memory, graph->bus, graph->telemetry, config.web.feeds,
+            graph->web, graph->memory, llm_client, graph->bus, graph->telemetry, config.web.feeds,
             std::chrono::minutes{config.web.dedup_minutes}, [] { return std::chrono::system_clock::now(); },
             [](std::chrono::milliseconds delay, aw::tpl::threading::CancellationToken token) {
                 return aw::tpl::threading::tasks::async_sleep(delay, token);

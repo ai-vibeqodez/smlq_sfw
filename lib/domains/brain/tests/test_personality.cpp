@@ -107,13 +107,25 @@ struct ProfileStore final : core::IMemoryStore {
         co_return std::vector<core::NoteHit>{};
     }
     /* The web documents: not what this case scripts, so a document is "stored" and the read is empty. */
-    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<bool, core::Error>>
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::optional<std::int64_t>, core::Error>>
     save_web_document(core::TraceId, core::web::ContentDocument, core::Timestamp) override {
-        co_return true;
+        co_return std::optional<std::int64_t>{1};
     }
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::vector<core::web::ContentDocument>, core::Error>>
     recent_web_documents(core::TraceId, std::size_t) override {
         co_return std::vector<core::web::ContentDocument>{};
+    }
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::vector<std::int64_t>, core::Error>>
+    save_web_chunks(core::TraceId, std::int64_t, std::vector<std::string>) override {
+        co_return std::vector<std::int64_t>{};
+    }
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<void, core::Error>>
+    save_web_chunk_embedding(core::TraceId, std::int64_t, std::string, std::vector<float>) override {
+        co_return std::expected<void, core::Error>{};
+    }
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::vector<core::WebChunkHit>, core::Error>>
+    search_web_chunks(core::TraceId, std::string, std::vector<float>, std::size_t) override {
+        co_return std::vector<core::WebChunkHit>{};
     }
 };
 

@@ -75,6 +75,7 @@ if(BUILD_TESTING)
         tests/test_traces.cpp
         tests/test_turn_intake.cpp
         tests/test_web_ingest.cpp
+        tests/test_web_chunks.cpp
     )
     # The reload watches a real file through either half of the platform watch — inotify on POSIX, a stat poll on
     # Windows — so its cases run on both.
