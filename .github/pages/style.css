@@ -135,7 +135,9 @@ a.card:hover .arrow {
 .portrait-wrap {
   margin: 0;
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.15rem;
 }
 
 .portrait {
@@ -146,6 +148,40 @@ a.card:hover .arrow {
   border-radius: 0.9rem;
   border: 1px solid var(--border);
   box-shadow: 0 12px 32px -8px var(--glow);
+}
+
+.portrait-caption {
+  max-width: 24rem;
+  text-align: center;
+}
+
+.portrait-caption p {
+  margin: 0 0 0.95rem 0;
+  font-size: 0.92rem;
+  color: var(--muted);
+  line-height: 1.55;
+}
+
+.tg-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.6rem 1.25rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--fg);
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  text-decoration: none;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+
+.tg-cta:hover {
+  background: var(--card-hover);
+  border-color: var(--accent);
+  color: var(--accent);
+  transform: translateY(-1px);
 }
 
 @media (max-width: 480px) {
