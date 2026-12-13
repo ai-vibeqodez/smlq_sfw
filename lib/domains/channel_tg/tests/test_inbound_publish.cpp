@@ -34,6 +34,13 @@ using channel_tg_test::kFriend;
 using channel_tg_test::kHusband;
 using channel_tg_test::kServerTime;
 
+/* TDLib's own fact that a post was forwarded: where it came from and when, with no source message — the channel reads
+   neither, only that the fact is there. */
+td_api::object_ptr<td_api::messageForwardInfo> forward_info() {
+    return td_api::make_object<td_api::messageForwardInfo>(
+        td_api::make_object<td_api::messageOriginUser>(static_cast<std::int64_t>(kFriend)), 1600000000, nullptr, "");
+}
+
 TEST_CASE("channel_tg: factory builds a channel and its read side over one session", "[channel_tg]") {
     auto bus = std::make_shared<aw::tobus::InProcessBus>();
     const auto parts = aw::smlq_sfw::channel_tg::create_channel(
@@ -62,6 +69,22 @@ TEST_CASE("channel_tg: updateNewMessage publishes MessageReceivedEvent", "[chann
     for (const auto& evt : f.published()) {
         REQUIRE(core::is_trace_id(evt.trace_id));
     }
+}
+
+/* A forwarded text post is accepted as before, and published with the mark that tells its words from his: the fact
+   comes from TDLib, never from the text or the sender. */
+TEST_CASE("channel_tg: a forwarded text post is published with its mark", "[channel_tg][dispatch]") {
+    Fixture f;
+    f.load_contacts({kFriend});
+    auto forwarded = f.make_msg(kChat, kFriend, "from another channel");
+    forwarded->forward_info_ = forward_info();
+    f.feed(std::move(forwarded));
+    f.feed(f.make_msg(kChat, kFriend, "his own words"));
+
+    REQUIRE(f.published().size() == 2);
+    REQUIRE(f.published().at(0).message.forwarded);
+    REQUIRE(f.published().at(0).message.text == "from another channel");
+    REQUIRE_FALSE(f.published().at(1).message.forwarded);
 }
 
 TEST_CASE("channel_tg: rejected / empty messages are not published", "[channel_tg][dispatch][RULE-CHAT-07]") {

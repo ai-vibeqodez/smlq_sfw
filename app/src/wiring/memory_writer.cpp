@@ -110,6 +110,9 @@ void MemoryWriter::start() {
             message.direction = core::MessageDirection::incoming;
             message.text = evt.message.text;
             message.created_at = evt.message.received_at;
+            /* A forwarded post keeps its mark in the kind: the row is what a prompt months later reads to know whose
+               words these are, and the channel's flag does not outlive the event. */
+            message.kind = evt.message.forwarded ? core::MessageKind::forwarded : core::MessageKind::text;
             co_await remember(store, llm, telemetry, evt.trace_id, std::move(message));
             co_return;
         });

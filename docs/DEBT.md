@@ -34,7 +34,7 @@ deleting the marker and regenerating this page in the same commit, so the row go
 | `history_importer.cpp` | `lib/infra/storage/src/history_importer.cpp:70` | the export is held and parsed whole in RAM | a streaming reader if a multi-gigabyte export binds. |
 | `sqlite_deferred_turn_store.cpp` | `lib/infra/storage/src/sqlite_deferred_turn_store.cpp:6` | a busy wait blocks a pool thread | a storage thread if it ever starves the pool. |
 | `sqlite_memory_store.cpp` | `lib/infra/storage/src/sqlite_memory_store.cpp:6` | a busy wait blocks a pool thread | a storage thread if it ever starves the pool. |
-| `sqlite_memory_store.cpp` | `lib/infra/storage/src/sqlite_memory_store.cpp:276` | application-side cosine over the newest 32 rows | a vector extension or pgvector if the window binds. |
+| `sqlite_memory_store.cpp` | `lib/infra/storage/src/sqlite_memory_store.cpp:279` | application-side cosine over the newest 32 rows | a vector extension or pgvector if the window binds. |
 | `sqlite_note_store.cpp` | `lib/infra/storage/src/sqlite_note_store.cpp:154` | a LIKE scan, ASCII case-insensitive only | an FTS5 index if the scan or Russian case binds. |
 | `sqlite_web_store.cpp` | `lib/infra/storage/src/sqlite_web_store.cpp:204` | a 2,000-chunk cosine scan in the application per turn | a vector extension when the scan binds |
 | `web_content_source.cpp` | `lib/infra/web/src/web_content_source.cpp:46` | a document-relative redirect is refused, not merged | RFC 3986's merge, if a public site ever needs it |

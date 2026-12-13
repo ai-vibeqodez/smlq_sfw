@@ -32,9 +32,10 @@ enum class MessageDirection : std::uint8_t { incoming, outgoing };
 
 /* What a stored turn is. A typed message already carries its text when it is stored; a voice note or a photo is
    stored as an empty placeholder and its normalized text — the transcript, the description — follows from the
-   feature that produced it. `text` is the kind no feature filled in, so a reader that does not know a kind's
-   spelling renders the row the way it always did. */
-enum class MessageKind : std::uint8_t { text, voice, image, sticker, video_note };
+   feature that produced it. `forwarded` is a text post the channel marked as third-party words, so a prompt renders
+   it as data and never as something he typed. `text` is the kind no feature filled in, so a reader that does not know
+   a kind's spelling renders the row the way it always did. */
+enum class MessageKind : std::uint8_t { text, voice, image, sticker, video_note, forwarded };
 
 /* One stored turn. `created_at` is the message's own date (Telegram's `date_`, UTC), not the moment it was written:
    it is the ordering and retention key. `source` is "live" for a message the bot saw and "imported" for a Telegram

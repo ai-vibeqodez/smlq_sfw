@@ -26,7 +26,7 @@ answers no backlog, and a message dated in the start-up second passes (strict `<
 ### 2. The channel publishes the fact
 
 **TgChannel** publishes
-`MessageReceivedEvent{trace_id, message: IncomingMessage{chat_id, message_id, sender_user_id, received_at, text, attachment}}`
+`MessageReceivedEvent{trace_id, message: IncomingMessage{chat_id, message_id, sender_user_id, received_at, text, attachment, forwarded}}`
 to `aw::tobus::InProcessBus`.
 
 `received_at` is the message's TDLib `date` (UTC) and `sender_user_id` is always a regular user, because the filter in
@@ -40,6 +40,12 @@ phase's transcript, the seeing phase's description. A moving image is carried by
 thumbnail of it, and a sticker that is not a still by the thumbnail of it. A phase that lifts a further rule adds its
 field with its producer, and every refusal is a named `DropReason` plus
 `media_received_total{kind,status="dropped"}` by the kind carried (`RULE-CHAT-13`, `RULE-CHAT-14`).
+
+`forwarded` is true when TDLib's `forward_info_` marked an accepted `messageText`: the post's words are a third party's,
+the writer stores the row as `kind` `forwarded` — and the History import maps an exported `forwarded_from` to the same
+kind — so the prompt renders them behind `[forwarded] ` inside the turn's frame ([MEMORY § Prompt](MEMORY.md#prompt),
+`RULE-MEMORY-07`). The mark is the only thing read from `forward_info_`: the origin's name and id are neither stored nor
+logged. A forwarded photo or voice note is not marked; it is read as that medium.
 
 The composition root's `MemoryWriter` subscribes to the same fact and stores it through `core::IMemoryStore` (an
 ordinary bus consumer, not a Brain handler: a message Brain's lane drops is still remembered, and the reply lane's gauge

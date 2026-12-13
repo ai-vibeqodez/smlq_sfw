@@ -183,6 +183,28 @@ TEST_CASE("storage: a stored kind is read back by the window and by the search",
     CHECK(hits->front().message.text == "spoken");
 }
 
+/* A forwarded post's mark is its kind: the row a live message and an import both write is read back as `forwarded`,
+   so the prompt can frame the words months later without the channel's flag. */
+TEST_CASE("storage: a forwarded row is stored and read back with its kind", "[storage][media]") {
+    ScratchStore scratch{"forwarded"};
+    auto telemetry = std::make_shared<testing::RecordingTelemetry>();
+    auto store = storage::create_memory_store(scratch.path(), telemetry);
+    REQUIRE(store);
+
+    core::MemoryMessage post = media_text(7, 2, "переслано", core::MessageKind::forwarded);
+    REQUIRE((*store)->save(testing::trace(), post).result());
+    REQUIRE((*store)->save_embedding(testing::trace(), 7, 2, "m", {1.0F, 0.0F}).result());
+
+    auto rows = (*store)->recent(testing::trace(), 7, 10).result();
+    REQUIRE(rows);
+    REQUIRE(rows->size() == 1);
+    CHECK(rows->front().kind == core::MessageKind::forwarded);
+    auto hits = (*store)->similar_messages(testing::trace(), 7, "m", {1.0F, 0.0F}, 8).result();
+    REQUIRE(hits);
+    REQUIRE(hits->size() == 1);
+    CHECK(hits->front().message.kind == core::MessageKind::forwarded);
+}
+
 /* A kind this build does not know is a row this store did not write: named by the read, never read back as `text`. */
 TEST_CASE("storage: a kind this build does not know is a schema error, not a quiet default", "[storage][media]") {
     ScratchStore scratch{"unknown-kind"};

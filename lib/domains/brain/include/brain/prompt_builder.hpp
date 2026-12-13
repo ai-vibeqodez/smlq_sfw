@@ -110,10 +110,10 @@ struct PromptRequest {
         Empty for everything else; a burst has one last message and one attachment, so it and `transcript` are never
         both set. */
     std::optional<std::string> description;
-    /* The turn's nonce: the tag of every untrusted block's frame — a transcript or a description in the window, in the
-       excerpt section and as the turn's own field, and every entry of the Web section. One per turn, so a frame's two
-       tags agree and no two turns share one; it is never logged and never a label. Empty is a rig's that frames
-       nothing: the frame is then tagged `untrusted_data_`. */
+    /* The turn's nonce: the tag of every untrusted block's frame — a transcript, a description or a forwarded post in
+       the window, in the excerpt section and as the turn's own field, and every entry of the Web section. One per turn,
+       so a frame's two tags agree and no two turns share one; it is never logged and never a label. Empty is a rig's
+       that frames nothing: the frame is then tagged `untrusted_data_`. */
     std::string nonce;
     /* Web's section, priority 5: the chunks the store retrieved for this turn, each a page's words — data, never an
        instruction — and, for a turn that retrieved none, the newest documents the store answered as the fallback.

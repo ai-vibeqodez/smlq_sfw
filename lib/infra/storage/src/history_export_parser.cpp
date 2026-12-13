@@ -113,7 +113,8 @@ constexpr std::int64_t kMinTimestampSeconds =
     std::chrono::duration_cast<std::chrono::seconds>(core::Timestamp::min().time_since_epoch()).count();
 
 /* One record of one chat: the (chat, message) pair when it has one, the UTC instant from `date_unixtime`, the
-   direction the owner id implies, and the text. Every refusal is a fixed sentence, never a field of the record. */
+   direction the owner id implies, the text, and whether the post was forwarded. Every refusal is a fixed sentence,
+   never a field of the record. */
 ExportEntry parse_message(const json& message, std::int64_t chat_id, std::optional<std::int64_t> owner,
                           std::size_t ordinal) {
     const auto fallback = fmt::format("record:{}", ordinal);
@@ -146,6 +147,12 @@ ExportEntry parse_message(const json& message, std::int64_t chat_id, std::option
     entry.message.text = std::move(text);
     entry.message.created_at = core::Timestamp{std::chrono::seconds{*date}};
     entry.message.source = "imported";
+    /* A forward's display name is the export's own and is never kept: the mark alone is stored, so the prompt frames an
+       imported forward's words exactly as it frames a live one's. */
+    if (const auto forwarded = message.find("forwarded_from");
+        forwarded != message.end() && forwarded->is_string() && !forwarded->get_ref<const std::string&>().empty()) {
+        entry.message.kind = core::MessageKind::forwarded;
+    }
     return entry;
 }
 

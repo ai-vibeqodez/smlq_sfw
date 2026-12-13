@@ -86,6 +86,37 @@ TEST_CASE("storage: an export imports with its UTC instant, text and direction",
     sqlite3_close(raw);
 }
 
+/* A forwarded post keeps its mark in the kind: the export's `forwarded_from` name is never stored, only the fact that
+   the words are a third party's — so the prompt frames an imported forward exactly as it frames a live one. */
+TEST_CASE("storage: an exported forward imports with the forwarded kind", "[storage][history]") {
+    ScratchExport scratch{"forwarded"};
+    auto telemetry = std::make_shared<RecordingTelemetry>();
+    auto store = storage::create_memory_store(scratch.database(), telemetry);
+    REQUIRE(store);
+
+    const auto messages = join({
+        message_json(1, R"("his own words")", 1577836800),
+        R"({"id":2,"type":"message","date":"2020-01-01T07:00:01","date_unixtime":"1577836801","from":"Channel",)"
+        R"("from_id":"channel123","forwarded_from":"A public channel","text":"forwarded words"})",
+    });
+    const auto path = scratch.write(export_text(messages));
+
+    auto importer = storage::create_history_importer(scratch.database(), telemetry);
+    REQUIRE(importer);
+    auto summary = (*importer)->import(trace(), path, {}).result();
+    REQUIRE(summary);
+    CHECK(summary->imported == 2);
+
+    auto rows = (*store)->recent(trace(), 7, 10).result();
+    REQUIRE(rows);
+    REQUIRE(rows->size() == 2);
+    CHECK(rows->at(0).message_id == 2);
+    CHECK(rows->at(0).text == "forwarded words");
+    CHECK(rows->at(0).kind == core::MessageKind::forwarded);
+    CHECK(rows->at(1).message_id == 1);
+    CHECK(rows->at(1).kind == core::MessageKind::text);
+}
+
 /* The file hash, not the path, is the import's identity: a second run of the same content writes nothing, under its
    own name or under a copy's. */
 TEST_CASE("storage: importing the same export twice adds nothing", "[storage][history]") {

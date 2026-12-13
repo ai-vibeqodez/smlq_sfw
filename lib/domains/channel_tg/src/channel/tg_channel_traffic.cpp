@@ -422,6 +422,10 @@ void TgChannel::handle_new_message(td_api::object_ptr<td_api::message> msg) {
     evt.message.received_at = std::chrono::sys_seconds{std::chrono::seconds{msg->date_}};
     evt.message.text = text;
     evt.message.attachment = media;
+    /* A forwarded text post is marked here, where TDLib's own fact still is: the words are a third party's, and the mark
+       is what makes the writer store the kind and the prompt frame them. Scoped to text — a forwarded photo or voice
+       note is read as that medium, never as third-party words. */
+    evt.message.forwarded = !media && msg->forward_info_ != nullptr;
 
     /* Mark as viewed — tells Telegram we've read the message; fire-and-forget */
     tel::Trace("channel_tg: view_messages chat={} msg={}", msg->chat_id_, msg->id_);

@@ -74,6 +74,33 @@ TEST_CASE("app: both conversation facts are stored with their direction and Tele
     REQUIRE(store->saved.front().source == "live");
 }
 
+/* A forwarded post keeps the channel's mark as its kind: the row is what a prompt reads months later, so the event's
+   flag must not stay in the event. An ordinary typed message is still `text`. */
+TEST_CASE("app: a forwarded post is stored with its kind", "[app][memory]") {
+    auto bus = std::make_shared<aw::tobus::InProcessBus>();
+    auto store = std::make_shared<FakeStore>();
+    auto llm = std::make_shared<FakeLlm>();
+    auto telemetry = std::make_shared<RecordingTelemetry>();
+    app::MemoryWriter writer{bus, store, llm, telemetry};
+    writer.start();
+
+    bus->publish(core::channel::MessageReceivedEvent{core::SequentialTraceIdSource::for_index(1),
+                                                     core::channel::IncomingMessage{.chat_id = 7,
+                                                                                    .message_id = 200,
+                                                                                    .sender_user_id = 11,
+                                                                                    .received_at = at(1765000002),
+                                                                                    .text = "переслано",
+                                                                                    .attachment = std::nullopt,
+                                                                                    .forwarded = true}});
+    bus->drain().wait();
+    writer.stop();
+
+    std::scoped_lock lock(store->mu);
+    REQUIRE(store->saved.size() == 1);
+    REQUIRE(store->saved.front().message_id == 200);
+    REQUIRE(store->saved.front().kind == core::MessageKind::forwarded);
+}
+
 /* A reply's id and direction come from the sent fact, and its embedding follows its save like every other message. */
 TEST_CASE("app: a delivered reply is stored as out and embedded after its save", "[app][memory][RULE-MEMORY-01]") {
     auto bus = std::make_shared<aw::tobus::InProcessBus>();

@@ -97,6 +97,8 @@ const char* kind_text(core::MessageKind kind) {
         return "sticker";
     case core::MessageKind::video_note:
         return "video_note";
+    case core::MessageKind::forwarded:
+        return "forwarded";
     case core::MessageKind::text:
         break;
     }
@@ -109,6 +111,7 @@ std::optional<core::MessageKind> parse_kind(std::string_view text) {
     if (text == "image") return core::MessageKind::image;
     if (text == "sticker") return core::MessageKind::sticker;
     if (text == "video_note") return core::MessageKind::video_note;
+    if (text == "forwarded") return core::MessageKind::forwarded;
     return std::nullopt;
 }
 

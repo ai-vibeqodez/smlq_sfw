@@ -54,6 +54,11 @@ struct IncomingMessage {
        image (a photo, a sticker, a video-note thumbnail) and nothing else; the words the turn answers with — the
        transcript, the description — are the feature's, so `text` is empty beside it until then. */
     std::optional<Attachment> attachment;
+    /* A text post the channel read as forwarded — TDLib's `forward_info_` on an accepted `messageText`. It is a mark,
+       not the forward's origin: no name, id or channel travels with it, because none is needed to frame the words and
+       none is the prompt's or a log line's business. It stays false for every media message: a forwarded photo or voice
+       note is read as that medium, not as third-party text. */
+    bool forwarded = false;
 };
 
 struct OutgoingMessage {

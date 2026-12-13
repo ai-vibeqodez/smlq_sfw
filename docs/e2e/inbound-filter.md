@@ -171,6 +171,15 @@ an `Assert` line is the delta over that case's Action; a `==` is its absolute va
   - action: no `getFile` request and no `downloadFile` request in any of the three runs
   - db: no row in `conversation_messages` for `1831`, `1832` or `1833`
 
+### E2E-CHAT-16 — A forwarded text post is published with its mark
+- **Tag:** [auto-e2e] · drive=graph · source: RULE-MEMORY-07, [MEMORY § Prompt](../MEMORY.md#prompt), [EVENT_FLOW § 2. The channel publishes the fact](../EVENT_FLOW.md#2-the-channel-publishes-the-fact)
+- **Setup:** shared ids; fresh temp DB; fake `ITdClient`: `getContacts` answered with nobody, `updateNewChat` names chat `403` `chatTypePrivate`, `updateUser` names the husband `1000` `userTypeRegular`.
+- **Action:** the fake client injects into chat `403` one `messageText` from `1000` whose TDLib message carries `forward_info_` (`message_id` `1901`, `date_` `1700000000`, text `переслано из канала`).
+- **Assert:**
+  - metrics: `tg_messages_received_total{status="accepted"} += 1`, `tg_messages_received_total{status="filtered"} += 0`
+  - log: one `Info` line `accepted msg chat=403 msg=1901`, and no drop line at any level for `message_id` `1901`
+  - db: one row in `conversation_messages` for `chat_id=403` and `message_id` `1901` with `kind` `forwarded`
+
 ## Notes
 
 - Three quoted lines carry the catalog's own ellipsis: `sender type not known yet … sender={u}`,

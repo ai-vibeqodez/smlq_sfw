@@ -1,8 +1,9 @@
 /** @file budget_prompt_builder.cpp The budget arithmetic: fixed sections capped, the window cut oldest-first by
     whole messages, the semantic excerpts, the known facts, the web pages the turn retrieved, the approved style
-    examples and the mood guidance behind it, every transcript, description and web entry framed as untrusted text, and
-    the turn's own text as the tail — the message being answered, the words of a note or the description of an image
-    behind its provenance, or the instruction of a turn that answers nothing */
+    examples and the mood guidance behind it, every transcript, description, forwarded post and web entry framed as
+    untrusted text, and the turn's own text as the tail — the message being answered, the words of a note, the
+    description of an image or a forwarded post behind its provenance, or the instruction of a turn that answers
+    nothing */
 
 #include "budget_prompt_builder.hpp"
 
@@ -113,16 +114,18 @@ std::string_view provenance(core::MessageKind kind) {
         return "[sticker] ";
     case core::MessageKind::video_note:
         return "[video note] ";
+    case core::MessageKind::forwarded:
+        return "[forwarded] ";
     case core::MessageKind::text:
         break;
     }
     return {};
 }
 
-/* Whether a stored row's words are a machine's reading of what reached the process from outside — the transcript of
-   his voice note, the description of his image — and so are framed; what he typed, what she wrote and the caption of
-   a picture she sent are their author's own words and pass as they are. An empty placeholder carries nothing to frame.
-   Forwarded posts are not told apart from typed words in the tree yet, so they take the typed path. */
+/* Whether a stored row's words are a machine's or a third party's reading of what reached the process from outside —
+   the transcript of his voice note, the description of his image, the text of a forwarded post — and so are framed;
+   what he typed, what she wrote and the caption of a picture she sent are their author's own words and pass as they
+   are. An empty placeholder carries nothing to frame. */
 [[nodiscard]] bool untrusted(const core::MemoryMessage& message) {
     return message.direction == core::MessageDirection::incoming && message.kind != core::MessageKind::text &&
            !message.text.empty();
@@ -214,6 +217,18 @@ PromptResult BudgetPromptBuilder::build(const PromptRequest& request) const {
                 own_cut = detail::estimate_tokens(detail::sanitize(*field)) > room;
                 ++result.record.fenced_blocks;
             }
+        } else if (request.current.back().forwarded && !request.current.back().text.empty()) {
+            /* A forwarded post's own words are a third party's: the turn's field is the mark in front of the frame, paid
+               from the current-message slot exactly as a transcript is — the prefix and the frame first, the words from
+               their tail inside it, never past its closing tag. */
+            const std::string prefix{provenance(core::MessageKind::forwarded)};
+            const std::size_t paid =
+                detail::estimate_tokens(prefix) + detail::estimate_tokens(detail::fence("", request.nonce));
+            const std::size_t room = own_cap > paid ? own_cap - paid : 0;
+            const std::string& words = request.current.back().text;
+            own = fmt::format("{}{}", prefix, detail::fence(words, request.nonce, room));
+            own_cut = detail::estimate_tokens(detail::sanitize(words)) > room;
+            ++result.record.fenced_blocks;
         }
     }
     const auto own_text = detail::truncate_tail(own, own_cap);
@@ -236,9 +251,16 @@ PromptResult BudgetPromptBuilder::build(const PromptRequest& request) const {
                       .fenced = fenced});
     }
     for (std::size_t index = 0; index + 1 < request.current.size(); ++index) {
-        candidates.push_back(Candidate{.message_id = request.current.at(index).message_id,
+        /* An earlier burst message that is a forwarded post is framed like a stored forwarded row: the window and the
+           burst are the same context to the model, so a third party's words are data in both. */
+        const auto& message = request.current.at(index);
+        const bool fenced = message.forwarded && !message.text.empty();
+        candidates.push_back(Candidate{.message_id = message.message_id,
                                        .role = "user",
-                                       .text = request.current.at(index).text});
+                                       .text = fenced ? fmt::format("{}{}", provenance(core::MessageKind::forwarded),
+                                                                    detail::fence(message.text, request.nonce))
+                                                      : message.text,
+                                       .fenced = fenced});
     }
 
     /* The newest suffix that fits, whole messages only: a section with no room is dropped whole, never cut. The

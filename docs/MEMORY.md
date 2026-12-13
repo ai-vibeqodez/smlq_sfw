@@ -66,8 +66,8 @@ CREATE TABLE conversation_messages (
 );
 CREATE INDEX conversation_messages_chat_time
   ON conversation_messages(chat_id, created_at DESC);
--- kind is 'text' (the default, and every row written before the column existed), 'voice', 'image', 'sticker' or
--- 'video_note'; a read of any other value is memory_schema_error, never a quiet 'text'.
+-- kind is 'text' (the default, and every row written before the column existed), 'voice', 'image', 'sticker',
+-- 'video_note' or 'forwarded'; a read of any other value is memory_schema_error, never a quiet 'text'.
 
 CREATE TABLE embeddings (
   message_row_id INTEGER PRIMARY KEY REFERENCES conversation_messages(id) ON DELETE CASCADE,
@@ -458,7 +458,8 @@ the newest 24 messages (`recent_message_limit`) and is cut **oldest first, by wh
 fit is dropped whole, never cut mid-sentence, and the drop is recorded in the prompt record along with the ids that
 were selected and the token estimate. A stored media message is rendered with its provenance — `[voice note] `,
 `[photo] `, `[sticker] `, `[video note] ` in front of its text, in the window and in the excerpt section alike — so
-the model can tell a transcript from something he typed, and a typed message carries no prefix. The turn's own field is
+the model can tell a transcript from something he typed, and a typed message carries no prefix; a stored forwarded
+post's `[forwarded] ` is the same word for third-party words. The turn's own field is
 the same idea for the message being answered: when the burst's last message is a voice note, `TurnPipeline` downloads
 its bytes through `IChannelQueries::download_media`, asks `core::media::ITranscriber` for the words and publishes
 `core::events::MediaTextEvent` before the prompt is built — so the store keeps the transcript beside the message and
@@ -516,7 +517,12 @@ characters, one draw of `std::random_device` per turn through the pipeline's inj
 so its two tags agree and no two turns share one, and never a log line or a label; one `Debug` line per turn whose
 prompt carries a frame, `brain: prompt fenced trace={t} blocks={n}`, records how many. What he typed and what she
 wrote — the caption of her own photo included — is not framed, and an empty placeholder is not either: there is
-nothing to frame. A forwarded post is not told apart from typed words in this build, so it takes the typed path.
+nothing to frame. A forwarded text post is told apart by the channel's own mark — TDLib's `forward_info_` on an
+accepted `messageText`, carried as `IncomingMessage::forwarded`, never the forward's name or id — so the memory writer
+stores the row as `kind` `forwarded` (and the History import maps an exported `forwarded_from` to the same kind); the
+builder renders it `[forwarded] ` in front of its frame in the window and the excerpt section, in front of the earlier
+burst messages' frames, and in front of the turn's own frame — the prefix and the frame are paid first and the words
+keep what is left, from their end. A forwarded photo or voice note is not marked: it is read as that medium.
 
 ### Prompt budget
 
@@ -749,8 +755,9 @@ the id it answers, the chunks stored in order, their vectors, the cosine ranking
 skips, the 2,000-chunk window and the cascade, and `app/tests/test_web_chunks.cpp` the chunker's size, overlap,
 code-point bound and 16-chunk cap, the five-document pass, the embedding failure that leaves its chunk and the
 client-less poll; `media_store_test.cpp` the media text's attach —
-the placeholder updated, the race's insert, one row per chat — the kind both reads return, the refusal of a kind this
-build does not know, and the column's own step with its `down`; `mood_store_test.cpp` the mood row's round trip, one row per chat, the replacing write and a
+the placeholder updated, the race's insert, one row per chat — the kind both reads return, a forwarded row's kind, the
+refusal of a kind this build does not know, and the column's own step with its `down`; `mood_store_test.cpp` the mood
+row's round trip, one row per chat, the replacing write and a
 row the store cannot date; `lib/domains/brain/tests/test_mood.cpp` the neutral baseline, the label thresholds, the
 fractional return toward it, the clamps at every bound, one write per update, the determinism of the same signal, the
 persisted row across an engine reload, the Warn for a row this build cannot use and the two counters;
@@ -763,8 +770,9 @@ from its description behind its image's word, a description that paints no messa
 the provenance line and inside the frame; `test_prompt_fence.cpp` the sanitizing (the control tokens, the escaping
 and its order, the C0 controls), the frame's rule line and nonce-tagged tags, the production nonce source's format
 and per-turn difference, the three places a transcript or a description is framed and the author's words that are
-not, a long description cut inside its frame and a framed window row dropped whole, and two turns drawing two
-nonces with one `Debug` line each; `test_prompt_web.cpp` the web section's frame around a chunk's title and words
+not, a forwarded post framed in the window, the excerpt section, the burst and the turn's own field behind
+`[forwarded] `, a long description or forward cut inside its frame and a framed window row dropped whole, and two
+turns drawing two nonces with one `Debug` line each; `test_prompt_web.cpp` the web section's frame around a chunk's title and words
 behind its source address, a forged tag and an instruction kept as text in a chunk and in a fallback document, the
 chunks outranking the documents, the priority between the facts and the style examples, a chunk dropped whole with the
 count and the cut in the record, the fallback documents framed three at most and cut to 2,000 code points, and the
@@ -789,7 +797,7 @@ store is asked with, the below-floor fact that stays out of the prompt, and the 
 `lib/infra/llm/tests/facts_schema_test.cpp` the facts request and the one-JSON-object answer;
 `lib/infra/llm/tests/embedding_test.cpp` the embedding request, the dimension pin and every rejection;
 `lib/infra/storage/tests/history_import_test.cpp` the export's digest, its UTC instant and direction, the batch and
-its cursor, the idempotent rerun, the resume, the quarantine and the embedding hook;
+its cursor, the idempotent rerun, the resume, the quarantine, an exported forward's kind and the embedding hook;
 `app/tests/test_import_history.cpp` `--import-history`'s summary record and the no-channel-start-on-failure
 path;
 `app/tests/cli_test.cpp` the flag's two forms and its usage refusal;
