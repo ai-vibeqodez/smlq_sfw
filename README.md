@@ -81,8 +81,8 @@ Every other way to run — the release image, the development container, the Wir
 - [Composition](docs/COMPOSITION.md) — constructor injection, the current seams, and the two halves of `app/`
 - [The model client](docs/LLM.md) — the reply contract, its retries and error codes, the embeddings and the speech client
 - [Configuration](docs/CONFIGURATION.md) — the config files, every key, default, validation rule, and secret policy
-- [Deployment](docs/DEPLOYMENT.md) — the ways to run, the release image in Compose with a model server, first login, proxy, and session storage
-- [Memory](docs/MEMORY.md) — the conversation database, its schema and retention, and the bounded reply prompt
+- [Deployment](docs/DEPLOYMENT.md) — the ways to run, the release image in Compose with a model server, first login, proxy, session storage, and backups and restore
+- [Memory](docs/MEMORY.md) — the conversation database, its schema, retention and nightly backup, and the bounded reply prompt
 - [Running locally](docs/LOCAL.md) — the bot built on the host, the development container, and a host-run bot against the WireMock double or a containerised model server
 - [Docker Compose](docs/DOCKER.md) — the scenarios and their rules, the overlays, profiles and external services, the observability dashboards
 - [Runtime](docs/RUNTIME.md) — CLI flags, build metadata, exit codes, logs, health, and metrics

@@ -7,6 +7,7 @@ aw_smlq_sfw__add_domain(storage
         src/sqlite_audit_store.cpp
         src/sqlite_deferred_turn_store.cpp
         src/migrator.cpp
+        src/sqlite_backup.cpp
         src/sqlite_memory_store.cpp
         src/sqlite_mood_store.cpp
         src/sqlite_note_store.cpp
@@ -18,6 +19,7 @@ aw_smlq_sfw__add_domain(storage
     TEST_SOURCES
         tests/attitude_store_test.cpp
         tests/audit_store_test.cpp
+        tests/backup_test.cpp
         tests/deferred_store_test.cpp
         tests/history_import_test.cpp
         tests/media_store_test.cpp

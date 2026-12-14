@@ -66,6 +66,16 @@ int run_configured(const core::Config& config, ChannelFactory channel_factory, S
                                             if (ep) tel::Error("app: retention failed: {}", wiring::describe(ep));
                                         });
 
+    /* The nightly backup, the same shape: it sleeps to local 02:00 and, awake, copies and rotates. Nothing it does
+       publishes an event, so its cancellation is the ordinary end of the run's background work, and a copy that is
+       already under way is waited for rather than cut. */
+    aw::tpl::threading::CancellationTokenSource backup_cancel;
+    aw::tpl::threading::tasks::TaskGroup backup_tasks;
+    aw::tpl::threading::tasks::co_spawn(backup_tasks, graph->backup->run(backup_cancel.token()),
+                                        [](std::exception_ptr ep) {
+                                            if (ep) tel::Error("app: backup failed: {}", wiring::describe(ep));
+                                        });
+
     /* The queue's due-time tick: one coroutine that reads the rows the sleep gate stored and publishes the turns that
        answer them. It runs after Brain's handler is subscribed, and the shutdown cancels it before Brain stops, so the
        turn a last pass published is still served. */
@@ -155,10 +165,13 @@ int run_configured(const core::Config& config, ChannelFactory channel_factory, S
     tel::Info("app: bus drained");
     graph->channel->stop().wait();
     /* The writer's subscriptions go before the final drain, so every delivery they spawned is finished by the time
-       the run returns; the retention coroutine is asleep for hours and is cancelled, not waited out. */
+       the run returns; the two nightly jobs are asleep for hours and are cancelled, not waited out — a copy or a delete
+       that has already started finishes, which is why those are the two steps here that can take a moment. */
     graph->memory_writer->stop();
     retention_cancel.cancel();
     retention_tasks.wait();
+    backup_cancel.cancel();
+    backup_tasks.wait();
     /* A start() that was still in flight may only now fail, and its handler writes the run state: waiting for the
        guard is what keeps it off a frame that is going away. It is normally finished long before. */
     start_guard.wait();

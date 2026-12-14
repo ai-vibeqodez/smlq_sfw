@@ -78,6 +78,7 @@ add_executable(${PROJECT_NAME}_e2e_tests EXCLUDE_FROM_ALL
     ${PROJECT_SOURCE_DIR}/lib/domains/brain/tests/test_facts.cpp
     ${PROJECT_SOURCE_DIR}/lib/domains/brain/tests/test_facts_prompt.cpp
     ${PROJECT_SOURCE_DIR}/app/tests/test_memory_writer.cpp
+    ${PROJECT_SOURCE_DIR}/app/tests/test_backup.cpp
     ${PROJECT_SOURCE_DIR}/app/tests/test_retention.cpp
     # The picture cases over the production ComfyUI client and its scripted transport (docs/e2e/photos.md).
     ${PROJECT_SOURCE_DIR}/lib/infra/comfy/tests/comfy_test.cpp

@@ -8,10 +8,12 @@ add_library(${PROJECT_NAME}_app STATIC
     src/personality.cpp
     src/runtime.cpp
     src/traces.cpp
+    src/wiring/backup.cpp
     src/wiring/graph.cpp
     src/wiring/logging.cpp
     src/wiring/memory_writer.cpp
     src/wiring/retention.cpp
+    src/wiring/schedule.cpp
     src/wiring/signals.cpp
     src/wiring/turn_intake.cpp
     src/wiring/web_ingest.cpp
@@ -67,6 +69,7 @@ if(BUILD_TESTING)
         tests/config_loader_test.cpp
         tests/config_reload_test.cpp
         tests/runtime_shutdown_test.cpp
+        tests/test_backup.cpp
         tests/test_readiness.cpp
         tests/test_approve_personality.cpp
         tests/test_import_history.cpp

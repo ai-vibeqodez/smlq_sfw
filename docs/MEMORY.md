@@ -12,7 +12,7 @@ One SQLite file, `storage.path` in the config:
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `storage.path` | `/var/lib/smlq/db/state.sqlite3` | The one database file. Compose mounts the `db_data` volume at `/var/lib/smlq/db`, so a backup and a restore stay one file. |
+| `storage.path` | `/var/lib/smlq/db/state.sqlite3` | The one database file. Compose mounts the `db_data` volume at `/var/lib/smlq/db`, so the nightly backup beside it ([§ Backups](#backups)) and a restore stay one file. |
 | `storage.retention_days` | `365` | Raw messages kept, by their own Telegram date; the nightly cleanup deletes what is older. |
 | `storage.trace_retention_days` | `7` | Debug-journal rows kept, by the store's own UTC clock; the same nightly cleanup deletes what is older ([Runtime § Turn traces](RUNTIME.md#turn-traces)). |
 
@@ -358,6 +358,37 @@ wrong hour. This job deletes raw messages only; the embeddings cascade with thei
 keep their own retention — the notes are deliberately not message memory and survive it ([§ Notes](#notes)). The same
 wake-up also calls the trace prune with `now - storage.trace_retention_days`: one `DELETE` through its own
 connection, one `Info` line with the count, and a failure is one `Warn` that never stops the message cleanup.
+
+## Backups
+
+The backup is one file: a copy of the one SQLite file the conversation lives in ([§ The database](#the-database)). No
+dump, no export and no second format — what a restore opens is a database the store reads as it is.
+
+The app's `BackupJob` sleeps to the next **local 02:00** and copies `storage.path` into `backups/` beside it, on the
+same volume. It runs an hour before the cleanup, so a night's backup holds the messages that night's cleanup deletes,
+and its clock, calendar and sleeper are the retention job's own seams: the host's zone
+(`platform::local_calendar`) decides the hour and the date in the name, never the host's UTC offset. The copy is
+SQLite's: `VACUUM INTO`, one consistent snapshot that includes whatever the WAL still holds, so it is never a byte copy
+of a file a writer is mid-transaction on. It is read-only on the source — a backup never migrates or writes the file it
+copies — and it is integrity-checked before it counts: `PRAGMA integrity_check` over the copy, and only an `ok` lets the
+file be renamed out of the `.part` name it was written under.
+
+- **Rotation.** One backup per date, named `<database stem>-YYYY-MM-DD.sqlite3`. The newest seven days are kept, and
+  so are the newest four Sundays whatever their age: seven daily and four weekly backups. The rotation reads only names
+  this job wrote and deletes nothing else in the directory; a `.part` file is removed, because it is what a crash left
+  of an unfinished copy and never a backup.
+- **Room on the volume.** Before a copy starts the job compares the database's own size with the volume's available
+  space. Not enough room is one `Warn` and a skipped night, never a half-written backup.
+- **A night that failed.** A copy the check refused is `memory_schema_error` and a copy that could not be made is
+  `storage_unavailable`; either is one `Error` line, the file is not renamed into its slot, and the rotation does not
+  run, so every night before it stays exactly as it was.
+- **A night that was already backed up.** Starting again the same night finds the date's file in place and copies
+  nothing.
+
+The restore is the drill: stop the bot, copy a backup file into the place `storage.path` names, start the bot again —
+[Deployment § Backups and restore](DEPLOYMENT.md#backups-and-restore) is the command, and the one file it copies is the
+one this section names. `app/tests` runs the same drill: a backup is copied into a directory of its own, opened through
+the store, and the conversation is read back.
 
 ## History import
 
@@ -885,7 +916,9 @@ tables are the channel's own — it asks `core::IAuditStore` and never `IMemoryS
   (`brain: web in prompt`); the poll's chunk failures are `WEB_CHUNKS_UNSTORED` and `WEB_CHUNK_UNEMBEDDED`, one `Warn`
   each naming the chunk's place and the code. Message text is never logged, and no chat or user id
   becomes a metric label.
-- The retention result is one `Info` line with the removed count.
+- The retention result is one `Info` line with the removed count. A backed-up night is two: `backup: wrote
+  <name> verified` after the rename, then `backup: rotation removed=<n>`; a night that could not run is one `Warn`
+  (`backup: skipped …`) or one `Error` (`backup: copy failed [<code>]: …`), and never a rotation.
 - The observability profile's dashboard has a panel per outcome of the embedding call and one each for the search
   latency and its hits, so a reply without recall is visible without the log
   ([DOCKER § Observability profile](DOCKER.md#observability-profile)).
@@ -957,6 +990,11 @@ path;
 `app/tests/test_memory_writer.cpp` the two directions, the embedding-after-save order, the failed write, the media
 text's attach-then-embed order, a failed attach's one Warn, the empty placeholder that is stored without an
 embedding and the embedding half History import binds; `app/tests/test_retention.cpp` the next local 03:00 and the cutoff;
+`lib/infra/storage/tests/backup_test.cpp` the copy a live database's WAL is still holding, the integrity check
+that refuses a file which is not a database, and the copy that fails and leaves nothing behind; `app/tests/test_backup.cpp`
+the nightly copy and its two `Info` lines, the rotation's seven daily and four weekly files and the files it never
+touches, a copy that failed leaving the rotation as it was, the skipped night at the ceiling, the night already
+backed up, and the restore drill;
 `lib/infra/storage/tests/personality_store_test.cpp` the newest approved profile with its examples and their mood
 tags, the untagged default of a row written before the column, the append-only refusal of a reused version number and
 a row this build cannot date;

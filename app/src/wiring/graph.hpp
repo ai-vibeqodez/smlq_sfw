@@ -8,6 +8,7 @@
 #include "brain/orchestrator.hpp"
 #include "brain/proactive.hpp"
 #include "config_reload.hpp"
+#include "wiring/backup.hpp"
 #include "wiring/memory_writer.hpp"
 #include "wiring/retention.hpp"
 #include "wiring/turn_intake.hpp"
@@ -45,8 +46,9 @@ struct RunState {
 
 /* The collaborators one run owns, in the order the shutdown disposes of them: the web poll, the deferred tick, the
    proactive tick and the turn intake are cancelled before the orchestrator stops, the orchestrator stops before the bus
-   drains, the tool executor's photo jobs end next, the writer's subscriptions are cancelled before the final drain, the
-   channel stops last, and the root's channel-error subscription is cancelled after the final drain. */
+   drains, the tool executor's photo jobs end next, the writer's subscriptions and the two nightly jobs are finished
+   before the final drain, the channel stops last, and the root's channel-error subscription is cancelled after the
+   final drain. */
 struct Graph {
     std::shared_ptr<core::ITelemetry> telemetry;
     std::shared_ptr<aw::tobus::IEventBus> bus;
@@ -92,16 +94,19 @@ struct Graph {
        subscription, cancelled by the root before the bus is drained. */
     std::unique_ptr<TurnIntake> turn_intake;
     std::unique_ptr<MemoryWriter> memory_writer;
+    /* The nightly cleanup, and the nightly backup of the file that cleanup edits: both sleep to their own local hour
+       on the host's calendar, and both are cancelled and joined at shutdown. */
     std::unique_ptr<RetentionJob> retention;
+    std::unique_ptr<BackupJob> backup;
     /* The debug journal's writer, when it could be opened; null means the run is simply untraced. Declared after the
        orchestrator so the brain stops before the queue is drained, and stopped explicitly in runtime.cpp. */
     std::shared_ptr<core::ITurnTraceWriter> trace_writer;
     std::optional<aw::tobus::Subscription> channel_errors;
 };
 
-/* Builds the whole graph — telemetry, the bus, the conversation store, the deferred queue, the writer and retention
-   job, the channel, the root's channel-error reaction, the LLM client, the image generator and the orchestrator —
-   without starting anything. Returns the
+/* Builds the whole graph — telemetry, the bus, the conversation store, the deferred queue, the writer, the retention
+   and backup jobs, the channel, the root's channel-error reaction, the LLM client, the image generator and the
+   orchestrator — without starting anything. Returns the
    exit code on failure: kExitConfig when the metrics endpoint cannot be bound or libcurl cannot start, kExitFatal
    when the channel factory returns nothing or the database cannot be opened or migrated. */
 [[nodiscard]] std::expected<std::unique_ptr<Graph>, int>

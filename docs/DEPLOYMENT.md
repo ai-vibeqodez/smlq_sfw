@@ -89,6 +89,44 @@ The session directory contains `td.binlog` and the Telegram authorization key. A
 
 TDLib never re-keys a session. Starting a directory with another key, or switching between a key and the default, fails with exit `2`. To migrate, move the directory aside, start again, authenticate, and remove the old directory only after verifying the new session.
 
+## Backups and restore
+
+The bot backs its own conversation up: once a night, at local 02:00, a copy of the one database file lands in
+`backups/` beside it on `db_data`. The copy is SQLite's `VACUUM INTO`, so it is consistent while the bot runs, and it is
+integrity-checked before it counts; the newest seven days are kept, and the newest four Sundays with them —
+[Memory § Backups](MEMORY.md#backups). Nothing an operator does makes one, and nothing else is in it: the session
+directory (`telegram.tdlib_db_path`) is a credential rather than history and the speech cache is rebuilt on demand
+([Docker Compose](DOCKER.md#development-and-production-compose)). The backup lives on the same volume as the database,
+so a volume that is lost takes both: copy `db_data` off the host if the history matters more than the disk.
+
+The last night's outcome is in the directory and in the log:
+
+```bash
+docker compose --project-directory . -f docker/compose.yml exec smlq_sfw ls -l /var/lib/smlq/db/backups
+docker compose --project-directory . -f docker/compose.yml logs smlq_sfw | grep 'backup:'
+```
+
+A `backup: wrote … verified` `Info` line is a night that succeeded; a `backup: skipped` `Warn` (no room on the volume,
+today's file already there, the directory unusable) or a `backup: copy failed` `Error` is a night that did not, and
+the files before it are then the newest ones. A failed night never touches what the earlier nights produced.
+
+**Restore.** Stop the bot, put a backup in the database's place, start it again:
+
+```bash
+docker compose --project-directory . -f docker/compose.yml stop smlq_sfw
+docker compose --project-directory . -f docker/compose.yml run --rm --no-deps --entrypoint sh smlq_sfw \
+  -c 'cp /var/lib/smlq/db/backups/state-2025-12-09.sqlite3 /var/lib/smlq/db/state.sqlite3 && rm -f /var/lib/smlq/db/state.sqlite3-wal /var/lib/smlq/db/state.sqlite3-shm'
+docker compose --project-directory . -f docker/compose.yml up -d
+```
+
+The restored file stands alone: the `-wal` and `-shm` files of the database it replaces are removed with it, because
+SQLite would replay them onto the restored file. A backup taken by an older image migrates on the first start, like
+any other database this build opens, and a backup taken by a newer one is refused with exit `3` — the code itself says
+so. The same steps on the host are the two `cp`s against the `db_data` mountpoint.
+
+The drill is the same command: `app/tests` copies a backup into a directory of its own, opens it through the store and
+reads the conversation back, so the file a night wrote is known to restore before it is ever needed.
+
 ## Health check
 
 Two questions, two answers: **liveness** is `/health`, and **readiness** is `/ready` ([health endpoint](RUNTIME.md#health-endpoint)).

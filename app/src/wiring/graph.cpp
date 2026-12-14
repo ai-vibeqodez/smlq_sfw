@@ -16,6 +16,7 @@
 #include "platform/local_time.hpp"
 #include "speech/speech_transcriber.hpp"
 #include "speech/wyoming_tts_client.hpp"
+#include "storage/backup.hpp"
 #include "storage/deferred_turn_store.hpp"
 #include "storage/history_importer.hpp"
 #include "storage/memory_store_factory.hpp"
@@ -32,6 +33,7 @@
 
 #include <chrono>
 #include <exception>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <utility>
@@ -299,6 +301,18 @@ std::expected<std::unique_ptr<Graph>, int> build_graph(const core::Config& confi
             return infra::storage::prune_turn_traces(path, cutoff, *telemetry);
         },
         [] { return std::chrono::system_clock::now(); }, platform::local_calendar, platform::local_time_to_unix,
+        [](std::chrono::milliseconds delay, aw::tpl::threading::CancellationToken token) {
+            return aw::tpl::threading::tasks::async_sleep(delay, token);
+        });
+    /* The nightly backup of that same file, into `backups/` beside it: one VACUUM INTO through the storage module's own
+       connection, verified before it is renamed into place. A copy that fails costs the night and nothing else. */
+    graph->backup = std::make_unique<BackupJob>(
+        std::filesystem::path{config.storage.path},
+        [path = config.storage.path](const std::filesystem::path& destination) {
+            return infra::storage::backup_database(path, destination.string());
+        },
+        available_space, [] { return std::chrono::system_clock::now(); }, platform::local_calendar,
+        platform::local_time_to_unix,
         [](std::chrono::milliseconds delay, aw::tpl::threading::CancellationToken token) {
             return aw::tpl::threading::tasks::async_sleep(delay, token);
         });

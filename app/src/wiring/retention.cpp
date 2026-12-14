@@ -1,4 +1,4 @@
-/** @file retention.cpp next_daily_run and the cleanup loop */
+/** @file retention.cpp The cleanup loop: at local 03:00, delete what the two retention windows no longer keep */
 
 #include "wiring/retention.hpp"
 
@@ -16,40 +16,12 @@ namespace aw::smlq_sfw::app::wiring {
 namespace {
 
 constexpr int kRetentionHour = 3;
-constexpr std::chrono::hours kOneDay{24};
-
-std::chrono::system_clock::time_point fallback(std::chrono::system_clock::time_point now) {
-    return now + kOneDay;
-}
 
 } // namespace
 
-std::chrono::system_clock::time_point next_daily_run(std::chrono::system_clock::time_point now, int hour,
-                                                     const local_calendar_fn& local, const local_to_unix_fn& to_unix) {
-    const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(now.time_since_epoch()).count();
-    const auto local_now = local(seconds);
-    if (!local_now) return fallback(now);
-
-    auto target = *local_now;
-    target.hour = hour;
-    target.minute = 0;
-    target.second = 0;
-    const auto today = to_unix(target);
-    if (!today) return fallback(now);
-    const std::chrono::system_clock::time_point at_today{std::chrono::seconds{*today}};
-    if (at_today > now) return at_today;
-
-    /* The day after: the calendar field carries and the host's mktime normalises a month end. */
-    auto tomorrow = target;
-    tomorrow.day += 1;
-    const auto next = to_unix(tomorrow);
-    if (!next) return fallback(now);
-    return std::chrono::system_clock::time_point{std::chrono::seconds{*next}};
-}
-
 RetentionJob::RetentionJob(std::shared_ptr<core::IMemoryStore> store, int retention_days, int trace_retention_days,
                            trace_prune_fn prune_traces, system_clock_fn now, local_calendar_fn local,
-                           local_to_unix_fn to_unix, retention_sleep_fn sleep)
+                           local_to_unix_fn to_unix, sleep_fn sleep)
     : store_(std::move(store)),
       retention_days_(retention_days),
       trace_retention_days_(trace_retention_days),

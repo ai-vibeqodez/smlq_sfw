@@ -470,9 +470,9 @@ container, set `metrics_bind` to `0.0.0.0:9090`; `docker/compose.local.yml` publ
 `run_configured` starts in dependency order and stops in the reverse. Start: the logging sinks, the graph (telemetry,
 the bus, the conversation store, the deferred queue, the trace writer, the channel, the root's channel-error
 subscription, the model client and its tracing wrapper, the prompt source, Brain's handlers, the proactive engine and
-the queue's tick, the turn intake, the writer, the retention job and the web poll), the reload watcher,
-`--import-history`'s command, the writer's and Brain's subscriptions, the nightly cleanup, the queue's first read, the
-proactive tick and the web poll's first sleep, and the channel last.
+the queue's tick, the turn intake, the writer, the retention and backup jobs and the web poll), the reload watcher,
+`--import-history`'s command, the writer's and Brain's subscriptions, the nightly cleanup, the nightly backup, the
+queue's first read, the proactive tick and the web poll's first sleep, and the channel last.
 
 Shutdown is the order [runtime.cpp](../app/src/runtime.cpp) encodes and
 [Domain boundaries § Semantics that shape the code](DOMAIN_BOUNDARIES.md#semantics-that-shape-the-code) explains:
@@ -482,7 +482,7 @@ the deferred tick's, joined, so the turn its last pass published is served by a 
 poll's, so no stored document is published after its readers stop → the **turn intake's `stop()`**, so no request is published after the turn handler's subscription is gone → Brain's
 `stop()` (which joins its lane and delivers what it published on the way out) → the tool executor's `stop()`, which
 cancels and joins every photo job a turn left running, the last publisher of a photo or voice command → the trace
-writer → the reload thread → the bus's `drain()` → `channel->stop()` → the writer's subscriptions → the retention coroutine → the
+writer → the reload thread → the bus's `drain()` → `channel->stop()` → the writer's subscriptions → the retention coroutine and the backup job → the
 start guard → one last `drain()` and the channel-error subscription. A stop that ran in another order would leave a
 publisher working after its consumer was gone.
 
