@@ -28,7 +28,7 @@ x-llama-healthcheck: &llama-healthcheck
 
 # The embedding server: the same image, its own GGUF, and a context sized for one message rather than a reply.
 # `--embedding` restricts it to embedding use, and `/v1/embeddings` needs a pooling other than `none`, so `mean` is
-# stated rather than inherited. `--alias` is the name llm.embedding_model sends and every stored vector carries.
+# stated rather than inherited. `--alias` is the name the first embedding provider sends and every stored vector carries.
 x-embed-command: &embed-command
   ["--host", "0.0.0.0", "--port", "6969", "--ctx-size", "2048", "-b", "2048", "-ub", "2048",
    "--embedding", "--pooling", "mean",

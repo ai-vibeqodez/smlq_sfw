@@ -39,7 +39,7 @@ struct MediaConfig {
     /* How much of the model's description of an image reaches the prompt: cut at the adapter, at a code-point
        boundary, because a prompt is a budget and the description is the one part of it the model writes. */
     std::uint32_t description_max_chars = 2000;
-    /* The model the describer asks the reply server for, sent as `model`. Empty means `llm.model` — the reply server
+    /* The model the describer asks the reply server for, sent as `model`. Empty means the primary chat provider's model — the reply server
        loads one model and its projector, so a second name would be a config that names a model the server has not. */
     std::string vision_model;
 };

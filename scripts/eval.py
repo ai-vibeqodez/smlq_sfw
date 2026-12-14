@@ -135,17 +135,23 @@ def _merge(base: dict[str, Any], child: dict[str, Any]) -> dict[str, Any]:
 
 
 def load_model_config(path: pathlib.Path) -> dict[str, Any]:
-    """The three settings the harness reads; the rest of the config (secrets included) is never touched."""
+    """The first chat provider's endpoint and model, plus the persona; the rest (secrets included) is never touched."""
     document = _load_document(path)
     llm = document.get("llm")
     if not isinstance(llm, dict):
         raise HarnessError(f"'{path}' has no llm section")
-    for key in ("endpoint", "model", "system_prompt"):
-        if not isinstance(llm.get(key), str) or not llm[key]:
-            raise HarnessError(f"'{path}': llm.{key} must be a non-empty string")
+    providers = llm.get("providers")
+    if not isinstance(providers, list) or not providers or not isinstance(providers[0], dict):
+        raise HarnessError(f"'{path}': llm.providers must hold at least one provider")
+    provider = providers[0]
+    for key in ("endpoint", "model"):
+        if not isinstance(provider.get(key), str) or not provider[key]:
+            raise HarnessError(f"'{path}': llm.providers[0].{key} must be a non-empty string")
+    if not isinstance(llm.get("system_prompt"), str) or not llm["system_prompt"]:
+        raise HarnessError(f"'{path}': llm.system_prompt must be a non-empty string")
     return {
-        "endpoint": llm["endpoint"].rstrip("/"),
-        "model": llm["model"],
+        "endpoint": provider["endpoint"].rstrip("/"),
+        "model": provider["model"],
         "system_prompt": llm["system_prompt"],
     }
 

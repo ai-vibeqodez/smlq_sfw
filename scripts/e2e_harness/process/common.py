@@ -52,7 +52,17 @@ def completions() -> list[dict]:
 
 
 def reply_attempts() -> list[dict]:
-    return [request for request in completions() if "response_format" not in body(request)]
+    """The reply completions alone: a schema tail carries response_format, and recall's query rewrite carries its
+    fixed instruction instead of the persona."""
+    result = []
+    for request in completions():
+        if "response_format" in body(request):
+            continue
+        messages = body(request).get("messages", [])
+        if messages and str(messages[0].get("content", "")).startswith("Перепиши последнюю строку"):
+            continue
+        result.append(request)
+    return result
 
 
 def reply(sandbox: support.Sandbox, timeout: float = 60.0) -> str:

@@ -26,8 +26,12 @@ namespace aw::smlq_sfw::infra::llm {
 
 class CompletionStream {
 public:
-    CompletionStream(core::TraceId trace_id, aw::tpl::threading::CancellationToken cancel,
-                     core::llm::delta_fn on_delta);
+    CompletionStream(core::TraceId trace_id, aw::tpl::threading::CancellationToken cancel, core::llm::delta_fn on_delta,
+                     std::string provider);
+
+    /* Whether any text reached the callback. A provider fallback is safe only before the first piece, since a stream
+       cannot take back what the caller has already seen. */
+    [[nodiscard]] bool delivered_text() const noexcept { return chunks_ > 0; }
 
     /* The body as it arrives. False ends the call at once: the sentinel was read, the token fired, a chunk was
        refused, the body crossed its ceiling, or the callback threw. Never throws — it runs inside libcurl's C write
@@ -49,6 +53,7 @@ private:
     core::TraceId trace_id_;
     aw::tpl::threading::CancellationToken cancel_;
     core::llm::delta_fn on_delta_;
+    std::string provider_;
     http::SseReader reader_;
     std::string text_;
     std::string finish_reason_;

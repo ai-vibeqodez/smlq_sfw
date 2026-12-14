@@ -145,10 +145,12 @@ def config_06_endpoints(sandbox: support.Sandbox) -> None:
         assert "http_mock.endpoint" in console, form
         assert "u:p" not in console
     result = _exit(sandbox, {"telegram.husband_user_id": 1000, "llm.use_mock": False,
-                             "llm.endpoint": "http://u:p@127.0.0.1:6969"})
+                             "llm.providers": [{"name": "local-gemma",
+                                                "endpoint": "http://u:p@127.0.0.1:6969",
+                                                "model": "gemma-3-12b-it-abliterated.q4_k_m.gguf"}]})
     console = (result.stdout or "") + (result.stderr or "")
     assert result.returncode == 1
-    assert "llm.endpoint" in console
+    assert "llm.providers[0].endpoint" in console
     assert "u:p" not in console
 
 
@@ -191,7 +193,9 @@ def _reload_start(sandbox: support.Sandbox, prompt: str, model: str) -> None:
         "metrics_bind": "127.0.0.1:9090",
         "telegram.husband_user_id": 1000,
         "llm.system_prompt": prompt,
-        "llm.model": model,
+        "llm.providers": [{"name": "local-gemma",
+                            "endpoint": "http://llama-server-cpu:6969",
+                            "model": model}],
         "logging.level": "INFO",
         "brain.live_reply": False,  # one message per reply: the cases count a turn by its reply
     })
@@ -287,7 +291,7 @@ def config_09_reload_applies(sandbox: support.Sandbox) -> None:
 def config_10_restart_only(sandbox: support.Sandbox) -> None:
     _reload_start(sandbox, "P1", "m1")
     _wait_reply_count(sandbox, 1)
-    _edit_config(sandbox, lambda d: d["llm"].__setitem__("model", "m2"))
+    _edit_config(sandbox, lambda d: d["llm"]["providers"][0].__setitem__("model", "m2"))
     _wait_result(sandbox, "restart_only")
     _wait_reply_count(sandbox, 2)
     models = [json.loads(request["request"]["body"])["model"] for request in reply_attempts()]

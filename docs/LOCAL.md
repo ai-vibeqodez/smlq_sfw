@@ -80,7 +80,7 @@ port the scenario publishes, which is what `voice.endpoint` names in `app/config
 and the host bot with `app/config.local-wiremock.json`, the second the development container beside it with
 `app/config.local-docker-wiremock.json` (copy both templates first). Both set `llm.use_mock` to `true`; the host bot
 reaches the double on `http://127.0.0.1:8080`, the container one as `http://http-mock:8080` (the base default), and
-`llm.endpoint` keeps naming the real server, so going back to a model is one boolean. The double answers both the
+the `llm.providers` and `llm.embedding_providers` arrays keep naming the real servers, so going back to a model is one boolean. The double answers both the
 completion and the embedding call; the reranker stays off while `llm.use_mock` is on. The two files differ only in that endpoint because the host and the container
 reach the double by different names.
 

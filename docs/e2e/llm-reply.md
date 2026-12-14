@@ -116,13 +116,14 @@ count is read from the double's own log; a case whose signals are only the outbo
 - **Tag:** [auto-e2e] · drive=process · source: [LLM § Embeddings](../LLM.md#embeddings),
   [LOCAL § Test double](../LOCAL.md#test-double-for-http-services), [RULE-MEMORY-05](../DOMAIN_RULES.md#memory--what-is-remembered-and-how-the-reply-uses-it)
 - **Setup:** `app/config.local-wiremock.json` (`llm.use_mock=true` routes the embedding call to the double too); fresh DB;
-  `metrics_bind=127.0.0.1:9090`; `brain.live_reply=false`; `llm.embedding_dimension=512` against the double's fixed
+  `metrics_bind=127.0.0.1:9090`; `brain.live_reply=false`; the single `llm.embedding_providers` entry with
+  `dimension=512` against the double's fixed
   768-dimension answer (`embeddings-success.json`, `__files/llm/embeddings-success.json`)
 - **Action:** the husband sends a markerless text message and the store embeds it
 - **Assert:**
   - action: `GET http://127.0.0.1:8080/__admin/requests` shows every `POST /v1/embeddings` standing alone — the 2 s connect / 10 s total call is made once, never retried
   - metrics: `embedding_requests_total{status="dimension_mismatch"} ≥ 1` — the stored message and the reply both
-    ask, so a run counts both
+    ask, so a run counts both; `llm_provider_requests_total{provider="local-nomic",status="error"} ≥ 1`
   - db: no `embeddings` row carries that message's `message_row_id` — a wrong size is a counted skip, never a comparison
   - log: one `Warn` for the skipped embedding
   - reply: the turn is answered; a missed embedding never costs a reply

@@ -24,27 +24,29 @@ namespace aw::smlq_sfw::infra::llm {
 /* A 2xx envelope, validated. Every other status and every malformed shape is an Error, logged before return.
    The distinctions the handler branches on:
      - 429                      → llm_rate_limited
-     - 408 and 5xx              → llm_unavailable
+     - 402, 408 and 5xx         → llm_unavailable
      - other 4xx, bad JSON, a turn cut by max_tokens (finish_reason "length"), a malformed call,
        an empty turn            → llm_invalid_response
    The server answers 200 with an empty `content` when the token budget ends mid-thought, so `finish_reason`,
    not the status, tells a complete turn from a cut one. A turn is a plain text reply, a tool-call turn, or both. */
 [[nodiscard]] std::expected<core::llm::GenerateResponse, core::Error>
-validate_completion(const http::HttpResponse& response, const core::TraceId& trace_id);
+validate_completion(const http::HttpResponse& response, const core::TraceId& trace_id, std::string_view provider = {});
 
 /* A 2xx envelope of a schema request (`GenerateRequest.response_schema != reply`), validated as far as the transport
    may: the status and the cut are checked exactly as above and the answer must be one JSON object, which is handed
    back in `GenerateResponse::text`. What that object holds — the facts array, its bounds, the confidence range — is
    the caller's schema and stays the caller's check. */
 [[nodiscard]] std::expected<core::llm::GenerateResponse, core::Error>
-validate_schema_completion(const http::HttpResponse& response, const core::TraceId& trace_id);
+validate_schema_completion(const http::HttpResponse& response, const core::TraceId& trace_id,
+                           std::string_view provider = {});
 
 /* The code an HTTP status maps to, shared with the embedding validator so the two servers cannot drift. */
 [[nodiscard]] core::ErrorCode status_code(std::int64_t status);
 
 /* A status outside 2xx as the client's Error — logged, with the code the handler branches on — or nothing: the one
    place a status becomes a code and a line, for a buffered turn and a streamed one alike. */
-[[nodiscard]] std::optional<core::Error> status_failure(std::int64_t status, const core::TraceId& trace_id);
+[[nodiscard]] std::optional<core::Error> status_failure(std::int64_t status, const core::TraceId& trace_id,
+                                                        std::string_view provider = {});
 
 /* Whether a reply of `text` followed by `more` is still within a reply's bound of 4,096 code points. A stream asks
    before it hands a delta over, so nothing past the bound reaches the caller, who may already have sent what came

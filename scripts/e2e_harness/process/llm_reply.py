@@ -97,7 +97,13 @@ def llm_07_empty(sandbox: support.Sandbox) -> None:
 
 @case("E2E-LLM-08")
 def llm_08_embedding_mismatch(sandbox: support.Sandbox) -> None:
-    start(sandbox, "привет", {"llm.embedding_dimension": 512, **BUFFERED})
+    start(sandbox, "привет", {
+        "llm.embedding_providers": [{"name": "local-nomic",
+                                     "endpoint": "http://llama-embed-cpu:6969",
+                                     "model": "nomic-embed-text-v1.5",
+                                     "dimension": 512}],
+        **BUFFERED,
+    })
     assert reply(sandbox) == SUCCESS
     assert metric(sandbox, "embedding_requests_total", '{status="dimension_mismatch"}') >= 1
     with sandbox.db() as db:

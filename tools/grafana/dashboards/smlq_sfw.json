@@ -231,7 +231,7 @@
     {
       "id": 13,
       "title": "Embedding requests /s",
-      "description": "embedding_requests_total by outcome, one increment per /v1/embeddings call: the writer's vector for a stored message and the recall query. error = the server was unreachable, slow or answered something else; dimension_mismatch = the vector is not llm.embedding_dimension wide, so the row is stored but never compared.",
+      "description": "embedding_requests_total by outcome, one increment per /v1/embeddings call: the writer's vector for a stored message and the recall query. error = the server was unreachable, slow or answered something else; dimension_mismatch = the vector is not the resolved embedding provider's configured dimension wide, so the row is stored but never compared.",
       "type": "timeseries",
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 32 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },

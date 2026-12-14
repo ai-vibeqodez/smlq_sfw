@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 
 namespace aw::smlq_sfw::core {
 
@@ -81,6 +82,10 @@ public:
     virtual void observe_processing(std::chrono::duration<double> /*elapsed*/) {}
     /* `ok` also stamps the last-ok time. */
     virtual void llm_request(LlmStatus /*status*/) {}
+    /* One provider's outcome in an ordered chat or embedding list. The provider name is the configured, bounded
+       [a-z0-9-] label; the api_key, endpoint, model and any prompt never reach a label. Retries stay inside one
+       provider and therefore do not increment this family. */
+    virtual void llm_provider_request(std::string_view /*provider*/, ProviderStatus /*status*/) {}
     /* The generate call alone: typing indicator and presence pause excluded, the client's retries included. */
     virtual void observe_llm_generation(std::chrono::duration<double> /*elapsed*/) {}
     /* Time from the start of a streamed completion to its first text delta — the wait a streamed reply saves —

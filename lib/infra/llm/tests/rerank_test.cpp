@@ -23,7 +23,7 @@ namespace {
 
 LlamaClientOptions options() {
     LlamaClientOptions o;
-    o.endpoint = "http://llama-server-cpu:6969";
+
     o.rerank_endpoint = "http://llama-rerank-cpu:6969";
     o.rerank_model = "bge-reranker-test";
     return o;
@@ -128,7 +128,7 @@ TEST_CASE("llm: an empty rerank endpoint makes no call and empty texts no reques
     auto transport = std::make_shared<testing::ScriptedTransport>();
     auto local = options();
     local.rerank_endpoint.clear();
-    LlamaClient client(transport, local, 1);
+    LlamaClient client(transport, std::move(local), 1);
     auto result = client.rerank(request()).result();
     REQUIRE(!result);
     CHECK(result.error().code == core::ErrorCode::llm_unavailable);

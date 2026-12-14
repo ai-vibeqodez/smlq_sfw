@@ -61,9 +61,10 @@ struct Completion {
     std::int32_t completion_tokens = 0;
 };
 
-std::expected<Completion, core::Error> completion(const http::HttpResponse& response, const core::TraceId& trace_id) {
+std::expected<Completion, core::Error> completion(const http::HttpResponse& response, const core::TraceId& trace_id,
+                                                  std::string_view provider) {
     using nlohmann::json;
-    if (auto failure = status_failure(response.status, trace_id)) return std::unexpected(std::move(*failure));
+    if (auto failure = status_failure(response.status, trace_id, provider)) return std::unexpected(std::move(*failure));
     const auto envelope = json::parse(response.body, nullptr, false);
     if (envelope.is_discarded() || !envelope.is_object() || !envelope.contains("choices") ||
         !envelope.at("choices").is_array() || envelope.at("choices").empty() ||
@@ -163,19 +164,23 @@ std::expected<std::vector<core::ToolCall>, core::Error> parse_calls(const nlohma
 
 } // namespace
 
-/* 429 is the rate limit; 408 and 5xx are the server's own transient trouble; anything else that is not 2xx is a
-   request this client will keep getting wrong. */
+/* 429 is the rate limit; 402 is quota exhaustion, 408 and 5xx are the server's transient trouble and fall through like
+   a connect failure or timeout. Any other non-2xx is a request this client will keep getting wrong. */
 core::ErrorCode status_code(std::int64_t status) {
     if (status == 429) return core::ErrorCode::llm_rate_limited;
-    if (status == 408 || status >= 500) return core::ErrorCode::llm_unavailable;
+    if (status == 402 || status == 408 || status >= 500) return core::ErrorCode::llm_unavailable;
     return core::ErrorCode::llm_invalid_response;
 }
 
-std::optional<core::Error> status_failure(std::int64_t status, const core::TraceId& trace_id) {
+std::optional<core::Error> status_failure(std::int64_t status, const core::TraceId& trace_id,
+                                          std::string_view provider) {
     if (status >= 200 && status < 300) return std::nullopt;
     const auto code = status_code(status);
-    tel::Error("llm: HTTP {} trace_id={} code={}", status, trace_id, core::Error{code, ""}.code_name());
-    return core::Error(code, fmt::format("LLM returned HTTP {}", status), trace_id);
+    tel::Error("llm: HTTP {} trace_id={} provider='{}' code={}", status, trace_id, provider,
+               core::Error{code, ""}.code_name());
+    const auto message = provider.empty() ? fmt::format("LLM returned HTTP {}", status)
+                                          : fmt::format("provider '{}' returned HTTP {}", provider, status);
+    return core::Error(code, message, trace_id);
 }
 
 bool reply_within_bound(std::string_view text, std::string_view more) {
@@ -188,9 +193,9 @@ std::expected<std::string, core::Error> validate_reply_text(std::string text, co
     return text;
 }
 
-std::expected<core::llm::GenerateResponse, core::Error> validate_completion(const http::HttpResponse& response,
-                                                                            const core::TraceId& trace_id) {
-    auto turn = completion(response, trace_id);
+std::expected<core::llm::GenerateResponse, core::Error>
+validate_completion(const http::HttpResponse& response, const core::TraceId& trace_id, std::string_view provider) {
+    auto turn = completion(response, trace_id, provider);
     if (!turn) return std::unexpected(std::move(turn.error()));
     auto calls = parse_calls(turn->tool_calls, trace_id);
     if (!calls) return std::unexpected(std::move(calls.error()));
@@ -204,15 +209,16 @@ std::expected<core::llm::GenerateResponse, core::Error> validate_completion(cons
     out.tool_calls = std::move(*calls);
     out.prompt_tokens = turn->prompt_tokens;
     out.completion_tokens = turn->completion_tokens;
-    tel::Debug("llm: completion ok trace_id={} prompt_tokens={} completion_tokens={} chars={} calls={}", trace_id,
-               out.prompt_tokens, out.completion_tokens, out.reply.size(), out.tool_calls.size());
+    tel::Debug("llm: completion ok trace_id={} provider='{}' prompt_tokens={} completion_tokens={} chars={} calls={}",
+               trace_id, provider, out.prompt_tokens, out.completion_tokens, out.reply.size(), out.tool_calls.size());
     return out;
 }
 
 std::expected<core::llm::GenerateResponse, core::Error> validate_schema_completion(const http::HttpResponse& response,
-                                                                                   const core::TraceId& trace_id) {
+                                                                                   const core::TraceId& trace_id,
+                                                                                   std::string_view provider) {
     using nlohmann::json;
-    auto text = completion(response, trace_id);
+    auto text = completion(response, trace_id, provider);
     if (!text) return std::unexpected(std::move(text.error()));
     /* The transport's whole share of a schema answer: it is one JSON object. What the object must hold is the
        caller's schema and so the caller's check — a facts array and its bounds, three deltas inside their own. */
@@ -223,8 +229,8 @@ std::expected<core::llm::GenerateResponse, core::Error> validate_schema_completi
     out.text = std::move(text->content);
     out.prompt_tokens = text->prompt_tokens;
     out.completion_tokens = text->completion_tokens;
-    tel::Debug("llm: schema completion ok trace_id={} prompt_tokens={} completion_tokens={}", trace_id,
-               out.prompt_tokens, out.completion_tokens);
+    tel::Debug("llm: schema completion ok trace_id={} provider='{}' prompt_tokens={} completion_tokens={}", trace_id,
+               provider, out.prompt_tokens, out.completion_tokens);
     return out;
 }
 

@@ -57,7 +57,7 @@ std::expected<MediaConfig, std::string> parse_media(const nlohmann::json& doc) {
             }
         }
         /* An empty endpoint is the feature off and has no shape to check; a written one is the same base URL
-           llm.endpoint is, so a typo is refused here instead of by the first request. */
+           a provider endpoint is, so a typo is refused here instead of by the first request. */
         if (const auto* endpoint = value_at(*section, "/transcription/endpoint");
             endpoint != nullptr && endpoint->is_string() && !endpoint->get<std::string>().empty()) {
             if (auto parsed = Endpoint::parse(endpoint->get<std::string>()); !parsed) {

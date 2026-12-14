@@ -26,13 +26,14 @@ class ConfigTests(unittest.TestCase):
     def test_extends_merges_objects_and_the_child_wins(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            self.write(root, "base.json", {"llm": {"endpoint": "http://base:6969", "model": "base",
-                                                   "system_prompt": "persona"}})
-            child = self.write(root, "local.json", {"extends": "base.json",
-                                                    "llm": {"endpoint": "http://127.0.0.1:6969"}})
+            self.write(root, "base.json", {"llm": {
+                "providers": [{"name": "base", "endpoint": "http://base:6969", "model": "base"}],
+                "system_prompt": "persona"}})
+            child = self.write(root, "local.json", {"extends": "base.json", "llm": {
+                "providers": [{"name": "local", "endpoint": "http://127.0.0.1:6969", "model": "local"}]}})
             model = eval_harness.load_model_config(child)
             self.assertEqual(model["endpoint"], "http://127.0.0.1:6969")
-            self.assertEqual(model["model"], "base")
+            self.assertEqual(model["model"], "local")
             self.assertEqual(model["system_prompt"], "persona")
 
     def test_a_nested_extends_is_refused(self) -> None:
@@ -46,7 +47,8 @@ class ConfigTests(unittest.TestCase):
     def test_missing_settings_are_a_harness_error(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "config.json"
-            path.write_text(json.dumps({"llm": {"endpoint": "http://x:1"}}), encoding="utf-8")
+            path.write_text(json.dumps({"llm": {"providers": [{"name": "p", "endpoint": "http://x:1"}]}}),
+                            encoding="utf-8")
             with self.assertRaises(eval_harness.HarnessError):
                 eval_harness.load_model_config(path)
 

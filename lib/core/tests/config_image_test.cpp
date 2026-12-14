@@ -21,7 +21,7 @@ std::string config_json(const std::string& section) {
 
 } // namespace
 
-/* docs/CONFIGURATION.md § Keys, the `image.*` rows: the endpoint is `llm.endpoint`'s rule, and the two directories are
+/* docs/CONFIGURATION.md § Keys, the `image.*` rows: the endpoint is a provider endpoint's rule, and the two directories are
    non-empty and free of control bytes. Every refusal names the setting and never the value. */
 TEST_CASE("config: the image section is a base URL and two directories", "[core][config]") {
     const auto* const section =
@@ -34,7 +34,7 @@ TEST_CASE("config: the image section is a base URL and two directories", "[core]
     REQUIRE(named->image.workflow_dir == "workflows");
     REQUIRE(named->image.output_dir == "data/user");
 
-    /* The same rule as llm.endpoint, checked while the document is still JSON: userinfo is refused because the resolved
+    /* The same rule as a provider endpoint, checked while the document is still JSON: userinfo is refused because the resolved
        configuration is logged, and the reason never echoes the text. */
     const std::string rule =
         "must be an HTTP(S) base URL without userinfo, query, fragment, whitespace, control bytes, or trailing slash";

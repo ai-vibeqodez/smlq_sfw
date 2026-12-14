@@ -31,6 +31,10 @@ enum class ConnectionState : std::uint8_t { waiting, connecting, ready };
 /* The outcome of one `ILLMClient::generate` call, by the `core::ErrorCode` it came back with. The client's own
    retries are one request: the caller sees only the final outcome. */
 enum class LlmStatus : std::uint8_t { ok, unavailable, timeout, rate_limited, invalid_response };
+/* What one resolved provider did in the ordered list: ok answered; fallthrough failed and the next provider was
+   tried; error stopped the call (a terminal status, or the last provider's retryable failure). The configured provider
+   name is the label, bounded by the config's [a-z0-9-] rule and never a key or an endpoint. */
+enum class ProviderStatus : std::uint8_t { ok, fallthrough, error };
 /* What became of one message the chunked delivery of a reply published, for `reply_chunks_total`: `ok` is a piece
    of the reply, `fallback` the fixed text a stream that failed before its first piece leaves instead, and
    `cancelled` — counted once per turn, whatever it had already sent — a delivery that shutdown ended. Never the
@@ -181,6 +185,19 @@ enum class WebFetchStatus : std::uint8_t { ok, rejected, error, timeout };
    stores nothing and publishes nothing; `error` is a store refusal, after which the poll goes on at its next
    interval. Never the address or the title. */
 enum class WebItemStatus : std::uint8_t { stored, duplicate, error };
+
+/* The spelling of a provider attempt's outcome in the metric set. */
+[[nodiscard]] constexpr std::string_view provider_status_name(ProviderStatus status) noexcept {
+    switch (status) {
+    case ProviderStatus::ok:
+        return "ok";
+    case ProviderStatus::fallthrough:
+        return "fallthrough";
+    case ProviderStatus::error:
+        return "error";
+    }
+    return "error";
+}
 
 /* The spelling of a transcription's outcome in the metric set and in the log, the one table both use. */
 [[nodiscard]] constexpr std::string_view transcription_status_name(TranscriptionStatus status) noexcept {

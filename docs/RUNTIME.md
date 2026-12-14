@@ -153,7 +153,7 @@ The service exposes HTTP on `metrics_bind`.
 |---|---|
 | `/health` | `tg_health_authorized`, `tg_health_connected`, `tg_health_uptime_seconds`, `tg_health_last_received_timestamp_seconds`, `tg_health_last_sent_timestamp_seconds`, and `llm_health_last_ok_timestamp_seconds`; the liveness page, always HTTP 200 |
 | `/ready` | The readiness answer: `ready` with HTTP 200 while the session is authorized and connected, every migration of this build ran and the reply model answered at least once since the start; HTTP 503 with one line per failing condition otherwise |
-| `/metrics` | Health gauges, the received and sent counters, the `tg_message_processing_seconds`, `llm_generation_latency_seconds` and `llm_tool_rounds` histograms, `llm_requests_total` by outcome, the brain lane's `brain_waiting_chats` gauge and `brain_messages_dropped_total` counter, the conversation store's `memory_save_total` / `memory_read_total` / `memory_delete_total` counters with `sqlite_errors_total{kind}`, Recall's `embedding_requests_total` counter with the `memory_search_latency_seconds`, `memory_search_hits` and `memory_search_top_score` histograms and the `recall_gate_total{status}` and `query_rewrite_total{status}` counters plus the `rerank_requests_total{status}` counter and `rerank_latency_seconds` histogram, the facts' `facts_written_total`, `facts_rejected_total` and `facts_used_total` counters, History import's `history_import_records_total{status}` and `history_import_batches_total` counters, the personality's `personality_profile_load_total{version}` and `personality_redaction_total` counters with the `personality_version`, `personality_examples` and `personality_approved_timestamp_seconds` gauges, the reload's `config_reload_total{result}` counter with `config_watch_ready`, `config_watch_changes_total` and `config_watch_last_change_timestamp_seconds`, the mood's `mood_updates_total{label}` and `mood_proposals_total{outcome}` counters with `mood_state_load_total` and the `mood_valence` / `mood_arousal` / `mood_energy` / `mood_label{mood}` gauges, a contact's `attitude_updates_total{label}` and `attitude_proposals_total{outcome}` counters, the tools' `tool_calls_total{tool,status}` counter and `tool_latency_seconds{tool}` histogram with the scope guard's `tool_scope_refused_total{tool}` counter and the retrieval metatool's `tool_lookup_total{status}` counter, the streamed reply's
+| `/metrics` | Health gauges, the received and sent counters, the `tg_message_processing_seconds`, `llm_generation_latency_seconds` and `llm_tool_rounds` histograms, `llm_requests_total` by outcome and `llm_provider_requests_total` by resolved provider and outcome, the brain lane's `brain_waiting_chats` gauge and `brain_messages_dropped_total` counter, the conversation store's `memory_save_total` / `memory_read_total` / `memory_delete_total` counters with `sqlite_errors_total{kind}`, Recall's `embedding_requests_total` counter with the `memory_search_latency_seconds`, `memory_search_hits` and `memory_search_top_score` histograms and the `recall_gate_total{status}` and `query_rewrite_total{status}` counters plus the `rerank_requests_total{status}` counter and `rerank_latency_seconds` histogram, the facts' `facts_written_total`, `facts_rejected_total` and `facts_used_total` counters, History import's `history_import_records_total{status}` and `history_import_batches_total` counters, the personality's `personality_profile_load_total{version}` and `personality_redaction_total` counters with the `personality_version`, `personality_examples` and `personality_approved_timestamp_seconds` gauges, the reload's `config_reload_total{result}` counter with `config_watch_ready`, `config_watch_changes_total` and `config_watch_last_change_timestamp_seconds`, the mood's `mood_updates_total{label}` and `mood_proposals_total{outcome}` counters with `mood_state_load_total` and the `mood_valence` / `mood_arousal` / `mood_energy` / `mood_label{mood}` gauges, a contact's `attitude_updates_total{label}` and `attitude_proposals_total{outcome}` counters, the tools' `tool_calls_total{tool,status}` counter and `tool_latency_seconds{tool}` histogram with the scope guard's `tool_scope_refused_total{tool}` counter and the retrieval metatool's `tool_lookup_total{status}` counter, the streamed reply's
 `llm_first_token_seconds` histogram, `reply_stream_failures_total` counter and `reply_chunks_total{status}` counter, the media's `media_received_total{kind,status}` counter with hearing's `transcription_requests_total{status}` counter and `transcription_latency_seconds` histogram seeing's `vision_requests_total{status}` counter and `vision_latency_seconds` histogram, speech's `tts_requests_total{status}` counter and `tts_latency_seconds` histogram with the speech cache's `tts_cache_hits_total` counter and `tts_cache_bytes` gauge, the web's `web_fetch_total{status}` and `web_items_total{status}` counters, `web_fetch_latency_seconds` histogram and `web_bytes` counter with the turn's `web_search_latency_seconds` and `web_search_hits` histograms, the management path's `management_ops_total{op,status}`, `message_ops_total{op,status}` and `group_ops_total{op,status}` counters with `management_latency_seconds{op}` histogram, `media_transfer_bytes{direction}`, `group_membership_changes_total`, `permission_denied_total`, `flood_wait_total` and `confirmation_expiry_total`, Initiative's `proactive_attempts_total`, `proactive_sent_total` and `proactive_suppressed_total{reason}` counters, and MCP's `mcp_servers_total{transport,status}` gauge, `mcp_tool_calls_total{status}` counter and `mcp_tool_latency_seconds` histogram with the catalog's `mcp_tools_discovered` gauge and `mcp_tools_rejected_total{reason}` counter, and the release's `bus_handler_failures_total` counter, `active_chats` / `storage_size_bytes` / `backup_last_success_timestamp_seconds` gauges |
 
 The histograms run to the bound each path has: `tg_message_processing_seconds` to 60 s, `llm_generation_latency_seconds`
@@ -169,6 +169,9 @@ Every label value is a fixed enum:
 
 - `tg_messages_received_total{status="accepted|filtered"}` and `tg_messages_sent_total{status="ok|error|dropped"}`;
 - `llm_requests_total{status="ok|unavailable|timeout|rate_limited|invalid_response"}`;
+- `llm_provider_requests_total{provider,status="ok|fallthrough|error"}` — the provider label is the configured `name`
+  (`[a-z0-9-]`, at most 32 characters), the one non-enum label in the set; an api_key, an endpoint and a model are
+  never labels;
 - `media_received_total{kind="voice|photo|sticker|video_note|video|document|unknown",status="accepted|dropped"}` and
   `transcription_requests_total{status="ok|error|timeout"}`, `vision_requests_total{status="ok|error|timeout"}`,
   `tts_requests_total{status="ok|error|timeout"}`, `web_fetch_total{status="ok|rejected|error|timeout"}` and
@@ -206,8 +209,9 @@ Every label value is a fixed enum:
 - `reply_chunks_total{status="ok|fallback|cancelled"}`.
 
 
-Health timestamps are Unix seconds and use `0` before the first event. Status labels are fixed enums; chat and user ids
-never become labels.
+Health timestamps are Unix seconds and use `0` before the first event. Status labels are fixed enums; the one
+configured label is the provider name, bounded by the config's `[a-z0-9-]` rule, and chat and user ids never become
+labels.
 
 `llm_requests_total{status}` counts every chat completion once — one increment per `ILLMClient::generate` call, the
 client's retries included — `ok`, or the error code it failed with (`unavailable`,
@@ -220,13 +224,19 @@ writing one. A fallback reply is therefore a `tg_messages_sent_total{status="ok"
 fallback reply, and an unreachable model must not restart the bot — and it is the model condition `/ready` waits on:
 until one completion has succeeded since the start the bot is not ready, and a later failure never takes that back.
 
+`llm_provider_requests_total{provider,status}` counts every ordered provider an `ILLMClient::generate` or `embed` reached:
+`ok` when that provider answered, `fallthrough` when its failure moved the same request to the next entry, and `error`
+when it ended the call — a terminal 400/401/403 or the last provider's retryable failure. The client's retries stay
+inside one provider and move this family once. The label is the configured provider name and nothing else; a key,
+endpoint, model, prompt or answer never becomes a label.
+
 `memory_save_total`, `memory_read_total` and `memory_delete_total` count conversation-store calls by outcome
 (`status="ok|error"`), and `sqlite_errors_total{kind="busy|schema|query"}` counts SQLite refusals. A failed write is
 one `Error` line and one counter and never drops a reply; a database that cannot be opened or migrated fails the
 start with exit `3` instead of running without memory ([Memory § Failures](MEMORY.md#failures)).
 
 `embedding_requests_total{status}` counts embedding calls (`ok`, `error`, or `dimension_mismatch` for a server whose
-vector size is not `llm.embedding_dimension`); `memory_search_latency_seconds` is the bounded store search alone and
+vector size is not the resolved embedding provider's configured dimension); `memory_search_latency_seconds` is the bounded store search alone and
 `memory_search_hits` is a histogram of the hits one successful search returned. None of them can fail a reply: a
 missed embedding or search lowers the answer's recall and is one `Warn` ([Memory § Recall](MEMORY.md#recall)).
 `recall_gate_total{status}` counts one gate decision per burst: `searched` when the last message carries at least four

@@ -67,6 +67,10 @@ void wipe_config_secrets(core::Config& config) noexcept {
     plat::wipe_string(config.telegram.phone);
     plat::wipe_string(config.telegram.proxy);
     plat::wipe_string(config.telegram.tdlib_db_key);
+    for (auto& provider : config.llm.providers)
+        plat::wipe_string(provider.api_key);
+    for (auto& provider : config.llm.embedding_providers)
+        plat::wipe_string(provider.api_key);
     for (auto& server : config.mcp.servers) {
         for (auto& [name, value] : server.headers)
             plat::wipe_string(value);

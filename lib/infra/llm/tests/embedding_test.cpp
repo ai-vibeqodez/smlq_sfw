@@ -38,11 +38,9 @@ http::HttpResponse embedding_ok(std::size_t dimension) {
 
 LlamaClientOptions options() {
     LlamaClientOptions o;
-    o.endpoint = "http://llama-server-cpu:6969";
-    o.model = "gemma-test";
-    o.embedding_endpoint = "http://llama-embed-cpu:6969";
-    o.embedding_model = "nomic-embed-test";
-    o.embedding_dimension = 768;
+    o.providers.push_back(ProviderOptions{"local", "http://llama-server-cpu:6969", {}, "gemma-test", std::nullopt});
+    o.embedding_providers.push_back(
+        ProviderOptions{"local-embed", "http://llama-embed-cpu:6969", {}, "nomic-embed-test", 768});
     return o;
 }
 
@@ -52,13 +50,13 @@ cllm::EmbeddingRequest embedding_request(std::string input) {
 
 } // namespace
 
-/* Pins the documented embedding defaults: one attempt, a 2 s connect and a 10 s deadline, and the 768 the config
-   expects from the pinned nomic model. */
+/* Pins the documented embedding defaults: one attempt, a 2 s connect and a 10 s deadline; a provider that names no
+   dimension accepts the model's own answer. */
 TEST_CASE("llm: the embedding defaults are the documented ones", "[llm][embedding]") {
     const LlamaClientOptions defaults;
     REQUIRE(defaults.embedding_connect_timeout == std::chrono::milliseconds{2'000});
     REQUIRE(defaults.embedding_total_timeout == std::chrono::milliseconds{10'000});
-    REQUIRE(defaults.embedding_dimension == 768);
+    REQUIRE_FALSE(ProviderOptions{}.dimension.has_value());
 }
 
 TEST_CASE("llm: an embedding request is the configured model and the one input", "[llm][embedding]") {
@@ -80,8 +78,9 @@ TEST_CASE("llm: an embedding request is the configured model and the one input",
     REQUIRE(result->vector.size() == 768);
 }
 
-/* The model decides the dimension; llm.embedding_dimension is the build's expectation. A different answer is a skip
-   with its own code — and it is never retried, because an embedding is enrichment, not a reply. */
+/* The model decides the dimension; an embedding provider's configured dimension is the build's expectation. A
+   different answer is a skip with its own code — and it is never retried, because an embedding is enrichment, not a
+   reply. */
 TEST_CASE("llm: a vector of the wrong dimension is embedding_dimension_mismatch, one call only", "[llm][embedding]") {
     auto transport = std::make_shared<testing::ScriptedTransport>();
     transport->replies.emplace_back(embedding_ok(767));
@@ -136,8 +135,8 @@ TEST_CASE("llm: a malformed embedding envelope is llm_invalid_response", "[llm][
         auto transport = std::make_shared<testing::ScriptedTransport>();
         transport->replies.emplace_back(http::HttpResponse{200, body, {}});
         auto local = options();
-        local.embedding_dimension = 1;
-        LlamaClient client(transport, local, 1);
+        local.embedding_providers.front().dimension = 1;
+        LlamaClient client(transport, std::move(local), 1);
         auto result = client.embed(embedding_request("hello")).result();
         REQUIRE(!result);
         CHECK(result.error().code == core::ErrorCode::llm_invalid_response);

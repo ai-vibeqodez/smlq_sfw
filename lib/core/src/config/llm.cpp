@@ -10,33 +10,58 @@
 #include <fmt/core.h>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace aw::smlq_sfw::core {
 
+/* nlohmann's WITH_DEFAULT macro cannot hold std::optional, so the provider's own decoder leaves an absent or null
+   dimension unset and lets the document's other fields decode as usual. */
+// NOLINTNEXTLINE(misc-use-internal-linkage) — nlohmann's adl_serializer finds it through ProviderConfig's namespace.
+void from_json(const nlohmann::json& j, ProviderConfig& provider) {
+    provider.name = j.value("name", std::string{});
+    provider.endpoint = j.value("endpoint", std::string{});
+    provider.api_key = j.value("api_key", std::string{});
+    provider.model = j.value("model", std::string{});
+    if (j.contains("dimension") && !j.at("dimension").is_null()) {
+        provider.dimension = j.at("dimension").get<std::int32_t>();
+    }
+}
+
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(LlmToolsConfig, max_rounds)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(LlmConfig, endpoint, model, system_prompt, use_mock, embedding_endpoint,
-                                                embedding_model, embedding_dimension, rerank_endpoint, rerank_model,
-                                                tools)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(LlmConfig, providers, embedding_providers, system_prompt, use_mock,
+                                                rerank_endpoint, rerank_model, tools)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(HttpMockConfig, endpoint)
 
 namespace {
 
 constexpr auto kLlmKeys = std::to_array<std::string_view>(
-    {"endpoint", "model", "system_prompt", "use_mock", "embedding_endpoint", "embedding_model", "embedding_dimension",
-     "rerank_endpoint", "rerank_model", "tools"});
+    {"providers", "embedding_providers", "system_prompt", "use_mock", "rerank_endpoint", "rerank_model", "tools"});
+constexpr auto kProviderKeys = std::to_array<std::string_view>({"name", "endpoint", "api_key", "model", "dimension"});
 constexpr auto kLlmToolKeys = std::to_array<std::string_view>({"max_rounds"});
 constexpr auto kHttpMockKeys = std::to_array<std::string_view>({"endpoint"});
+constexpr auto kProviderIntegers = std::to_array<config_detail::IntegralField>(
+    {{.path = "/dimension", .min = 1, .max = std::numeric_limits<std::int32_t>::max()}});
 constexpr auto kLlmIntegers = std::to_array<config_detail::IntegralField>(
-    {{.path = "/embedding_dimension", .min = 1, .max = std::numeric_limits<std::int32_t>::max()},
-     /* One round is a plain reply and sixteen is already a broken model; the loop's own 90 s bounds a runaway
+    {/* One round is a plain reply and sixteen is already a broken model; the loop's own 90 s bounds a runaway
         anyway, so this is the operator's ceiling, not the safety net. */
      {.path = "/tools/max_rounds", .min = 1, .max = 16}});
+
+/* The five settings the arrays replaced. A legacy key is refused with its replacement named, so an operator holding
+   an old file is told what to edit instead of seeing only that the key is unknown. */
+constexpr auto kLegacyLlmKeys = std::to_array<std::pair<std::string_view, std::string_view>>(
+    {{"endpoint", "llm.providers[].endpoint"},
+     {"model", "llm.providers[].model"},
+     {"embedding_endpoint", "llm.embedding_providers[].endpoint"},
+     {"embedding_model", "llm.embedding_providers[].model"},
+     {"embedding_dimension", "llm.embedding_providers[].dimension"}});
 
 /* Names the endpoint setting the document holds when its own parser rejects it; empty otherwise. The type would
    reject it too, but only once the DOM is decoded, where the throw cannot name the key. */
@@ -48,6 +73,29 @@ std::string first_bad_endpoint(const nlohmann::json& section, const char* pointe
     return {};
 }
 
+/* The arrays are checked entry by entry while the document is JSON: the unknown key path and the integer rule need
+   the index to name the provider, and the decoder would otherwise see a fractional dimension and truncate it. */
+std::string first_bad_provider(const nlohmann::json& section, const char* pointer, const char* key) {
+    const auto* providers = config_detail::value_at(section, pointer);
+    if (providers == nullptr || !providers->is_array()) return {};
+    for (std::size_t index = 0; index < providers->size(); ++index) {
+        const auto& provider = providers->at(index);
+        if (!provider.is_object()) continue;
+        const auto indexed = fmt::format("llm.{}[{}].", key, index);
+        if (auto unknown = config_detail::first_unknown_key(provider, indexed, kProviderKeys); !unknown.empty()) {
+            return fmt::format("unknown key '{}'", unknown);
+        }
+        if (auto bad = config_detail::first_bad_integer(provider, indexed, kProviderIntegers); !bad.empty()) return bad;
+    }
+    return {};
+}
+
+bool valid_provider_name(std::string_view name) {
+    if (name.empty() || name.size() > 32) return false;
+    return std::ranges::all_of(name,
+                               [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'; });
+}
+
 } // namespace
 
 namespace config_detail {
@@ -56,13 +104,18 @@ std::expected<LlmConfig, std::string> parse_llm(const nlohmann::json& doc) {
     const auto section = doc.find("llm");
     if (section == doc.end()) return LlmConfig{};
     if (section->is_object()) {
+        for (const auto& [legacy, replacement] : kLegacyLlmKeys) {
+            if (section->contains(legacy)) {
+                return std::unexpected(fmt::format("llm.{} was replaced by {}", legacy, replacement));
+            }
+        }
         if (auto unknown = first_unknown_key(*section, "llm.", kLlmKeys); !unknown.empty()) {
             return std::unexpected(fmt::format("unknown key '{}'", unknown));
         }
-        if (auto bad = first_bad_endpoint(*section, "/endpoint", "llm.endpoint"); !bad.empty()) {
+        if (auto bad = first_bad_provider(*section, "/providers", "providers"); !bad.empty()) {
             return std::unexpected(std::move(bad));
         }
-        if (auto bad = first_bad_endpoint(*section, "/embedding_endpoint", "llm.embedding_endpoint"); !bad.empty()) {
+        if (auto bad = first_bad_provider(*section, "/embedding_providers", "embedding_providers"); !bad.empty()) {
             return std::unexpected(std::move(bad));
         }
         if (const auto* endpoint = config_detail::value_at(*section, "/rerank_endpoint");
@@ -97,12 +150,51 @@ std::expected<HttpMockConfig, std::string> parse_http_mock(const nlohmann::json&
     return decode<HttpMockConfig>(*section);
 }
 
+namespace {
+
+std::string validate_provider_list(const std::vector<ProviderConfig>& providers, std::string_view key, bool embedding,
+                                   std::vector<std::string_view>& seen) {
+    if (providers.empty() || providers.size() > 8) {
+        return fmt::format("{} must hold 1..8 entries", key);
+    }
+    for (std::size_t index = 0; index < providers.size(); ++index) {
+        const auto& provider = providers.at(index);
+        const auto prefix = fmt::format("{}[{}]", key, index);
+        if (!valid_provider_name(provider.name)) {
+            return fmt::format("{}.name must be 1..32 characters of lowercase [a-z0-9-]", prefix);
+        }
+        if (std::ranges::find(seen, provider.name) != seen.end()) {
+            return fmt::format("{}.name is not unique", prefix);
+        }
+        seen.push_back(provider.name);
+        if (auto parsed = Endpoint::parse(provider.endpoint); !parsed) {
+            return fmt::format("{}.endpoint {}", prefix, parsed.error());
+        }
+        if (config_detail::has_control_byte(provider.api_key)) {
+            return fmt::format("{}.api_key must carry no control byte", prefix);
+        }
+        if (provider.model.empty()) return fmt::format("{}.model must be non-empty", prefix);
+        if (provider.dimension) {
+            if (!embedding) return fmt::format("{}.dimension is only for an embedding provider", prefix);
+            if (*provider.dimension <= 0) return fmt::format("{}.dimension must be > 0", prefix);
+        }
+    }
+    return {};
+}
+
+} // namespace
+
 std::string validate_llm(const LlmConfig& cfg) {
-    if (cfg.model.empty()) return "llm.model must be non-empty";
     /* An empty prompt would make the model a bare completions endpoint with no character — the one reply the product
      * cannot give. Whitespace is not second-guessed: an operator who wants a minimal prompt may write one. */
     if (cfg.system_prompt.empty()) return "llm.system_prompt must be non-empty";
-    if (cfg.embedding_model.empty()) return "llm.embedding_model must be non-empty";
+    std::vector<std::string_view> seen;
+    seen.reserve(cfg.providers.size() + cfg.embedding_providers.size());
+    if (auto msg = validate_provider_list(cfg.providers, "llm.providers", false, seen); !msg.empty()) return msg;
+    if (auto msg = validate_provider_list(cfg.embedding_providers, "llm.embedding_providers", true, seen);
+        !msg.empty()) {
+        return msg;
+    }
     if (!cfg.rerank_endpoint.empty()) {
         if (auto parsed = Endpoint::parse(cfg.rerank_endpoint); !parsed) {
             return fmt::format("llm.rerank_endpoint {}", parsed.error());
@@ -111,7 +203,6 @@ std::string validate_llm(const LlmConfig& cfg) {
     }
     /* The integral bound is checked while the DOM is still JSON (parse_llm); this is the same rule for a Config
        built in code, which the tests and a future host may do. */
-    if (cfg.embedding_dimension <= 0) return "llm.embedding_dimension must be > 0";
     if (cfg.tools.max_rounds < 1) return "llm.tools.max_rounds must be >= 1";
     return {};
 }

@@ -21,10 +21,11 @@ namespace tel = aw::smlq_sfw::telemetry;
 namespace aw::smlq_sfw::infra::llm {
 
 CompletionStream::CompletionStream(core::TraceId trace_id, aw::tpl::threading::CancellationToken cancel,
-                                   core::llm::delta_fn on_delta)
+                                   core::llm::delta_fn on_delta, std::string provider)
     : trace_id_(std::move(trace_id)),
       cancel_(std::move(cancel)),
-      on_delta_(std::move(on_delta)) {}
+      on_delta_(std::move(on_delta)),
+      provider_(std::move(provider)) {}
 
 bool CompletionStream::refuse(const char* what) {
     refusal_ = what;
@@ -89,7 +90,8 @@ bool CompletionStream::on_event(std::string_view data) {
 std::optional<core::Error> CompletionStream::outcome(const std::expected<http::HttpResponse, core::Error>& response) {
     const auto failed = [this](core::ErrorCode code, std::string what) {
         core::Error error{code, std::move(what), trace_id_};
-        tel::Error("llm: stream failed trace_id={} code={}: {}", trace_id_, error.code_name(), error.message);
+        tel::Error("llm: stream failed trace_id={} provider='{}' code={}: {}", trace_id_, provider_, error.code_name(),
+                   error.message);
         return error;
     };
     if (!response) {
@@ -102,7 +104,7 @@ std::optional<core::Error> CompletionStream::outcome(const std::expected<http::H
         if (text_.empty()) return failed(core::ErrorCode::llm_unavailable, transport.message);
         return failed(core::ErrorCode::llm_timeout, transport.message);
     }
-    if (auto status = status_failure(response->status, trace_id_)) return status;
+    if (auto status = status_failure(response->status, trace_id_, provider_)) return status;
     if (refusal_ != nullptr) return failed(core::ErrorCode::llm_invalid_response, refusal_);
     if (!done_) {
         /* The body closed before the sentinel said it was complete. */
@@ -121,7 +123,8 @@ CompletionStream::finish(const std::expected<http::HttpResponse, core::Error>& r
     if (cancel_.is_cancellation_requested()) throw aw::tpl::OperationCanceledException{};
     if (thrown_) std::rethrow_exception(thrown_);
     if (auto failure = outcome(response)) return std::unexpected(std::move(*failure));
-    tel::Debug("llm: stream ok trace_id={} chunks={} chars={}", trace_id_, chunks_, text_.size());
+    tel::Debug("llm: stream ok trace_id={} provider='{}' chunks={} chars={}", trace_id_, provider_, chunks_,
+               text_.size());
     return validate_reply_text(std::move(text_), trace_id_);
 }
 

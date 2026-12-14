@@ -7,8 +7,10 @@
 #include "core/config/address.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace aw::smlq_sfw::core {
 
@@ -44,29 +46,40 @@ struct LlmToolsConfig {
     std::int32_t max_rounds = 4;
 };
 
+/* One ordered model endpoint: index order in `llm.providers` and `llm.embedding_providers` is priority. The name is
+   the bounded label a metric and a log may carry, the endpoint and model are what the request sends, and the api_key
+   is optional — empty means no Authorization header, as a local llama.cpp server expects. The config keeps the key as
+   a plain string because core links no shared module; the composition root hands it to the client as a
+   platform::SecretString and app::wipe_config_secrets wipes this copy at shutdown. `dimension` exists only on an
+   embedding provider: when set, every answer is pinned to it; when absent the vector's own size labels the row. */
+struct ProviderConfig {
+    std::string name;
+    std::string endpoint;
+    std::string api_key;
+    std::string model;
+    std::optional<std::int32_t> dimension;
+
+    [[nodiscard]] friend bool operator==(const ProviderConfig&, const ProviderConfig&) = default;
+};
+
 struct LlmConfig {
-    /* parse() rejects the built-in default if it is ever edited into something invalid, which config_test.cpp
-       pins: the throw is a programming error, not an operator one. */
-    Endpoint endpoint = Endpoint::parse("http://llama-server-cpu:6969").value();
-    std::string model = "gemma-3-12b-it-abliterated.q4_k_m.gguf";
+    /* The built-in defaults are the local one-entry arrays documented in CONFIGURATION § Keys (config_test.cpp pins
+       them against config.base.json). A later entry is tried after an earlier one is rate-limited, quota-exhausted,
+       timed out or unavailable. */
+    std::vector<ProviderConfig> providers{
+        {"local-gemma", "http://llama-server-cpu:6969", "", "gemma-3-12b-it-abliterated.q4_k_m.gguf", std::nullopt}};
+    std::vector<ProviderConfig> embedding_providers{
+        {"local-nomic", "http://llama-embed-cpu:6969", "", "nomic-embed-text-v1.5", 768}};
     /* Non-empty; kDefaultSystemPrompt unless config.json overrides it. */
     std::string system_prompt{kDefaultSystemPrompt};
-    /* The embedding model server: its own llama.cpp instance, because the reply server loads Gemma 3 plus its
-       vision projector and does not serve embeddings. `embedding_model` is the name sent as `model`, which the
-       server's `--alias` makes it echo, and it labels every stored vector: changing it orphans the old rows instead
-       of comparing vectors of two different models. `embedding_dimension` is checked against the model's answer —
-       the model decides the dimension, the setting only pins what this build expects. */
-    Endpoint embedding_endpoint = Endpoint::parse("http://llama-embed-cpu:6969").value();
-    std::string embedding_model = "nomic-embed-text-v1.5";
-    std::int32_t embedding_dimension = 768;
     /* The reranker is a third llama.cpp instance, on the recall candidates. Empty endpoint is its documented off
-       switch; a non-empty one is the same base URL rule as `endpoint`, and it requires a model. */
+       switch; a non-empty one is the same base URL rule as a provider endpoint, and it requires a model. */
     std::string rerank_endpoint = "http://llama-rerank-cpu:6969";
     std::string rerank_model = "bge-reranker-v2-m3";
-    /* Routes every chat completion to the test double at http_mock.endpoint instead of the model server, so
-       `endpoint` keeps naming the real server while a profile is switched. The double speaks the llama.cpp protocol,
-       so nothing downstream of the composition root knows the difference — the Warn at start is what tells a canned
-       reply from a generated one. */
+    /* Routes every chat completion and embedding to the test double at http_mock.endpoint instead of the configured
+       provider endpoints, so the real providers stay named while a profile is switched. The double speaks the
+       llama.cpp protocol, so nothing downstream of the composition root knows the difference — the Warn at start is
+       what tells a canned reply from a generated one. */
     bool use_mock = false;
     /* The tool loop's bound, decoded from `llm.tools`. */
     LlmToolsConfig tools;

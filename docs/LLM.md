@@ -11,10 +11,10 @@ brief it assembles is text the build embedded.
 
 ## The reply contract
 
-`infra::llm::LlamaClient` POSTs `make_chat_completion_body(...)` to `<llm.endpoint>/v1/chat/completions`. The body
-carries:
+`infra::llm::LlamaClient` POSTs `make_chat_completion_body(...)` to the resolved provider's
+`<endpoint>/v1/chat/completions`. The body carries:
 
-- the configured `model`;
+- that provider's `model`;
 - the messages in order — `system` = the approved profile's persona, else `llm.system_prompt`, then the bounded
   sections, the recent window and the current message, built by `brain::IPromptBuilder` inside the shared budget of
   [MEMORY.md § Prompt budget](MEMORY.md#prompt-budget);
@@ -60,17 +60,36 @@ for a connect failure (reset, refused, DNS), an HTTP 408, 429 or 5xx.
 A timeout is never retried (a second 45-second wait is a worse answer than the first) and neither is any other 4xx (a
 request this client will keep getting wrong).
 
+### Fallthrough
+
+`llm.providers` and `llm.embedding_providers` are tried in index order. A provider that answers 402, 408, 429 or 5xx,
+a connect failure, or a timeout is recorded as `fallthrough` and the next provider is asked; 400, 401 and 403 are
+terminal, so the one `Error` names the provider and no later provider is tried. A provider's own retries run before the
+list moves on: the chat call keeps the two retries above, while an embedding is one attempt. When every entry is
+exhausted the call returns the last provider's existing code — `llm_unavailable`, `llm_rate_limited` or `llm_timeout`,
+never a new one — and the one-entry local configuration behaves exactly as it did before the arrays.
+
+A stream falls through only while no text has reached the caller: once a delta was handed over, the next provider is
+never asked because the text cannot be taken back. A provider is never retried after a stream begins.
+
+The resolved provider's name is carried in each relevant log line with the trace id and is the `provider` label of
+`llm_provider_requests_total{provider,status}` (`ok`, `fallthrough` or `error`), the only label into which a resolved
+provider enters ([RUNTIME § Health endpoint](RUNTIME.md#health-endpoint)). The `api_key` never reaches a log, a metric,
+a trace or an error; an empty key sends no `Authorization` header and a non-empty one sends `Bearer` to that provider
+alone. [CONFIGURATION § Keys](CONFIGURATION.md#keys) owns the entry fields.
+
 The transport itself (`infra/http`) has no retry policy and speaks for no one client: no HTTP response arrives as
 `http_unavailable` (800) or, for a deadline, `http_timeout` (801). The LLM adapter answers in its own vocabulary:
 
-- `llm_unavailable` (300: the transport failed, 408, 5xx);
+- `llm_unavailable` (300: the transport failed, 402, 408, 5xx);
 - `llm_timeout` (301: a deadline);
 - `llm_stream_timeout` (305: one of a streamed reply's three deadlines, [§ Streaming](#streaming));
 - `llm_rate_limited` (303: 429);
-- `llm_invalid_response` (302: any other non-2xx status; a turn cut by `max_tokens`, which llama.cpp answers with `200`
-  and `finish_reason == "length"`; an empty turn, an overlong reply, a malformed call);
-- `embedding_dimension_mismatch` (304: the embedding server answered a vector of another size than
-  `llm.embedding_dimension`).
+- `llm_invalid_response` (302: any other non-2xx status — including the terminal 400, 401 and 403 — a turn cut by
+  `max_tokens`, which llama.cpp answers with `200` and `finish_reason == "length"`, an empty turn, an overlong reply,
+  a malformed call);
+- `embedding_dimension_mismatch` (304: the embedding server answered a vector of another size than the resolved
+  embedding provider's configured dimension; an omitted dimension accepts the model's own answer).
 
 The reply client's cap is two concurrent requests — `HttpWorker`'s thread count, so a third call waits its turn; a
 streamed reply holds one of the two for as long as it runs. The embedding and reranking servers each have their own
@@ -150,16 +169,18 @@ The validator answers with a reply or an `Error`, never an exception, whatever t
 
 ## What the client logs
 
-The logs carry the trace, the HTTP status or error code, the attempt, the prompt and completion token counts and the
-call count (`llm: completion ok` at Debug, `llm: rejecting completion` / `HTTP <status>` / `transport failed` at Error,
-`transient failure … retrying` at Warn, `brain: llm reply` with the turn's rounds and calls at Info; a stream adds
+The logs carry the trace, the resolved provider's name, the HTTP status or error code, the attempt, the prompt and
+completion token counts and the call count (`llm: completion ok` at Debug, `llm: rejecting completion` / `HTTP
+<status>` / `transport failed` at Error, `transient failure … retrying` at Warn, `llm: provider fallthrough` at Warn
+naming the failed and next provider, `brain: llm reply` with the turn's rounds and calls at Info; a stream adds
 `llm: stream ok` at Debug with its chunk count and `llm: stream failed` at Error with its code, and the turn's
 delivery adds `brain: reply delivered` at Info with its piece count and its status, `brain: reply stopped` at Warn
 when a stream fails behind its first piece). The message names what was wrong, never the content — a whole reply or a
 piece of one streamed — a tool's arguments or a tool's result.
 
 Every completion is also one `llm_requests_total{status}` increment and one `llm_generation_latency_seconds`
-observation, reported by the loop with the same code the log carries
+observation, reported by the loop with the same code the log carries. Each provider it reached is one
+`llm_provider_requests_total{provider,status}` sample, recorded by the fallthrough loop
 ([RUNTIME § Health endpoint](RUNTIME.md#health-endpoint)).
 
 The composition root wraps that one client in `brain::TracingLlmClient`, so each `generate` is also one metadata-only
@@ -168,10 +189,14 @@ step in the turn journal; the handler is unchanged and the wrapper's writer is f
 
 ## Embeddings
 
-`ILLMClient::embed` is the adapter's second server: `<llm.embedding_endpoint>/v1/embeddings`, one attempt with a 2 s
-connect and a 10 s total deadline, its own two worker threads, and one answer whose size is pinned against
-`llm.embedding_dimension` — a different size is `embedding_dimension_mismatch`, a counted skip, never a comparison
-([MEMORY.md § Recall](MEMORY.md#recall)).
+`ILLMClient::embed` walks `llm.embedding_providers` in index order, one attempt per provider with a 2 s connect and a
+10 s total deadline, on its own two worker threads. The request names the resolved provider's model, and the answer's
+size is pinned against that provider's `dimension` when one is configured — a different size is
+`embedding_dimension_mismatch`, a counted skip, never a comparison. The returned model is the resolved provider's
+model, which labels the stored vector; a fallback with another model or size therefore writes a space the store keeps
+separate, and the older provider's rows stay invisible until re-embedded
+([MEMORY.md § Recall](MEMORY.md#recall)). A failed provider is followed by the next on the same triggers as a chat
+call, with no retry inside a provider; an exhausted list returns its last existing error.
 
 ## Reranking
 
@@ -314,18 +339,19 @@ through the executor's one line, with the trace, the tool and the code. Never th
 
 ## Seeing: the describer
 
-`infra::llm::LlamaDescriber` answers `core::media::IImageDescriber` against the reply server — the one llama.cpp
-instance that loads Gemma 3 and its vision projector, so Seeing adds a requester and no service
-([DOCKER § Profiles](DOCKER.md#profiles)). One `POST` to `<llm.endpoint>/v1/chat/completions` whose single user turn
-is two content parts:
+`infra::llm::LlamaDescriber` answers `core::media::IImageDescriber` against the primary chat provider's server — the
+one llama.cpp instance that loads Gemma 3 and its vision projector, so Seeing adds a requester and no service
+([DOCKER § Profiles](DOCKER.md#profiles)). One `POST` to that provider's documented `/v1/chat/completions` whose single
+user turn is two content parts:
 
 - `{"type": "text", "text": <prompt>}` — the describer's instruction (the adapter's own; part of the cache identity);
 - `{"type": "image_url", "image_url": {"url": "data:<mime>;base64,<bytes>"}}` — the image as a base64 data URI. A
   mime that could confuse the URI (a control byte, a quote, a comma or a semicolon) is sent as
   `application/octet-stream`, which the server sniffs from the bytes.
 
-The model is `media.vision_model`, or `llm.model` when that is empty; the sampling is `temperature 0.2`, `max_tokens
-1024`, no schema, no tools. The deadline is a 2 s connect and 30 s in total, and at most one retry after 250 ms, under
+The model is `media.vision_model`, or the primary chat provider's model when that is empty; the sampling is
+`temperature 0.2`, `max_tokens 1024`, no schema, no tools. The describer has its own retry and no provider
+fallthrough. The deadline is a 2 s connect and 30 s in total, and at most one retry after 250 ms, under
 the same transient rule as Hearing. A non-2xx status, a body that is not one completion with a text, or a turn cut by
 `max_tokens` is `vision_fail` (903); an empty image is `media_unsupported` (904), refused before any request.
 

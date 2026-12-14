@@ -730,14 +730,23 @@ A second llama.cpp instance — `llama-embed-cpu` / `llama-embed-gpu` in Compose
 server loads Gemma 3 plus its vision projector and does not serve embeddings, so one server, one model
 ([DOCKER § Profiles](DOCKER.md#profiles)).
 
+The one embedding provider is the first entry of `llm.embedding_providers`; `llm.providers` is the reply's ordered
+list. Each entry is `{name, endpoint, api_key, model, dimension?}` and a later entry is a fallback tried after the
+earlier one fails with 402, 408, 429, 5xx, a connect failure or a timeout. The resolved provider's `model` labels every
+vector; its optional `dimension` pins the answer's size, and an absent one takes the model's own.
+
 | Setting | Default | Meaning |
 |---|---|---|
-| `llm.embedding_endpoint` | `http://llama-embed-cpu:6969` | The embedding model server's base URL. Under the `gpu` profile set `http://llama-embed-gpu:6969`; a bot run on the host uses `http://127.0.0.1:6970`. |
-| `llm.embedding_model` | `nomic-embed-text-v1.5` | Sent as `model` and written as every vector's model, so a change sets the old rows aside instead of comparing two models. |
-| `llm.embedding_dimension` | `768` | The size every answer must have; a different one is `embedding_dimension_mismatch`, a skip. |
+| `llm.embedding_providers` | one `local-nomic` at `http://llama-embed-cpu:6969`, model `nomic-embed-text-v1.5`, dimension `768` | The ordered list; under the `gpu` profile its endpoint is `http://llama-embed-gpu:6969`, and a bot run on the host uses `http://127.0.0.1:6970`. A later provider is fallback; 400/401/403 are terminal. |
+| `dimension` (per entry) | `768` on `local-nomic`, unset on a provider that omits it | The size every answer from that provider must have; a different one is `embedding_dimension_mismatch`, a skip. |
 
-`llm.use_mock: true` routes embeddings to the WireMock double with the completions; the double answers the
+`llm.use_mock: true` routes both arrays' calls to the WireMock double with the completions; the double answers the
 deterministic 768-dimension vector ([LOCAL](LOCAL.md#test-double-for-http-services)), and the reranker stays off.
+
+**The fallback's cost.** A query and its search use the resolved provider's model and dimension. Vectors written by
+the previous provider — or by a provider that is not the one that answered this query — keep their own labels and are
+skipped, never compared, so they become invisible until they are re-embedded under the current provider. The store's
+filter is what makes that safe; it is not a background backfill.
 
 ### The reranker
 
@@ -783,7 +792,7 @@ the prompt are unchanged.
 
 A reply burst embeds the last three turns of the conversation (the burst and the stored window, deduplicated) as one
 string, then asks the store for the top 16 of the newest 32 embedded messages whose model and dimension match the
-query, ranked by cosine similarity in `lib/infra/storage`. When `llm.rerank_endpoint` is set, that top 16 is reranked
+resolved provider's query vector, ranked by cosine similarity in `lib/infra/storage`. When `llm.rerank_endpoint` is set, that top 16 is reranked
 against the same rewritten query — the cross-encoder's score orders the candidates, with ties by cosine then message
 id — and at most the top 8 reranked candidates are read with their windows. An empty endpoint, a failed call or fewer
 than two candidates leaves the cosine order; `rerank_requests_total{status="ok|disabled|error"}` counts the stage,
@@ -814,8 +823,8 @@ failed or empty search reports none.
   endpoint or fewer than two candidates records `disabled` with no call.
 - A failed window read after a hit is one `Warn` naming the trace, chat, anchor id and code; the bare hit stays and
   the reply goes out with that frame.
-- `embedding_dimension_mismatch` (304) is the server answering a vector of another size; the metric label is
-  `dimension_mismatch`, because that is the failure an operator fixes in config.
+- `embedding_dimension_mismatch` (304) is the resolved provider answering a vector of another size than its configured
+  dimension; the metric label is `dimension_mismatch`, because that is the failure an operator fixes in config.
 - A stored vector from another model or dimension, a BLOB of the wrong length or a non-finite component is skipped in
   the store, never compared.
 - A message retention deleted between its save and its attach leaves the attach with nothing to insert: no error.

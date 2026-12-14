@@ -15,6 +15,7 @@
 #include "llm/llama_describer.hpp"
 #include "mcp/mcp_client.hpp"
 #include "platform/local_time.hpp"
+#include "platform/secret_string.hpp"
 #include "speech/speech_transcriber.hpp"
 #include "speech/wyoming_tts_client.hpp"
 #include "storage/backup.hpp"
@@ -133,22 +134,32 @@ std::expected<std::unique_ptr<Graph>, int> build_graph(const core::Config& confi
         return std::unexpected(kExitConfig);
     }
     infra::llm::LlamaClientOptions llm_options;
-    llm_options.endpoint = config.llm.use_mock ? config.http_mock.endpoint.str() : config.llm.endpoint.str();
-    /* The one switch covers both servers: under the integration profile the double answers completions and
-       embeddings alike, and `llm.endpoint`/`llm.embedding_endpoint` keep naming the real ones. */
-    llm_options.embedding_endpoint =
-        config.llm.use_mock ? config.http_mock.endpoint.str() : config.llm.embedding_endpoint.str();
-    llm_options.model = config.llm.model;
-    llm_options.embedding_model = config.llm.embedding_model;
-    llm_options.embedding_dimension = config.llm.embedding_dimension;
+    /* The one switch covers both arrays: under the integration profile the double answers completions and embeddings
+       alike, while the configured providers keep naming the real servers. The mock needs no credential, so a key is
+       left behind there rather than handed to a test double. */
+    const auto provider_options = [&config](const core::ProviderConfig& setting) {
+        infra::llm::ProviderOptions provider;
+        provider.name = setting.name;
+        provider.endpoint = config.llm.use_mock ? config.http_mock.endpoint.str() : setting.endpoint;
+        if (!config.llm.use_mock) provider.api_key = platform::SecretString{setting.api_key};
+        provider.model = setting.model;
+        provider.dimension = setting.dimension;
+        return provider;
+    };
+    for (const auto& setting : config.llm.providers)
+        llm_options.providers.push_back(provider_options(setting));
+    for (const auto& setting : config.llm.embedding_providers)
+        llm_options.embedding_providers.push_back(provider_options(setting));
     /* The reranker is off under the double: the WireMock profile answers completions and embeddings, and a rerank is
        fail-open anyway, so a mock run simply keeps cosine order without spending a call on a 404. */
     llm_options.rerank_endpoint = config.llm.use_mock ? std::string{} : config.llm.rerank_endpoint;
     llm_options.rerank_model = config.llm.rerank_model;
     const bool rerank_enabled = !llm_options.rerank_endpoint.empty();
-    /* The describer talks to the same server, under the same mock switch: kept before the options move. */
-    const auto reply_endpoint = llm_options.endpoint;
-    auto llm_client = std::make_shared<infra::llm::LlamaClient>(std::move(transport), std::move(llm_options));
+    /* The describer talks to the primary reply server, under the same mock switch: kept before the options move. */
+    const auto reply_endpoint = llm_options.providers.front().endpoint;
+    const auto reply_model = llm_options.providers.front().model;
+    auto llm_client =
+        std::make_shared<infra::llm::LlamaClient>(std::move(transport), std::move(llm_options), 2, graph->telemetry);
     graph->llm = llm_client;
     /* The system prompt the reply is built on, behind the holder the reload thread writes: one value, so a swap is
        what the next generation reads rather than a second copy nothing updates. */
@@ -190,7 +201,7 @@ std::expected<std::unique_ptr<Graph>, int> build_graph(const core::Config& confi
             std::move(vision_transport),
             infra::llm::LlamaDescriberOptions{
                 .endpoint = reply_endpoint,
-                .model = config.media.vision_model.empty() ? config.llm.model : config.media.vision_model,
+                .model = config.media.vision_model.empty() ? reply_model : config.media.vision_model,
                 /* No configured prompt: the adapter's own, which is part of the cache identity. */
                 .prompt = {},
                 .description_max_chars = config.media.description_max_chars,

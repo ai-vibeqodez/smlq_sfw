@@ -12,7 +12,7 @@ make eval EVAL_ARGS='--skip-judge'         # deterministic checks only
 make eval CONFIG=app/config.local.json CASES=tools/evals/cases.jsonl
 ```
 
-The suite reads only `llm.endpoint`, `llm.model` and `llm.system_prompt` from the selected mode file (default
+The suite reads only the first `llm.providers` entry's `endpoint` and `model` and `llm.system_prompt` from the selected mode file (default
 `app/config.local.json`, with `extends` resolved one level as the binary resolves it); no Telegram credential is read.
 The default endpoint is the host's local server (`http://127.0.0.1:6969`); the Compose server must run with `--jinja`
 and `docker/gemma-chat-template.jinja`, which `docker/compose.yml` already does — tool calls need that template.
@@ -70,6 +70,6 @@ with `make lint`.
   reply, with no destructive tool exposed, because a model that calls one is exactly why the gate exists. The real
   gate is task 141, which depends on the Tools phase and the confirmation checkpoint.
 - **One model, one server.** The suite does not start the server; it fails fast with a clear message when
-  `llm.endpoint` is unreachable.
+  the first chat provider's endpoint is unreachable.
 - **Not a gate.** Prompt edits can change an eval outcome without failing `make local-gate`; run `make eval` before
   changing the persona, the tool descriptions or the model.

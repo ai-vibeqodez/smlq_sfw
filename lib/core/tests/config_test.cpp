@@ -100,11 +100,18 @@ TEST_CASE("config: omitted keys keep the documented defaults", "[core][config]")
     REQUIRE(tg.outbound_rate.burst == 20.0);
     REQUIRE(tg.outbound_rate.refill_per_sec == 20.0 / 60.0);
 
-    REQUIRE(cfg->llm.endpoint == "http://llama-server-cpu:6969");
-    REQUIRE(cfg->llm.model == "gemma-3-12b-it-abliterated.q4_k_m.gguf");
-    REQUIRE(cfg->llm.embedding_endpoint == "http://llama-embed-cpu:6969");
-    REQUIRE(cfg->llm.embedding_model == "nomic-embed-text-v1.5");
-    REQUIRE(cfg->llm.embedding_dimension == 768);
+    REQUIRE(cfg->llm.providers.size() == 1);
+    REQUIRE(cfg->llm.providers.front().name == "local-gemma");
+    REQUIRE(cfg->llm.providers.front().endpoint == "http://llama-server-cpu:6969");
+    REQUIRE(cfg->llm.providers.front().model == "gemma-3-12b-it-abliterated.q4_k_m.gguf");
+    REQUIRE(cfg->llm.providers.front().api_key.empty());
+    REQUIRE_FALSE(cfg->llm.providers.front().dimension.has_value());
+    REQUIRE(cfg->llm.embedding_providers.size() == 1);
+    REQUIRE(cfg->llm.embedding_providers.front().name == "local-nomic");
+    REQUIRE(cfg->llm.embedding_providers.front().endpoint == "http://llama-embed-cpu:6969");
+    REQUIRE(cfg->llm.embedding_providers.front().model == "nomic-embed-text-v1.5");
+    REQUIRE(cfg->llm.embedding_providers.front().api_key.empty());
+    REQUIRE(cfg->llm.embedding_providers.front().dimension == 768);
     REQUIRE(cfg->llm.rerank_endpoint == "http://llama-rerank-cpu:6969");
     REQUIRE(cfg->llm.rerank_model == "bge-reranker-v2-m3");
     /* The product's persona: the first and last lines as literals, and the full text against the constant the
@@ -252,13 +259,10 @@ TEST_CASE("config: config.base.json carries the defaults", "[core][config]") {
     REQUIRE(cfg->telegram.message_rate.refill_per_sec == filled.telegram.message_rate.refill_per_sec);
     REQUIRE(cfg->telegram.outbound_rate.burst == filled.telegram.outbound_rate.burst);
     REQUIRE(cfg->telegram.outbound_rate.refill_per_sec == filled.telegram.outbound_rate.refill_per_sec);
-    CHECK(cfg->llm.endpoint == filled.llm.endpoint);
+    CHECK(cfg->llm.providers == filled.llm.providers);
+    CHECK(cfg->llm.embedding_providers == filled.llm.embedding_providers);
     CHECK(cfg->llm.use_mock == filled.llm.use_mock);
     CHECK(cfg->http_mock.endpoint == filled.http_mock.endpoint);
-    CHECK(cfg->llm.model == filled.llm.model);
-    CHECK(cfg->llm.embedding_endpoint == filled.llm.embedding_endpoint);
-    CHECK(cfg->llm.embedding_model == filled.llm.embedding_model);
-    CHECK(cfg->llm.embedding_dimension == filled.llm.embedding_dimension);
     CHECK(cfg->llm.rerank_endpoint == filled.llm.rerank_endpoint);
     CHECK(cfg->llm.rerank_model == filled.llm.rerank_model);
     /* The example carries the persona as one JSON string with \n escapes; parsed, it must be the default byte for

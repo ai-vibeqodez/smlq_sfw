@@ -1,9 +1,5 @@
 {
     "extends": "config.base.json",
-    "llm": {
-        "endpoint": "http://llama-server-cpu:6969",
-        "embedding_endpoint": "http://llama-embed-cpu:6969"
-    },
     "logging": {
         "file": "/var/lib/smlq/smlq_sfw.log"
     },

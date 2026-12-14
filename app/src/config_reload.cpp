@@ -64,12 +64,9 @@ std::vector<std::string> changed_keys(const core::Config& was, const core::Confi
     rate("telegram.message_rate", telegram.message_rate, new_telegram.message_rate);
     rate("telegram.outbound_rate", telegram.outbound_rate, new_telegram.outbound_rate);
 
-    note("llm.endpoint", was.llm.endpoint, now.llm.endpoint);
-    note("llm.model", was.llm.model, now.llm.model);
+    note("llm.providers", was.llm.providers, now.llm.providers);
+    note("llm.embedding_providers", was.llm.embedding_providers, now.llm.embedding_providers);
     note("llm.system_prompt", was.llm.system_prompt, now.llm.system_prompt);
-    note("llm.embedding_endpoint", was.llm.embedding_endpoint, now.llm.embedding_endpoint);
-    note("llm.embedding_model", was.llm.embedding_model, now.llm.embedding_model);
-    note("llm.embedding_dimension", was.llm.embedding_dimension, now.llm.embedding_dimension);
     note("llm.rerank_endpoint", was.llm.rerank_endpoint, now.llm.rerank_endpoint);
     note("llm.rerank_model", was.llm.rerank_model, now.llm.rerank_model);
     note("llm.use_mock", was.llm.use_mock, now.llm.use_mock);

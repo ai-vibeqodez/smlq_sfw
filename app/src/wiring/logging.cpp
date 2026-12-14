@@ -7,6 +7,10 @@
 #include "smlq_sfw/build_info.hpp"
 #include "telemetry/logger.hpp"
 
+#include <fmt/core.h>
+
+#include <string>
+
 namespace tel = aw::smlq_sfw::telemetry;
 
 namespace aw::smlq_sfw::app::wiring {
@@ -39,12 +43,21 @@ int configure_logging(const core::Config& config) {
     tel::Debug("config: logging.file='{}' max_size_mb={} max_files={} telemetry={} metrics_bind='{}'",
                config.logging.file, config.logging.max_size_mb, config.logging.max_files, config.telemetry_enabled,
                config.metrics_bind.str());
-    tel::Debug("config: llm.endpoint='{}' model='{}' system_prompt_bytes={} use_mock={} http_mock.endpoint='{}' "
-               "embedding_endpoint='{}' embedding_model='{}' embedding_dimension={} rerank_endpoint='{}' "
-               "rerank_model='{}'",
-               config.llm.endpoint.str(), config.llm.model, config.llm.system_prompt.size(), config.llm.use_mock,
-               config.http_mock.endpoint.str(), config.llm.embedding_endpoint.str(), config.llm.embedding_model,
-               config.llm.embedding_dimension, config.llm.rerank_endpoint, config.llm.rerank_model);
+    tel::Debug("config: llm.providers={} embedding_providers={} system_prompt_bytes={} use_mock={} "
+               "http_mock.endpoint='{}' rerank_endpoint='{}' rerank_model='{}'",
+               config.llm.providers.size(), config.llm.embedding_providers.size(), config.llm.system_prompt.size(),
+               config.llm.use_mock, config.http_mock.endpoint.str(), config.llm.rerank_endpoint,
+               config.llm.rerank_model);
+    /* Provider names, endpoints and models are not secrets; an api_key is never named here or anywhere in the log. */
+    for (const auto& provider : config.llm.providers) {
+        tel::Debug("config: llm.provider name='{}' endpoint='{}' model='{}'", provider.name, provider.endpoint,
+                   provider.model);
+    }
+    for (const auto& provider : config.llm.embedding_providers) {
+        tel::Debug("config: llm.embedding_provider name='{}' endpoint='{}' model='{}' dimension={}", provider.name,
+                   provider.endpoint, provider.model,
+                   provider.dimension ? fmt::format("{}", *provider.dimension) : std::string{"unset"});
+    }
     /* The image generator's three: the server, the templates and where a finished picture is written. The endpoint
        is a checked type, so printing it cannot print a password. */
     tel::Debug("config: image.endpoint='{}' workflow_dir='{}' output_dir='{}'", config.image.endpoint.str(),

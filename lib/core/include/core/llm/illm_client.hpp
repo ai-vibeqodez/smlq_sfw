@@ -87,16 +87,16 @@ struct GenerateResponse {
 };
 
 /* One text to embed. The dimension is the client's configured one, not the caller's decision: the model server is
-   what answers 768, 1024 or whatever its model produces, and the adapter pins it against llm.embedding_dimension. */
+   what answers 768, 1024 or whatever its model produces, and the adapter pins it against the resolved provider's dimension. */
 /* ponytail: raw message text, no `search_document:`/`search_query:` prefix — a per-model prefix pair if recall quality binds. */
 struct EmbeddingRequest {
     TraceId trace_id;
     std::string input;
 };
 
-/* The validated vector and the model name the request named. `model` is the configured llm.embedding_model — the
-   name the request sent, which the server's `--alias` echoes — so a stored vector and its query agree by
-   construction and a config change is what invalidates the old rows. */
+/* The validated vector and the model name the request named. `model` is the resolved provider's configured model —
+   the name the request sent, which the server's `--alias` echoes — so a stored vector and its query agree by
+   construction and a provider fallback writes a separate space. */
 struct EmbeddingResponse {
     std::string model;
     std::vector<float> vector;
@@ -147,7 +147,8 @@ public:
     }
 
     /* One embedding, without a retry: an embedding is enrichment, so the next message is cheaper than waiting out a
-       second attempt. A vector whose size is not the configured dimension is `embedding_dimension_mismatch`. */
+       second attempt. A vector whose size is not the resolved provider's configured dimension is
+       `embedding_dimension_mismatch`. */
     [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<EmbeddingResponse, Error>>
     embed(EmbeddingRequest request) = 0;
 

@@ -32,22 +32,16 @@ std::expected<core::llm::EmbeddingResponse, core::Error> reject(core::ErrorCode 
 
 } // namespace
 
-std::string make_embedding_body(const core::llm::EmbeddingRequest& request, const LlamaClientOptions& options) {
+std::string make_embedding_body(const core::llm::EmbeddingRequest& request, std::string_view model) {
     using nlohmann::json;
-    return json{{"model", options.embedding_model}, {"input", request.input}}.dump();
+    return json{{"model", model}, {"input", request.input}}.dump();
 }
 
-std::expected<core::llm::EmbeddingResponse, core::Error> validate_embedding(const http::HttpResponse& response,
-                                                                            const core::TraceId& trace_id,
-                                                                            const std::string& model,
-                                                                            std::int32_t dimension) {
+std::expected<core::llm::EmbeddingResponse, core::Error>
+validate_embedding(const http::HttpResponse& response, const core::TraceId& trace_id, const std::string& model,
+                   std::optional<std::int32_t> dimension, std::string_view provider) {
     using nlohmann::json;
-    if (response.status < 200 || response.status >= 300) {
-        const auto code = status_code(response.status);
-        tel::Error("llm: embedding HTTP {} trace_id={} code={}", response.status, trace_id,
-                   core::Error{code, ""}.code_name());
-        return std::unexpected(core::Error{code, fmt::format("LLM returned HTTP {}", response.status), trace_id});
-    }
+    if (auto failure = status_failure(response.status, trace_id, provider)) return std::unexpected(std::move(*failure));
     const auto envelope = json::parse(response.body, nullptr, false);
     if (envelope.is_discarded() || !envelope.is_object() || !envelope.contains("data") ||
         !envelope.at("data").is_array() || envelope.at("data").empty() || !envelope.at("data").at(0).is_object()) {
@@ -60,12 +54,13 @@ std::expected<core::llm::EmbeddingResponse, core::Error> validate_embedding(cons
     const auto& values = item.at("embedding");
     /* The dimension is the model's answer, pinned against what this build was configured for: a model swap that
        was not announced in config is a skip, never a comparison between two vector spaces. */
-    if (values.size() != static_cast<std::size_t>(dimension)) {
-        tel::Error("llm: embedding dimension mismatch trace_id={} expected={} got={}", trace_id, dimension,
-                   values.size());
-        return std::unexpected(
-            core::Error{core::ErrorCode::embedding_dimension_mismatch,
-                        fmt::format("embedding dimension {} != configured {}", values.size(), dimension), trace_id});
+    if (dimension && values.size() != static_cast<std::size_t>(*dimension)) {
+        tel::Error("llm: embedding dimension mismatch trace_id={} provider='{}' expected={} got={}", trace_id, provider,
+                   *dimension, values.size());
+        return std::unexpected(core::Error{core::ErrorCode::embedding_dimension_mismatch,
+                                           fmt::format("embedding dimension {} != configured {} for provider '{}'",
+                                                       values.size(), *dimension, provider),
+                                           trace_id});
     }
     core::llm::EmbeddingResponse out;
     out.model = model;
@@ -82,7 +77,7 @@ std::expected<core::llm::EmbeddingResponse, core::Error> validate_embedding(cons
         }
         out.vector.push_back(static_cast<float>(number));
     }
-    tel::Debug("llm: embedding ok trace_id={} dimension={}", trace_id, out.vector.size());
+    tel::Debug("llm: embedding ok trace_id={} provider='{}' dimension={}", trace_id, provider, out.vector.size());
     return out;
 }
 

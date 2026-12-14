@@ -141,6 +141,8 @@ TEST_CASE("config_loader: wiping the config empties the Telegram secrets and MCP
     config.telegram.proxy = "tg://socks?server=10.0.0.1&port=1080&user=u&pass=p";
     config.telegram.tdlib_db_key = "0a1b2c3d4e5f60718293a4b5c6d7e8f9";
     config.telegram.tdlib_db_path = "/tmp/smlq_tdlib_db";
+    config.llm.providers.front().api_key = "provider-chat-secret";
+    config.llm.embedding_providers.front().api_key = "provider-embed-secret";
     McpServerSettings server;
     server.name = "docs";
     server.endpoint = "https://mcp.example.com/mcp";
@@ -155,6 +157,8 @@ TEST_CASE("config_loader: wiping the config empties the Telegram secrets and MCP
     REQUIRE(config.telegram.phone.empty());
     REQUIRE(config.telegram.proxy.empty());
     REQUIRE(config.telegram.tdlib_db_key.empty());
+    REQUIRE(config.llm.providers.front().api_key.empty());
+    REQUIRE(config.llm.embedding_providers.front().api_key.empty());
     /* A configured header or env value is a secret and is wiped; the names, the endpoint and the server's name are
        not. */
     for (const auto& [name, value] : config.mcp.servers.at(0).headers) {

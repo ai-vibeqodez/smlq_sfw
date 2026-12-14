@@ -21,7 +21,7 @@ Config valid_config() {
 } // namespace
 
 /* The media section's three caps, the one address and seeing's two switches: an empty endpoint is the feature off (no
-   rule at all), and a written one must be the same base URL llm.endpoint is, refused by key and never echoed. */
+   rule at all), and a written one must be the same base URL a provider endpoint is, refused by key and never echoed. */
 TEST_CASE("config: the media caps, the transcriber's address and seeing's switches",
           "[core][config][RULE-CHAT-13][RULE-CHAT-14]") {
     const std::string creds = R"("api_id": 1, "api_hash": "abcdef0123456789abcdef0123456789", "husband_user_id": 1)";

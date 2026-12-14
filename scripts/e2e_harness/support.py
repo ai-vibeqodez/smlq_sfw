@@ -329,7 +329,8 @@ class WireMock:
             def do_POST(self) -> None:
                 length = int(self.headers.get("Content-Length", "0"))
                 raw = self.rfile.read(length).decode("utf-8", errors="replace")
-                journal.append({"request": {"url": self.path, "method": "POST", "body": raw}})
+                journal.append({"request": {"url": self.path, "method": "POST", "body": raw,
+                                            "headers": dict(self.headers)}})
                 if self.path.endswith("/v1/embeddings"):
                     body = (file_root / "llm" / "embeddings-success.json").read_bytes()
                     self.send_response(200)

@@ -91,13 +91,13 @@ every other key at these values, so the named key is the only difference.
 - **Setup:** six files over `cfg/ok.json` each setting `http_mock.endpoint` to one rejected form of the double's address:
   `http://u:p@127.0.0.1:8080`, `http://127.0.0.1:8080?x=1`, `http://127.0.0.1:8080#f`,
   `http://127.0.0.1: 8080`, `http://127.0.0.1:8080` with a `0x01` byte appended, `http://127.0.0.1:8080/`;
-  a seventh sets `llm.endpoint=http://u:p@127.0.0.1:6969`
+  a seventh replaces `llm.providers` with one entry whose `endpoint` is `http://u:p@127.0.0.1:6969`
 - **Action:** start the binary once per file with `--config` naming it, each of them also carrying `llm.use_mock=false`,
   so the rule is shown to hold for an address nothing in the run is switched to
 - **Assert:**
   - exit: `== 1` for every run
-  - log: each record names the key it refused — `http_mock.endpoint`, or `llm.endpoint` for the seventh — and the run
-    never starts
+  - log: each record names the key it refused — `http_mock.endpoint`, or `llm.providers[0].endpoint` for the seventh —
+    and the run never starts
   - log: no record carries `u:p`, because the resolved configuration is logged and userinfo is refused for that reason
 
 ### E2E-CONFIG-07 — `metrics_bind` is `host:port` with a bracketed IPv6 host and a port in 1–65535; a busy port is exit 1
@@ -127,8 +127,8 @@ every other key at these values, so the named key is the only difference.
 ### E2E-CONFIG-09 — A reload applies `llm.system_prompt` and `logging.level`; the next turn is the new persona
 - **Tag:** [auto-e2e] · drive=process · source: [CONFIGURATION § What a reload applies](../CONFIGURATION.md#what-a-reload-applies),
   [RUNTIME § Live reload](../RUNTIME.md#live-reload), [§ Health endpoint](../RUNTIME.md#health-endpoint)
-- **Setup:** `cfg/ok.json` with `llm.system_prompt="P1"`, `llm.model="m1"`, `logging.level=INFO` and `brain.live_reply=false`
-  (one message per reply), the double answering a plain-text completion (the mapping with no marker in the last user message)
+- **Setup:** `cfg/ok.json` with `llm.system_prompt="P1"`, the first `llm.providers` entry's `model="m1"`,
+  `logging.level=INFO`, `brain.live_reply=false` (one message per reply) and the double answering the markerless completion
 - **Action:** the husband sends one plain text message, then the runner rewrites `cfg/ok.json` changing
   `llm.system_prompt` to `"P2"` and `logging.level` to `DEBUG`, and sends a second message after the quiet window
 - **Assert:**
@@ -142,14 +142,14 @@ every other key at these values, so the named key is the only difference.
 ### E2E-CONFIG-10 — Every other key is restart-only: one `Info` names it, the running value stays
 - **Tag:** [auto-e2e] · drive=process · source: [CONFIGURATION § What a reload applies](../CONFIGURATION.md#what-a-reload-applies),
   [RUNTIME § Live reload](../RUNTIME.md#live-reload)
-- **Setup:** `cfg/ok.json` with `llm.model="m1"` and `brain.live_reply=false` (one message per reply); the double on the
-  no-marker mapping
-- **Action:** the husband sends one plain text message; the runner rewrites `cfg/ok.json` changing only `llm.model` to
-  `"m2"` and sends a second message; then it rewrites the file with content nothing in it changes and waits out the
-  quiet window again
+- **Setup:** `cfg/ok.json` with the first `llm.providers` entry's `model="m1"` and `brain.live_reply=false` (one
+  message per reply); the double on the no-marker mapping
+- **Action:** the husband sends one plain text message; the runner rewrites `cfg/ok.json` changing only that entry's
+  `model` to `"m2"` and sends a second message; then it rewrites the file with content nothing in it changes and waits
+  out the quiet window again
 - **Assert:**
   - action: the second turn's completion still names `m1` as its `model` — the running value stayed
-  - log: exactly one `Info` record naming `llm.model`, and no `Error`
+  - log: exactly one `Info` record naming `llm.providers`, and no `Error`
   - metrics: `config_reload_total{result="restart_only"} += 1`
   - metrics: `config_reload_total{result="unchanged"} += 1` for the rewrite that changed nothing
   - metrics: `config_reload_total{result="applied"}` unchanged across both rewrites

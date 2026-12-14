@@ -44,7 +44,7 @@ enum class ErrorCode : std::uint16_t {
     llm_timeout = 301,
     llm_invalid_response = 302,
     llm_rate_limited = 303,
-    /* The embedding server answers with a vector whose size is not llm.embedding_dimension: the configured model is
+    /* The resolved embedding provider answers with a vector whose size is not its configured dimension: the model is
        not the one being served, and comparing its vectors with the stored ones would be meaningless. */
     embedding_dimension_mismatch = 304,
     /* One of a streamed reply's own three deadlines ended it — no first chunk within 30 s, 20 s of silence, 120 s in

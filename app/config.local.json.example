@@ -1,8 +1,21 @@
 {
     "extends": "config.base.json",
     "llm": {
-        "endpoint": "http://127.0.0.1:6969",
-        "embedding_endpoint": "http://127.0.0.1:6970",
+        "providers": [
+            {
+                "name": "local-gemma",
+                "endpoint": "http://127.0.0.1:6969",
+                "model": "gemma-3-12b-it-abliterated.q4_k_m.gguf"
+            }
+        ],
+        "embedding_providers": [
+            {
+                "name": "local-nomic",
+                "endpoint": "http://127.0.0.1:6970",
+                "model": "nomic-embed-text-v1.5",
+                "dimension": 768
+            }
+        ],
         "rerank_endpoint": "http://127.0.0.1:6971"
     },
     "http_mock": {

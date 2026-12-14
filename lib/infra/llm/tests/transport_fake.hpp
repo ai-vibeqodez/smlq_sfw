@@ -47,6 +47,7 @@ public:
     std::deque<ScriptedStream> streams;
     std::vector<std::string> urls;
     std::vector<std::string> bodies;
+    std::vector<std::vector<std::string>> headers;
     std::vector<std::chrono::milliseconds> timeouts;
     std::vector<std::chrono::milliseconds> first_chunk_timeouts;
     std::vector<std::chrono::milliseconds> idle_timeouts;
@@ -56,6 +57,7 @@ public:
         ++calls;
         urls.push_back(std::move(request.url));
         bodies.push_back(std::move(request.body));
+        headers.push_back(std::move(request.headers));
         timeouts.push_back(request.total_timeout);
         auto reply = std::move(replies.front());
         replies.pop_front();
@@ -69,6 +71,7 @@ public:
         ++calls;
         urls.push_back(std::move(request.url));
         bodies.push_back(std::move(request.body));
+        headers.push_back(std::move(request.headers));
         timeouts.push_back(request.total_timeout);
         first_chunk_timeouts.push_back(request.first_chunk_timeout);
         idle_timeouts.push_back(request.idle_timeout);

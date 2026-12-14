@@ -1,10 +1,11 @@
-/** @file llama_client.cpp the retry loop under the request's bound: connect/408/429/5xx, 250 ms then 1 s; never a
-    timeout or a 4xx; and the streamed reply, one attempt */
+/** @file llama_client.cpp the provider fallthrough both chat calls share: one ordered list, the per-provider retry
+    policy, the streamed reply's one attempt, and the stream's provider fallthrough only before its first text */
 
 #include "llm/llama_client.hpp"
 
 #include "completion_stream.hpp"
 #include "embedding_validator.hpp"
+#include "provider_fallthrough.hpp"
 #include "response_validator.hpp"
 
 #include "telemetry/logger.hpp"
@@ -17,10 +18,11 @@
 
 #include <algorithm>
 #include <iterator>
+#include <span>
+#include <string>
 #include <string_view>
 #include <utility>
-
-namespace tel = aw::smlq_sfw::telemetry;
+#include <vector>
 
 namespace aw::smlq_sfw::infra::llm {
 
@@ -37,113 +39,162 @@ core::Error as_llm_failure(core::Error error) {
     return error;
 }
 
+/* Empty is the local llama.cpp case: no Authorization line at all. A non-empty key is formatted here, at the one
+   handover to the transport, and never reaches a log, a metric or an error message. */
+std::vector<std::string> authorization_headers(const ProviderOptions& provider) {
+    if (provider.api_key.empty()) return {};
+    return {fmt::format("Authorization: Bearer {}", provider.api_key.view())};
+}
+
 } // namespace
 
 LlamaClient::LlamaClient(std::shared_ptr<http::IHttpTransport> transport, LlamaClientOptions options,
-                         std::size_t concurrency)
+                         std::size_t concurrency, std::shared_ptr<core::ITelemetry> telemetry)
     : transport_(std::move(transport)),
+      telemetry_(std::move(telemetry)),
       options_(std::move(options)),
       worker_(concurrency),
       embedding_worker_(concurrency),
       rerank_worker_(2) {}
 
-/* One attempt, and the whole of it on a reply worker: the body arrives on that thread and each text delta reaches
-   the caller from it, while this coroutine stays suspended at the one await — so the stream is touched from one
-   thread at a time and the coroutine frame every reference points into outlives the call. */
+/* A stream is one attempt per provider, and the fallthrough is used only while no text has been handed to the caller.
+   A second stream after a piece would deliver the text twice, so the stream's own no-retry rule holds per provider;
+   the provider list still lets a first provider that never answered be left behind. */
 aw::tpl::threading::tasks::Task<std::expected<std::string, core::Error>>
 LlamaClient::generate_streaming(core::llm::GenerateRequest request, aw::tpl::threading::CancellationToken cancel,
                                 core::llm::delta_fn on_delta) {
     if (cancel.is_cancellation_requested()) throw aw::tpl::OperationCanceledException{};
-    const auto body = make_chat_completion_body(request, options_, true);
-    const auto url = options_.endpoint + "/v1/chat/completions";
-    const auto timeout =
-        request.bound ? std::min(request.bound->timeout, options_.stream_total_timeout) : options_.stream_total_timeout;
-    CompletionStream stream{request.trace_id, cancel, std::move(on_delta)};
-    const auto response = co_await worker_.run([this, &body, &url, timeout, trace = request.trace_id, &stream] {
-        return transport_->post_stream(http::HttpRequest{.url = url,
-                                                         .body = body,
-                                                         .content_type = "application/json",
-                                                         .headers = {},
-                                                         .connect_timeout = options_.connect_timeout,
-                                                         .total_timeout = timeout,
-                                                         .first_chunk_timeout = options_.stream_first_chunk_timeout,
-                                                         .idle_timeout = options_.stream_idle_timeout,
-                                                         .trace_id = trace},
-                                       [&stream](std::string_view bytes) { return stream.feed(bytes); });
-    });
-    co_return stream.finish(response);
+    auto attempt = [this, &request, cancel, &on_delta](const ProviderOptions& provider) {
+        return try_stream(&provider, &request, cancel, on_delta);
+    };
+    co_return co_await run_provider_fallthrough<std::string>(std::span<const ProviderOptions>{options_.providers},
+                                                             telemetry_, request.trace_id, "chat", attempt);
 }
 
-/* One attempt, on the embedding server's own threads: a slow or dead embedding server must never take a reply
-   worker, and waiting out a retry in the background is worth less than the next message's embedding. */
+aw::tpl::threading::tasks::Task<LlamaClient::Attempt<std::string>>
+LlamaClient::try_stream(const ProviderOptions* provider, const core::llm::GenerateRequest* request,
+                        aw::tpl::threading::CancellationToken cancel, core::llm::delta_fn on_delta) {
+    const auto body = make_chat_completion_body(*request, options_, provider->model, true);
+    const auto url = provider->endpoint + "/v1/chat/completions";
+    const auto timeout = request->bound ? std::min(request->bound->timeout, options_.stream_total_timeout)
+                                        : options_.stream_total_timeout;
+    CompletionStream stream{request->trace_id, cancel, on_delta, provider->name};
+    const auto response =
+        co_await worker_.run([this, &body, &url, timeout, trace = request->trace_id, provider, &stream] {
+            return transport_->post_stream(http::HttpRequest{.url = url,
+                                                             .body = body,
+                                                             .content_type = "application/json",
+                                                             .headers = authorization_headers(*provider),
+                                                             .connect_timeout = options_.connect_timeout,
+                                                             .total_timeout = timeout,
+                                                             .first_chunk_timeout = options_.stream_first_chunk_timeout,
+                                                             .idle_timeout = options_.stream_idle_timeout,
+                                                             .trace_id = trace},
+                                           [&stream](std::string_view bytes) { return stream.feed(bytes); });
+        });
+    auto result = stream.finish(response);
+    const bool may_fallthrough = !result && !stream.delivered_text() && provider_fallthrough_error(result.error().code);
+    co_return Attempt<std::string>{std::move(result), may_fallthrough};
+}
+
+/* One attempt sequence per provider, on the embedding server's own threads: a slow or dead embedding server must never
+   take a reply worker, and a retry is worth less than the next message's embedding, so each provider is tried once.
+   Validation labels the vector with the provider that answered, which is what keeps a fallback's space separate. */
 aw::tpl::threading::tasks::Task<std::expected<core::llm::EmbeddingResponse, core::Error>>
 LlamaClient::embed(core::llm::EmbeddingRequest request) {
     if (request.input.empty()) {
-        tel::Error("llm: rejecting embedding trace_id={}: empty input", request.trace_id);
+        aw::smlq_sfw::telemetry::Error("llm: rejecting embedding trace_id={}: empty input", request.trace_id);
         co_return std::unexpected(
             core::Error(core::ErrorCode::llm_invalid_response, "embedding input is empty", request.trace_id));
     }
-    const auto body = make_embedding_body(request, options_);
-    const auto url = options_.embedding_endpoint + "/v1/embeddings";
+    auto attempt = [this, &request](const ProviderOptions& provider) { return try_embed(&provider, &request); };
+    co_return co_await run_provider_fallthrough<core::llm::EmbeddingResponse>(
+        std::span<const ProviderOptions>{options_.embedding_providers}, telemetry_, request.trace_id, "embedding",
+        attempt);
+}
+
+aw::tpl::threading::tasks::Task<LlamaClient::Attempt<core::llm::EmbeddingResponse>>
+LlamaClient::try_embed(const ProviderOptions* provider, const core::llm::EmbeddingRequest* request) {
+    const auto body = make_embedding_body(*request, provider->model);
+    const auto url = provider->endpoint + "/v1/embeddings";
     /* The blocking curl runs on an embedding worker thread; this coroutine is suspended, not the pool. */
-    auto response = co_await embedding_worker_.run([this, &body, &url, trace = request.trace_id] {
+    auto response = co_await embedding_worker_.run([this, &body, &url, trace = request->trace_id, provider] {
         return transport_->post(http::HttpRequest{.url = url,
                                                   .body = body,
                                                   .content_type = "application/json",
-                                                  .headers = {},
+                                                  .headers = authorization_headers(*provider),
                                                   .connect_timeout = options_.embedding_connect_timeout,
                                                   .total_timeout = options_.embedding_total_timeout,
                                                   .trace_id = trace});
     });
-    if (!response) co_return std::unexpected(as_llm_failure(std::move(response.error())));
-    co_return validate_embedding(*response, request.trace_id, options_.embedding_model, options_.embedding_dimension);
+    std::expected<core::llm::EmbeddingResponse, core::Error> outcome =
+        response
+            ? validate_embedding(*response, request->trace_id, provider->model, provider->dimension, provider->name)
+            : std::unexpected(as_llm_failure(std::move(response.error())));
+    const bool may_fallthrough = !outcome && provider_fallthrough_error(outcome.error().code);
+    co_return Attempt<core::llm::EmbeddingResponse>{std::move(outcome), may_fallthrough};
 }
 
+/* One attempt sequence per provider: the body is built once for every retry of that provider, and a timeout or a
+   terminal status leaves the provider without a retry. When the retries are spent, a retryable failure hands the
+   same request to the next provider. */
 aw::tpl::threading::tasks::Task<std::expected<core::llm::GenerateResponse, core::Error>>
 LlamaClient::generate(core::llm::GenerateRequest request, aw::tpl::threading::CancellationToken cancel) {
-    /* The body is built once: every retry sends the same bytes. */
-    const auto body = make_chat_completion_body(request, options_);
-    const auto url = options_.endpoint + "/v1/chat/completions";
-    /* The caller's bound narrows the configured policy, never widens it: at most the configured retries, each after
-       its own configured delay. An extraction is one retry and a 10 s deadline; the reply keeps both retry delays. */
-    const auto timeout = request.bound ? request.bound->timeout : options_.total_timeout;
-    const auto retries = request.bound ? std::min(request.bound->retries, std::size(options_.retry_delays))
-                                       : std::size(options_.retry_delays);
+    auto attempt = [this, &request, cancel](const ProviderOptions& provider) {
+        return try_generate(&provider, &request, cancel);
+    };
+    co_return co_await run_provider_fallthrough<core::llm::GenerateResponse>(
+        std::span<const ProviderOptions>{options_.providers}, telemetry_, request.trace_id, "chat", attempt);
+}
+
+aw::tpl::threading::tasks::Task<LlamaClient::Attempt<core::llm::GenerateResponse>>
+LlamaClient::try_generate(const ProviderOptions* provider, const core::llm::GenerateRequest* request,
+                          aw::tpl::threading::CancellationToken cancel) {
+    const auto body = make_chat_completion_body(*request, options_, provider->model);
+    const auto url = provider->endpoint + "/v1/chat/completions";
+    const auto timeout = request->bound ? request->bound->timeout : options_.total_timeout;
+    const auto retries = request->bound ? std::min(request->bound->retries, std::size(options_.retry_delays))
+                                        : std::size(options_.retry_delays);
     std::expected<http::HttpResponse, core::Error> response =
-        std::unexpected(core::Error(core::ErrorCode::llm_unavailable, "no request was made", request.trace_id));
-    for (std::size_t attempt = 0; attempt <= retries; ++attempt) {
+        std::unexpected(core::Error(core::ErrorCode::llm_unavailable, "no request was made", request->trace_id));
+    for (std::size_t retrial = 0; retrial <= retries; ++retrial) {
         if (cancel.is_cancellation_requested()) throw aw::tpl::OperationCanceledException{};
         /* The blocking curl runs on a worker thread; this coroutine is suspended, not the pool. */
-        response = co_await worker_.run([this, &body, &url, timeout, trace = request.trace_id] {
+        response = co_await worker_.run([this, &body, &url, timeout, trace = request->trace_id, provider] {
             return transport_->post(http::HttpRequest{.url = url,
                                                       .body = body,
                                                       .content_type = "application/json",
-                                                      .headers = {},
+                                                      .headers = authorization_headers(*provider),
                                                       .connect_timeout = options_.connect_timeout,
                                                       .total_timeout = timeout,
                                                       .trace_id = trace});
         });
         /* Transient only: no response at all because the connection failed (reset, refused, DNS — the transport says
            http_unavailable), or an HTTP 408, 429 or 5xx. A timeout is not retried — a second 45-second wait is a worse
-           answer than the first — and no 4xx other than 408/429 ever is: a bad request is the client's bug, and
-           repeating it is not a fix. */
+           answer than the first — and no other 4xx than 402/408/429 ever is. */
         const bool transient = response
                                    ? (response->status == 408 || response->status == 429 || response->status >= 500)
                                    : response.error().code == core::ErrorCode::http_unavailable;
         if (!transient) break;
-        if (attempt < retries) {
+        if (retrial < retries) {
             const auto what = response ? fmt::format("HTTP {}", response->status) : response.error().message;
-            tel::Warn("llm: transient failure trace_id={} attempt={} {} — retrying in {}ms", request.trace_id,
-                      attempt + 1, what, options_.retry_delays.at(attempt).count());
-            /* Cancellation during the backoff throws OperationCanceledException: the runner's normal shutdown path. */
-            co_await aw::tpl::threading::tasks::async_sleep(options_.retry_delays.at(attempt), cancel);
+            aw::smlq_sfw::telemetry::Warn(
+                "llm: transient failure trace_id={} provider='{}' attempt={} {} — retrying in {}ms", request->trace_id,
+                provider->name, retrial + 1, what, options_.retry_delays.at(retrial).count());
+            /* Cancellation during the backoff throws OperationCanceledException: the runner's normal shutdown. */
+            co_await aw::tpl::threading::tasks::async_sleep(options_.retry_delays.at(retrial), cancel);
         }
     }
-    if (!response) co_return std::unexpected(as_llm_failure(std::move(response.error())));
-    /* Both schema answers are one JSON object the caller parses; only the reply is validated here. */
-    if (request.response_schema != core::llm::ResponseSchema::reply)
-        co_return validate_schema_completion(*response, request.trace_id);
-    co_return validate_completion(*response, request.trace_id);
+    std::expected<core::llm::GenerateResponse, core::Error> outcome;
+    if (!response) {
+        outcome = std::unexpected(as_llm_failure(std::move(response.error())));
+    } else if (request->response_schema != core::llm::ResponseSchema::reply) {
+        outcome = validate_schema_completion(*response, request->trace_id, provider->name);
+    } else {
+        outcome = validate_completion(*response, request->trace_id, provider->name);
+    }
+    const bool may_fallthrough = !outcome && provider_fallthrough_error(outcome.error().code);
+    co_return Attempt<core::llm::GenerateResponse>{std::move(outcome), may_fallthrough};
 }
 
 } // namespace aw::smlq_sfw::infra::llm

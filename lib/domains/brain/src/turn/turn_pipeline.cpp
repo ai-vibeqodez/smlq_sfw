@@ -302,6 +302,7 @@ aw::tpl::threading::tasks::Task<void> TurnPipeline::run(TurnInput input, aw::tpl
             telemetry_->embedding_request(embedding ? core::EmbeddingStatus::ok
                                                     : core::embedding_status(embedding.error().code));
             if (embedding) {
+                /* ponytail: fallback vectors stay invisible until re-embedded — a backfill if rotation repeats. */
                 const auto search_started = now();
                 auto hits = co_await memory_->similar_messages(trace, chat_id, embedding->model, embedding->vector,
                                                                kRerankCandidates);

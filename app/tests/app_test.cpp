@@ -433,8 +433,8 @@ TEST_CASE("app: a down MCP server still builds the graph and answers a reply", "
     config.telemetry_enabled = false;
     config.storage.path = db.path();
     config.telegram.husband_user_id = 1;
-    config.llm.endpoint = aw::smlq_sfw::core::Endpoint::parse("http://127.0.0.1:1").value();
-    config.llm.embedding_endpoint = aw::smlq_sfw::core::Endpoint::parse("http://127.0.0.1:1").value();
+    config.llm.providers.front().endpoint = "http://127.0.0.1:1";
+    config.llm.embedding_providers.front().endpoint = "http://127.0.0.1:1";
     config.mcp.enabled = true;
     aw::smlq_sfw::core::McpServerSettings server;
     server.name = "down";
