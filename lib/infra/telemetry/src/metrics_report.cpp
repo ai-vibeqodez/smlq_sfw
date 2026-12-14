@@ -1,7 +1,7 @@
 /** @file metrics_report.cpp What a domain reports: one body per `ITelemetry` call, each moving the family it names */
 
 /* Split from metrics.cpp when that file crossed the 500-line ceiling: the registry the process builds (the families
-   and the exposer) is metrics.cpp's and the state is metrics_impl.hpp's; these are the calls a domain makes. */
+   and the server) is metrics.cpp's and the state is metrics_impl.hpp's; these are the calls a domain makes. */
 
 #include "metrics_impl.hpp"
 
@@ -20,6 +20,10 @@ void Telemetry::set_authorized(bool authorized) {
 
 void Telemetry::set_connection_state(core::ConnectionState state) {
     impl_->health.set_connected(state == core::ConnectionState::ready);
+}
+
+void Telemetry::set_migrations_complete() {
+    impl_->health.set_migrations_complete();
 }
 
 void Telemetry::message_received(core::ReceiveStatus status) {

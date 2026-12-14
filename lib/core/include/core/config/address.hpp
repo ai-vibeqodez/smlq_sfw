@@ -39,7 +39,7 @@ private:
 };
 
 /* The address /metrics and /health are served on: host:port, an IPv6 host in brackets. The port is checked here, so
-   a typo fails the configuration instead of the exposer halfway through start-up. */
+   a typo fails the configuration instead of the HTTP server halfway through start-up. */
 class MetricsBind {
 public:
     /* Holds the bind address when the text is host:port with a port in 1-65535, and the rule it breaks otherwise,

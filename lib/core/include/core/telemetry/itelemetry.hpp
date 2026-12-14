@@ -28,6 +28,9 @@ public:
 
     virtual void set_authorized(bool /*authorized*/) {}
     virtual void set_connection_state(ConnectionState /*state*/) {}
+    /* Every migration of this build ran: the composition root reports it once the stores are open, and readiness
+       waits on it. A build that never reports it is not ready, which is the state a failed migration leaves. */
+    virtual void set_migrations_complete() {}
     /* `accepted` also stamps the last-received time. */
     virtual void message_received(ReceiveStatus /*status*/) {}
     /* One message carrying media, by the kind it carried and what the filter did with it. Both labels are enums: a

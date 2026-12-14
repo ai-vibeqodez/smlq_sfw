@@ -5,7 +5,7 @@
 #define TELEMETRY_METRICS_LABELS_HPP
 
 /* A private src/ header, not an include/: this is the registry's own vocabulary. Split from metrics.cpp when that file
-   crossed the 500-line ceiling — the buckets and the label spellings are one responsibility, apart from the exposer. */
+   crossed the 500-line ceiling — the buckets and the label spellings are one responsibility, apart from the server. */
 
 #include "core/telemetry/itelemetry.hpp"
 

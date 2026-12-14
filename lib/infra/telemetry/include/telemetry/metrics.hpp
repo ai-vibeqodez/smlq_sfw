@@ -1,5 +1,5 @@
 /** @file metrics.hpp The ITelemetry implementation the app injects: HealthState (lock-free values a domain writes
-    and the /health exposer reads) and Telemetry, which owns the Prometheus registry and serves /metrics and
+    and the /health page reads) and Telemetry, which owns the Prometheus registry and serves /metrics and
     /health on the bind address create() is given. */
 
 #ifndef TELEMETRY_METRICS_HPP
@@ -19,17 +19,20 @@
 
 namespace aw::smlq_sfw::telemetry {
 
-/* Process health snapshot source: lock-free, written by domains, read by the HTTP exposer. */
+/* Process health snapshot source: lock-free, written by domains, read by the HTTP server. */
 class HealthState {
 public:
     void set_authorized(bool value) noexcept { authorized_ = value; }
     void set_connected(bool value) noexcept { connected_ = value; }
+    /* Only ever set: migrations run once, before the graph exists, and a failed one ends the start. */
+    void set_migrations_complete() noexcept { migrations_complete_ = true; }
     void stamp_received() noexcept { last_received_ = unix_now(); }
     void stamp_sent() noexcept { last_sent_ = unix_now(); }
     void stamp_llm_ok() noexcept { last_llm_ok_ = unix_now(); }
 
     [[nodiscard]] bool authorized() const noexcept { return authorized_; }
     [[nodiscard]] bool connected() const noexcept { return connected_; }
+    [[nodiscard]] bool migrations_complete() const noexcept { return migrations_complete_; }
     [[nodiscard]] double uptime_seconds() const noexcept {
         return std::chrono::duration<double>(std::chrono::steady_clock::now() - started_).count();
     }
@@ -47,18 +50,36 @@ private:
     std::chrono::steady_clock::time_point started_ = std::chrono::steady_clock::now();
     std::atomic<bool> authorized_{false};
     std::atomic<bool> connected_{false};
+    std::atomic<bool> migrations_complete_{false};
     std::atomic<std::int64_t> last_received_{0};
     std::atomic<std::int64_t> last_sent_{0};
     std::atomic<std::int64_t> last_llm_ok_{0};
 };
 
+/* The readiness answer and the status it is served with: what `/ready` writes. */
+struct ReadinessAnswer {
+    int status = 503;
+    std::string body;
+};
+
+/**
+ * Readiness: 200 with `ready` only while the session is authorized and connected, every migration of this build
+ * ran, and the reply model answered at least once since the start; otherwise 503 with one line per failing
+ * condition. Liveness is `/health`'s, not this: a dead model or a lost Telegram connection never ends the process,
+ * so it must never fail the question "is this process alive".
+ */
+[[nodiscard]] ReadinessAnswer readiness_answer(const HealthState& health);
+
 /**
  * Prometheus metrics + health, served over HTTP on `bind` ("host:port"):
  *   /metrics  all metrics and health gauges
- *   /health   health gauges only; container health checks grep `tg_health_authorized 1` and
- *             `tg_health_connected 1` — authorized alone is true for a session whose network is blocked.
- *             `llm_health_last_ok_timestamp_seconds` is informational and deliberately outside the check: a failed
- *             generation degrades to the fallback reply, and an unreachable model must not restart the bot
+ *   /health   health gauges only; the liveness page. It always answers 200, so a container health check greps
+ *             `tg_health_authorized 1` and `tg_health_connected 1` — authorized alone is true for a session whose
+ *             network is blocked. `llm_health_last_ok_timestamp_seconds` is informational and deliberately outside
+ *             the check: a failed generation degrades to the fallback reply, and an unreachable model must not
+ *             restart the bot
+ *   /ready    the readiness answer (readiness_answer): 200 while the session, the schema and the model are all
+ *             ready, 503 with the failing conditions in the body otherwise
  */
 class Telemetry final : public core::ITelemetry {
 public:
@@ -68,6 +89,7 @@ public:
 
     void set_authorized(bool authorized) override;
     void set_connection_state(core::ConnectionState state) override;
+    void set_migrations_complete() override;
     void message_received(core::ReceiveStatus status) override;
     void media_received(core::channel::MediaKind kind, core::MediaStatus status) override;
     void transcription_request(core::TranscriptionStatus status) override;

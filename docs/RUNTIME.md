@@ -151,7 +151,8 @@ The service exposes HTTP on `metrics_bind`.
 
 | Path | Content |
 |---|---|
-| `/health` | `tg_health_authorized`, `tg_health_connected`, `tg_health_uptime_seconds`, `tg_health_last_received_timestamp_seconds`, `tg_health_last_sent_timestamp_seconds`, and `llm_health_last_ok_timestamp_seconds` |
+| `/health` | `tg_health_authorized`, `tg_health_connected`, `tg_health_uptime_seconds`, `tg_health_last_received_timestamp_seconds`, `tg_health_last_sent_timestamp_seconds`, and `llm_health_last_ok_timestamp_seconds`; the liveness page, always HTTP 200 |
+| `/ready` | The readiness answer: `ready` with HTTP 200 while the session is authorized and connected, every migration of this build ran and the reply model answered at least once since the start; HTTP 503 with one line per failing condition otherwise |
 | `/metrics` | Health gauges, the received and sent counters, the `tg_message_processing_seconds`, `llm_generation_latency_seconds` and `llm_tool_rounds` histograms, `llm_requests_total` by outcome, the brain lane's `brain_waiting_chats` gauge and `brain_messages_dropped_total` counter, the conversation store's `memory_save_total` / `memory_read_total` / `memory_delete_total` counters with `sqlite_errors_total{kind}`, Recall's `embedding_requests_total` counter with the `memory_search_latency_seconds` and `memory_search_hits` histograms, the facts' `facts_written_total`, `facts_rejected_total` and `facts_used_total` counters, History import's `history_import_records_total{status}` and `history_import_batches_total` counters, the personality's `personality_profile_load_total{version}` and `personality_redaction_total` counters with the `personality_version`, `personality_examples` and `personality_approved_timestamp_seconds` gauges, the reload's `config_reload_total{result}` counter with `config_watch_ready`, `config_watch_changes_total` and `config_watch_last_change_timestamp_seconds`, the mood's `mood_updates_total{label}` and `mood_proposals_total{outcome}` counters with `mood_state_load_total` and the `mood_valence` / `mood_arousal` / `mood_energy` / `mood_label{mood}` gauges, a contact's `attitude_updates_total{label}` and `attitude_proposals_total{outcome}` counters, the tools' `tool_calls_total{tool,status}` counter and `tool_latency_seconds{tool}` histogram with the scope guard's `tool_scope_refused_total{tool}` counter and the retrieval metatool's `tool_lookup_total{status}` counter, the streamed reply's
 `llm_first_token_seconds` histogram, `reply_stream_failures_total` counter and `reply_chunks_total{status}` counter, the media's `media_received_total{kind,status}` counter with hearing's `transcription_requests_total{status}` counter and `transcription_latency_seconds` histogram seeing's `vision_requests_total{status}` counter and `vision_latency_seconds` histogram, speech's `tts_requests_total{status}` counter and `tts_latency_seconds` histogram with the speech cache's `tts_cache_hits_total` counter and `tts_cache_bytes` gauge, the web's `web_fetch_total{status}` and `web_items_total{status}` counters, `web_fetch_latency_seconds` histogram and `web_bytes` counter with the turn's `web_search_latency_seconds` and `web_search_hits` histograms, the management path's `management_ops_total{op,status}`, `message_ops_total{op,status}` and `group_ops_total{op,status}` counters with `management_latency_seconds{op}` histogram, `media_transfer_bytes{direction}`, `group_membership_changes_total`, `permission_denied_total`, `flood_wait_total` and `confirmation_expiry_total`, and Initiative's `proactive_attempts_total`, `proactive_sent_total` and `proactive_suppressed_total{reason}` counters |
 
@@ -207,8 +208,9 @@ message with several completions, so one reply can move that counter by more tha
 generations it took — `1` is a plain reply, and a turn in the `+Inf` bucket reached `llm.tools.max_rounds` without
 writing one. A fallback reply is therefore a `tg_messages_sent_total{status="ok"}` **and** an
 `llm_requests_total{status!="ok"}`: the sent counter alone cannot tell a generated answer from the canned one.
-`llm_health_last_ok_timestamp_seconds` is informational only: the Compose health check does not read it, because a
-failed generation degrades to the fallback reply and an unreachable model must not restart the bot.
+`llm_health_last_ok_timestamp_seconds` is outside the Compose health check — a failed generation degrades to the
+fallback reply, and an unreachable model must not restart the bot — and it is the model condition `/ready` waits on:
+until one completion has succeeded since the start the bot is not ready, and a later failure never takes that back.
 
 `memory_save_total`, `memory_read_total` and `memory_delete_total` count conversation-store calls by outcome
 (`status="ok|error"`), and `sqlite_errors_total{kind="busy|schema|query"}` counts SQLite refusals. A failed write is
@@ -424,13 +426,34 @@ is not the husband) or `inflight` (32 messages are already held). Each drop is o
 and `chat_id`, and nothing is sent to that chat — no fallback, no "busy" text
 ([DOMAIN_RULES § Brain](DOMAIN_RULES.md#brain--in-which-order-conversations-are-answered)).
 
-`/health` always returns HTTP 200, so a deployment check must inspect both gauges:
+`/health` is liveness: it answers HTTP 200 while the process serves, and a dead model server, an empty session
+directory, a migration that never ran or a lost Telegram connection never fails it — none of those ends the process,
+so none of them may fail the question a restart policy asks. A deployment check that means "can this bot receive a
+message" must therefore inspect both gauges:
 
 ```bash
 curl -fsS http://127.0.0.1:9090/health \
   | grep -c -x -e 'tg_health_authorized 1' -e 'tg_health_connected 1' \
   | grep -qx 2
 ```
+
+`/ready` is the other question — may this bot serve now — and it answers it whole, from state the run already holds
+and with no probe of its own: the two gauges above, the graph's migration outcome (the graph reports that every
+migration of this build ran once its stores are open, which is what a start that reached its first message implies;
+a database that could not be migrated ends the start with exit `3` instead), and one successful completion since the
+start. Its body is fixed text, every failing condition and nothing else:
+
+```
+not ready
+telegram: the session is not authorized
+telegram: the transport is not connected
+storage: the schema is not migrated to this build
+model: no completion has succeeded since the start
+```
+
+A ready run answers `ready`. The container health check stays on the two Telegram gauges rather than `/ready`,
+deliberately: a bot nobody has written to yet has no successful completion, and flagging an idle bot unhealthy would
+make that light wrong in the other direction — [DEPLOYMENT § Health check](DEPLOYMENT.md#health-check).
 
 An authorized cached session can still be stuck in `connecting` when Telegram is blocked. `tg_health_connected` turns on
 only after TDLib reports `connectionStateReady`; if it does not arrive within `telegram.connect_timeout_sec`, the
@@ -453,9 +476,10 @@ proactive tick and the web poll's first sleep, and the channel last.
 
 Shutdown is the order [runtime.cpp](../app/src/runtime.cpp) encodes and
 [Domain boundaries § Semantics that shape the code](DOMAIN_BOUNDARIES.md#semantics-that-shape-the-code) explains:
-`channel->stop_accepting()` → the deferred tick's cancellation, joined, so
-the turn its last pass published is served by a lane that still runs → the proactive tick's cancellation, joined → the
-web poll's, so no stored document is published after its readers stop → the **turn intake's `stop()`**, so no request is published after the turn handler's subscription is gone → Brain's
+`channel->stop_accepting()` → the proactive tick's cancellation, joined, so a
+shutdown never opens with a new proactive message (Initiative is the one producer that writes without being asked) →
+the deferred tick's, joined, so the turn its last pass published is served by a lane that still runs → the web
+poll's, so no stored document is published after its readers stop → the **turn intake's `stop()`**, so no request is published after the turn handler's subscription is gone → Brain's
 `stop()` (which joins its lane and delivers what it published on the way out) → the tool executor's `stop()`, which
 cancels and joins every photo job a turn left running, the last publisher of a photo or voice command → the trace
 writer → the reload thread → the bus's `drain()` → `channel->stop()` → the writer's subscriptions → the retention coroutine → the

@@ -67,6 +67,7 @@ if(BUILD_TESTING)
         tests/config_loader_test.cpp
         tests/config_reload_test.cpp
         tests/runtime_shutdown_test.cpp
+        tests/test_readiness.cpp
         tests/test_approve_personality.cpp
         tests/test_import_history.cpp
         tests/test_graph.cpp

@@ -18,7 +18,7 @@
 - **Replies from a local model** — llama.cpp over the OpenAI-compatible API, typing simulation and a natural pause first, and a fixed fallback when a generation fails, so a question is never left unanswered ([Event flow](docs/EVENT_FLOW.md)).
 - **Remembers the conversation** — every accepted message and delivered reply is in one SQLite file; the reply is built from the newest 24 messages inside the 8,192-token budget, and a burst of messages gets one answer ([Memory](docs/MEMORY.md)).
 - **Recalls older conversations** — each message is embedded by a second local model, and the replies' prompt gains up to 8 similar older messages of that chat inside a 2,200-token section; a failed embedding or search only costs the recall, never the reply ([Memory § Recall](docs/MEMORY.md#recall)).
-- **Observable** — `/health` and `/metrics` on one local port, ready for Prometheus ([Runtime](docs/RUNTIME.md#health-endpoint)).
+- **Observable** — `/health`, `/ready` and `/metrics` on one local port, ready for Prometheus ([Runtime](docs/RUNTIME.md#health-endpoint)).
 - **One binary, one config** — flags, a base file and its per-mode override, nothing ambient; the release image runs it read-only with the state on a volume ([Deployment](docs/DEPLOYMENT.md#ways-to-run), [Docker Compose](docs/DOCKER.md#development-and-production-compose)).
 
 **Next.** One release per phase and one major feature per release: mood, initiative, tools, hearing, seeing, live replies, photos, voice, web, contacts, messages and groups are planned — the [Roadmap](docs/ROADMAP.md#planned-phases) is the order.

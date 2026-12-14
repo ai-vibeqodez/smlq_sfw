@@ -42,7 +42,7 @@ A case is a `###` heading and five fields. The heading form is fixed, because it
 | `db:` | a predicate over the run's SQLite file: `conversation_messages`, `facts`, `deferred_turns`, `embeddings`, `turn_traces`, `web_documents` |
 | `trace:` | the turn journal as the operator reads it: a `model_turn` / `facts_extract` / `mood_proposal` step and its `status`, or the `--traces` and `--trace` output |
 | `metrics:` | a `GET /metrics` sample: family, full label set, `==` an absolute or `+=` a delta. Label values are the fixed enums in [RUNTIME § Health endpoint](RUNTIME.md#health-endpoint) — an id never becomes a label |
-| `health:` | a `GET /health` line, as `name value` |
+| `health:` | the health server's answer: a `GET /health` line as `name value`, or `/ready`'s HTTP status and one body line per failing condition |
 | `log:` | a record's level and wording, or its **absence** (the secret rules) — the captured records of a graph run, the file sink of a process run |
 | `exit:` | the process's code, one of the four in [RUNTIME § Exit codes](RUNTIME.md#exit-codes) |
 
@@ -86,7 +86,7 @@ real process shows — an exit code, an HTTP endpoint, a file sink, a stub mappi
 | [Attitude](e2e/attitude.md) | `ATTITUDE` | a contact's standing — closeness and trust one row per chat — and the one line the prompt always states after the persona: the husband's chat says so, a contact's carries the label code derived, the proposal reads the exchange inside the untrusted-data frame, and the caps are what an exchange can buy. | [RULE-MEMORY-08](DOMAIN_RULES.md#memory--what-is-remembered-and-how-the-reply-uses-it), [MEMORY § Attitude](MEMORY.md#attitude), [MEMORY § Prompt](MEMORY.md#prompt) |
 | [Memory](e2e/memory.md) | `MEMORY` | what is stored, what the prompt is built from, and what retention deletes | [RULE-MEMORY](DOMAIN_RULES.md#memory--what-is-remembered-and-how-the-reply-uses-it), [MEMORY](MEMORY.md) |
 | [Media](e2e/media.md) | `MEDIA` | what a voice note and an image become: the words the model is answered from, the text the store keeps beside the message, and the provenance and the untrusted-data frame the prompt renders them with | [RULE-CHAT](DOMAIN_RULES.md#chat--which-inbound-messages-are-answered), [LLM](LLM.md), [MEMORY § Prompt](MEMORY.md#prompt) |
-| [Observability](e2e/observability.md) | `OBS` | `/health`, `/metrics`, the log sinks, and the journal's metadata-only rule | [RUNTIME § Health endpoint](RUNTIME.md#health-endpoint), [§ Logging](RUNTIME.md#logging) |
+| [Observability](e2e/observability.md) | `OBS` | `/health`, `/ready`, `/metrics`, the log sinks, and the journal's metadata-only rule | [RUNTIME § Health endpoint](RUNTIME.md#health-endpoint), [§ Logging](RUNTIME.md#logging) |
 | [Configuration](e2e/configuration.md) | `CONFIG` | which file is read, what validation refuses, and what a reload applies | [CONFIGURATION § Validation](CONFIGURATION.md#validation), [§ What a reload applies](CONFIGURATION.md#what-a-reload-applies) |
 | [CLI and process](e2e/runtime-cli.md) | `CLI` | every flag, the exit codes, and the start-up and shutdown order | [RUNTIME § Command line](RUNTIME.md#command-line), [§ Exit codes](RUNTIME.md#exit-codes) |
 

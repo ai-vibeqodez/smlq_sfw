@@ -212,3 +212,20 @@ def obs_09_no_secret_reaches_a_record(sandbox: support.Sandbox) -> None:
     logs = wait_log(sandbox, "enabling proxy")
     assert "proxy.example:443" in logs
     assert secret not in logs
+
+
+@case("E2E-OBS-15")
+def obs_15_ready_is_503_while_health_is_200(sandbox: support.Sandbox) -> None:
+    support.free_port(9090)
+    sandbox.write_config({"metrics_bind": "127.0.0.1:9090", "telemetry_enabled": True})
+    sandbox.write_scenario({"authorize": False})
+    sandbox.start("app")
+    sandbox.wait_running()
+    status, body = support.http_status("http://127.0.0.1:9090/ready")
+    assert status == 503, (status, body)
+    assert body.startswith("not ready\n"), body
+    assert "telegram: the session is not authorized\n" in body, body
+    assert "model: no completion has succeeded since the start\n" in body, body
+    assert "storage:" not in body, body
+    health = support.http_get("http://127.0.0.1:9090/health")
+    assert "tg_health_authorized 0\n" in health, health

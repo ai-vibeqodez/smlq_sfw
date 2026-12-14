@@ -63,6 +63,15 @@ def http_get(url: str, timeout: float = 2.0) -> str:
         return response.read().decode("utf-8")
 
 
+def http_status(url: str, timeout: float = 2.0) -> tuple[int, str]:
+    """A GET's status and body whatever the status: urllib raises on a non-2xx answer, and a 503 is the answer."""
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as response:
+            return response.status, response.read().decode("utf-8")
+    except urllib.error.HTTPError as error:
+        return error.code, error.read().decode("utf-8")
+
+
 def wait_until(predicate, timeout: float, what: str):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:

@@ -2,7 +2,7 @@
     depth and the generated media that left the process — built into the registry metrics.cpp creates */
 
 /* Split from metrics.cpp by the 500-line ceiling, as metrics_report.cpp and metrics_impl.hpp were: the families one
-   feature reports are one responsibility, apart from the exposer and from the calls a domain makes. */
+   feature reports are one responsibility, apart from the server and from the calls a domain makes. */
 
 #include "metrics_impl.hpp"
 

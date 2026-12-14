@@ -15,6 +15,10 @@ class SmlqSfwConan(ConanFile):
         self.requires("catch2/3.16.1")
         self.requires("nlohmann_json/3.12.0")
         self.requires("prometheus-cpp/1.3.0")
+        # The HTTP server infra/telemetry serves /metrics, /health and /ready from: prometheus-cpp's pull component
+        # already brings the same recipe transitively, so the closure — and the lock — is unchanged; naming it is
+        # what lets a telemetry TU include its headers and link its library directly.
+        self.requires("civetweb/1.16")
         self.requires("ctre/3.11.0")
         # The HTTP client behind core::llm::ILLMClient (Alpha 2). Its recipe ranges openssl and zlib; pinning them
         # here to what recipes/tdlib already pins keeps one OpenSSL and one zlib in the binary — an unlocked

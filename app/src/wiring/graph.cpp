@@ -302,6 +302,11 @@ std::expected<std::unique_ptr<Graph>, int> build_graph(const core::Config& confi
         [](std::chrono::milliseconds delay, aw::tpl::threading::CancellationToken token) {
             return aw::tpl::threading::tasks::async_sleep(delay, token);
         });
+    /* Every connection this build opens has migrated by now — the conversation store's and the queue's, each through
+       open_database, and the journal's, which opens the same file they migrated. A database that could not be
+       migrated never reached this line: the start failed with kExitFatal above, so readiness never reports it
+       complete. */
+    graph->telemetry->set_migrations_complete();
     return graph;
 }
 

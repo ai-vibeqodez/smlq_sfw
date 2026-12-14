@@ -1,9 +1,9 @@
 # Observability
 
-Fourteen cases pin what the running bot says about itself: the `/health` gauge set and the deployment check built on it,
-the `/metrics` label enums and histogram bounds, the log sinks, and the two rules that keep content out of the journal
-and out of the records. `/health`, `/metrics`, the file sink and the trace commands are only visible from a real
-process, so every case is `drive=process` except the one pass state no double can reach.
+Fifteen cases pin what the running bot says about itself: the `/health` gauge set, the `/ready` answer and the
+deployment checks built on them, the `/metrics` label enums and histogram bounds, the log sinks, and the two rules that
+keep content out of the journal and the records. `/health`, `/ready`, `/metrics`, the file sink and the trace commands
+are only visible from a real process, so every case is `drive=process` except the one pass state no double can reach.
 
 **Sources:** [RUNTIME § Health endpoint](../RUNTIME.md#health-endpoint),
 [RUNTIME § Logging](../RUNTIME.md#logging), [RUNTIME § Turn traces](../RUNTIME.md#turn-traces),
@@ -21,7 +21,6 @@ process, so every case is `drive=process` except the one pass state no double ca
   - health: `tg_health_authorized 0`, `tg_health_connected 0` and `tg_health_uptime_seconds` are present
   - health: `tg_health_last_received_timestamp_seconds 0`, `tg_health_last_sent_timestamp_seconds 0` and `llm_health_last_ok_timestamp_seconds 0` — Unix seconds, `0` before the first event
   - health: the deployment pipeline `curl -fsS http://127.0.0.1:9090/health | grep -c -x -e 'tg_health_authorized 1' -e 'tg_health_connected 1' | grep -qx 2` reads both gauges and needs the count `2`, so here it does not pass
-  - health: one gauge alone can never satisfy that check — a pipeline with a single `-e` term counts `1`, never `2`
 
 ### E2E-OBS-02 — The Compose health check passes only when both channel gauges read 1
 - **Tag:** [manual-live] · drive=telegram-live · source: [RUNTIME § Health endpoint](../RUNTIME.md#health-endpoint),
@@ -51,8 +50,7 @@ process, so every case is `drive=process` except the one pass state no double ca
 ### E2E-OBS-04 — Every status label is a fixed enum and no id ever becomes a label
 - **Tag:** [auto-e2e] · drive=process · source: [RUNTIME § Health endpoint](../RUNTIME.md#health-endpoint)
 - **Setup:** `app/config.local-wiremock.json` (the double at `http://127.0.0.1:8080`); fresh DB; `metrics_bind=127.0.0.1:9090`;
-  the run's `telegram.husband_user_id`
-  and the chat id are recorded by the runner before the scrape
+  the run's `telegram.husband_user_id` and the chat id are recorded by the runner before the scrape
 - **Action:** the husband sends a text message whose last words are `LLM_TEST_500`, then the runner scrapes `GET http://127.0.0.1:9090/metrics`
 - **Assert:**
   - metrics: `tg_messages_received_total` carries only `status="accepted"` or `status="filtered"`; `tg_messages_sent_total` only `ok`, `error` or `dropped`
@@ -66,9 +64,8 @@ process, so every case is `drive=process` except the one pass state no double ca
 
 ### E2E-OBS-05 — Each histogram runs to the bound of its own path and no further
 - **Tag:** [auto-e2e] · drive=process · source: [RUNTIME § Health endpoint](../RUNTIME.md#health-endpoint)
-- **Setup:** `app/config.local-wiremock.json` (the double at `http://127.0.0.1:8080`); fresh DB;
-  `metrics_bind=127.0.0.1:9090`; `media.transcription.endpoint` and `llm.tools.max_rounds` left at their defaults; the
-  *(none)* mapping `chat-completions-success.json` answers one reply
+- **Setup:** `app/config.local-wiremock.json` (the double at `http://127.0.0.1:8080`); fresh DB; `metrics_bind=127.0.0.1:9090`;
+  `media.transcription.endpoint` and `llm.tools.max_rounds` at their defaults; `chat-completions-success.json` answers one reply
 - **Action:** the husband sends one text message carrying no `LLM_TEST_` marker, then the runner scrapes `GET http://127.0.0.1:9090/metrics`
 - **Assert:**
   - metrics: `tg_message_processing_seconds`'s highest bucket bound is 60
@@ -91,8 +88,8 @@ process, so every case is `drive=process` except the one pass state no double ca
 ### E2E-OBS-07 — One text record per line, appended to and rotated, never truncated
 - **Tag:** [auto-e2e] · drive=process · source: [RUNTIME § Logging](../RUNTIME.md#logging)
 - **Setup:** `app/config.local-wiremock.json` (`llm.use_mock=true`, the double at `http://127.0.0.1:8080`); fresh DB;
-  `metrics_bind=127.0.0.1:9090`; `logging.file=data/smlq_sfw.log`, `logging.max_size_mb=1`, `logging.max_files=3`; the
-  runner pre-writes 2 MiB of filler into `data/smlq_sfw.log`; the markerless mapping `chat-completions-success.json`
+  `logging.file=data/smlq_sfw.log`, `logging.max_size_mb=1`, `logging.max_files=3`, 2 MiB of filler pre-written, and
+  `metrics_bind=127.0.0.1:9090`; the markerless mapping `chat-completions-success.json`
 - **Action:** the runner starts the binary and the husband sends one text message carrying no `LLM_TEST_` marker
 - **Assert:**
   - log: every record is one text line carrying timestamp, thread id, level, source location and the message
@@ -104,8 +101,7 @@ process, so every case is `drive=process` except the one pass state no double ca
 - **Tag:** [auto-e2e] · drive=process · source: [RUNTIME § Logging](../RUNTIME.md#logging),
   [CONFIGURATION § Keys](../CONFIGURATION.md#keys)
 - **Setup:** `app/config.local-wiremock.json` (`llm.use_mock=true`, the double at `http://127.0.0.1:8080`); fresh DB;
-  `metrics_bind=127.0.0.1:9090`; `logging.file=` (empty, so no
-  path is named); the default `smlq_sfw.log` is absent from the working directory before the run
+  `metrics_bind=127.0.0.1:9090`; `logging.file=` (empty, so no path is named); no `smlq_sfw.log` in the working directory
 - **Action:** the runner starts the binary with that config
 - **Assert:**
   - log: no log file is created at the default path or anywhere else in the working directory
@@ -180,17 +176,25 @@ process, so every case is `drive=process` except the one pass state no double ca
 - **Action:** the runner starts the binary and scrapes `GET http://127.0.0.1:9090/metrics` once the run is up
 - **Assert:**
   - metrics: `tts_cache_hits_total 0`
-  - metrics: `tts_cache_bytes 4096` — the directory is read on start, so what a previous run kept is counted before the
-    first request
+  - metrics: `tts_cache_bytes 4096` — the directory is read on start, so a previous run's note is counted before the first request
+
+### E2E-OBS-15 — `/ready` is 503 with the failing conditions while `/health` is 200
+- **Tag:** [auto-e2e] · drive=process · source: [RUNTIME § Health endpoint](../RUNTIME.md#health-endpoint),
+  [DEPLOYMENT § Health check](../DEPLOYMENT.md#health-check)
+- **Setup:** `metrics_bind=127.0.0.1:9090`, `telemetry_enabled=true`, a fresh DB, an empty session directory, no completion
+- **Action:** the runner starts the binary, waits for the start-loop record, then scrapes `/ready` and `/health`
+- **Assert:**
+  - health: the response is HTTP 503 and its body opens with `not ready`
+  - health: the body names `telegram: the session is not authorized` and `model: no completion has succeeded since the start`
+  - health: the body names no `storage:` condition — every migration ran before the run reached its start loop
+  - health: `GET http://127.0.0.1:9090/health` answers HTTP 200 on the same server — liveness is not readiness
 
 ## Notes
 
 - **The fail-open half of RULE-CONTENT-10 has no E2E seam in this build.** The journal shares the conversation's SQLite
   file, so anything that breaks only the trace write — the writer's own connection or its bounded queue — has no
   documented input a runner can set: a database the process cannot open is a start-up failure, exit `3`
-  ([RUNTIME § Exit codes](../RUNTIME.md#exit-codes)). That a failed trace write is one `Warn` and never changes a reply is
-  pinned at unit level, so no case asserts it here — the same fail-open principle
-  [RULE-MEMORY-02](../DOMAIN_RULES.md#memory--what-is-remembered-and-how-the-reply-uses-it) states for a store failure.
+  ([RUNTIME § Exit codes](../RUNTIME.md#exit-codes)). That a failed trace write is one `Warn` and never changes a reply
+  is pinned at unit level, the fail-open principle [RULE-MEMORY-02](../DOMAIN_RULES.md#memory--what-is-remembered-and-how-the-reply-uses-it) states.
 - **The unnamed-kind half of the media rule needs `drive=graph`.** A message this build cannot read is dropped as
-  non-text without being counted as media, which only the fake `ITdClient` injects; a graph run opens no socket, so this
-  file asserts the counting rule through E2E-OBS-06's zeroed series instead.
+  non-text without being counted as media, which only a fake `ITdClient` injects; a graph run opens no socket, so this file asserts it through E2E-OBS-06.

@@ -58,7 +58,10 @@ services:
       - smlq-net
     healthcheck:
       <<: *service-healthcheck
-      # Fails while the channel is unauthorized or terminated; start_period leaves room for the QR login.
+      # The container's light is liveness plus the session: fails while the channel is unauthorized or terminated,
+      # and never on an external service. /ready is the whole answer — the migrations and the model's first
+      # completion too — and is what a load balancer or a monitoring page reads instead (docs/DEPLOYMENT.md,
+      # Health check). start_period leaves room for the QR login.
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9090/health | grep -c -x -e 'tg_health_authorized 1' -e 'tg_health_connected 1' | grep -qx 2"]
       start_period: 300s
       retries: 3

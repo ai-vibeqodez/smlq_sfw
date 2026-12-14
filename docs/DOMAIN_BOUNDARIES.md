@@ -179,8 +179,9 @@ are two batches on the one lane.
   same `channel_auth_fail` line as one to a channel not yet authorised.
 - `drain()` is the quiescence point and is idempotent; the composition root is the component that knows when every
   publisher has stopped, so the shutdown order is its sequence in [runtime.cpp](../app/src/runtime.cpp):
-  `channel->stop_accepting()` (no new `MessageReceivedEvent`) → the proactive tick's cancellation (the root's second
-  publisher, joined before Brain stops) → the turn intake's `stop()` (no request is published after its handler's
+  `channel->stop_accepting()` (no new `MessageReceivedEvent`) → the proactive tick's cancellation (Initiative is the
+  one producer that writes without being asked, refused before any other phase's work, joined before Brain stops) →
+  the deferred queue's and the web poll's → the turn intake's `stop()` (no request is published after its handler's
   subscription is gone) → `brain->stop()` (joins every handler) → the reload thread's `stop()` (nothing reads the prompt
   once Brain stopped, so the watcher is joined before the drain) → `bus->drain()` (the handlers' last commands reach the
   channel) → `channel->stop()` → the start guard's wait → one last `bus->drain()` — no publisher is left by the end of

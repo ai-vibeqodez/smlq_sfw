@@ -60,6 +60,12 @@ find_package(fmt REQUIRED)
 find_package(spdlog REQUIRED)
 find_package(nlohmann_json REQUIRED)
 find_package(prometheus-cpp REQUIRED)
+# The HTTP server behind the metrics and readiness pages: a direct requirement because infra/telemetry names its
+# types, not only prometheus-cpp's pull component. Conan's recipe for it declares its two components without an
+# include directory, so CMakeDeps leaves the target without one — find_path takes the one the package holds, from
+# the toolchain's CMAKE_INCLUDE_PATH, which lists every dependency's include/.
+find_package(civetweb CONFIG REQUIRED)
+find_path(CIVETWEB_INCLUDE_DIR NAMES CivetServer.h civetweb.h REQUIRED)
 find_package(ctre REQUIRED)
 find_package(CURL REQUIRED)
 find_package(SQLite3 REQUIRED)

@@ -67,7 +67,7 @@ Open <http://127.0.0.1:3000/>: Grafana's home page **is** the dashboard — no l
 | Panel | Reads | What it tells you |
 |---|---|---|
 | Metrics endpoint | `up{job="smlq_sfw"}` | `DOWN` until step 1 is done, or while the bot is not running |
-| Telegram session / connection | `tg_health_authorized`, `tg_health_connected` | `Authorized` after the login; `Connected` only once TDLib reports `connectionStateReady` — the same two gauges as the container health check |
+| Telegram session / connection | `tg_health_authorized`, `tg_health_connected` | `Authorized` after the login; `Connected` only once TDLib reports `connectionStateReady` — the same two gauges the container health check greps, which is liveness plus the session and not `/ready` ([DEPLOYMENT § Health check](DEPLOYMENT.md#health-check)) |
 | Uptime | `tg_health_uptime_seconds` | Seconds since the process started; resets on every restart |
 | Since last message received / LLM ok | the `*_timestamp_seconds` gauges as `time() − gauge` | `never` before the first event |
 | Messages received /s, sent /s | `tg_messages_received_total`, `tg_messages_sent_total` by `status` | `filtered` = refused by the inbound filter; **`dropped` = the outbound token bucket (`outbound_rate`) ran dry or the session was unauthorized — the rate-limit signal**; `error` = Telegram rejected the send |

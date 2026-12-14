@@ -3,7 +3,7 @@
     confirmations that lapsed unused — built into the registry metrics.cpp creates */
 
 /* Split from metrics.cpp by the 500-line ceiling, as metrics_tools.cpp, metrics_image.cpp and metrics_web.cpp were:
-   the families one feature reports are one responsibility, apart from the exposer and from the calls a domain
+   the families one feature reports are one responsibility, apart from the server and from the calls a domain
    makes. */
 
 #include "metrics_impl.hpp"

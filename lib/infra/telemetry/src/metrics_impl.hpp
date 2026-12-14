@@ -1,7 +1,7 @@
 /** @file metrics_impl.hpp Telemetry::Impl and the health collector behind it — the state the registry is built into */
 
 /* A private src/ header, not an include/: the family table and the state it lives in are one responsibility, apart
-   from the exposer that serves them and from the calls a domain makes (metrics_report.cpp). Split from metrics.cpp
+   from the server that serves them and from the calls a domain makes (metrics_report.cpp). Split from metrics.cpp
    when that file crossed the 500-line ceiling. */
 
 #ifndef TELEMETRY_SRC_METRICS_IMPL_HPP
@@ -10,10 +10,10 @@
 #include "telemetry/metrics.hpp"
 
 #include "metrics_labels.hpp"
+#include "metrics_server.hpp"
 
 #include <prometheus/collectable.h>
 #include <prometheus/counter.h>
-#include <prometheus/exposer.h>
 #include <prometheus/gauge.h>
 #include <prometheus/histogram.h>
 #include <prometheus/metric_family.h>
@@ -25,8 +25,8 @@
 
 namespace aw::smlq_sfw::telemetry {
 
-/* Prometheus gauges for HealthState; registered on /health and /metrics. Defined by metrics.cpp with the exposer that
-   registers it. */
+/* Prometheus gauges for HealthState; served on /health and /metrics. Defined by metrics.cpp beside the server that
+   serves it. */
 class HealthCollectable final : public prometheus::Collectable {
 public:
     explicit HealthCollectable(const HealthState& state)
@@ -147,7 +147,7 @@ struct Telemetry::Impl {
     /* One series with no label: the membership changes the account applied, whoever asked which of the four. */
     prometheus::Counter* group_membership_changes = nullptr;
     /* Declared last: the HTTP server stops first, before anything it reads is destroyed. */
-    std::unique_ptr<prometheus::Exposer> exposer;
+    std::unique_ptr<MetricsServer> server;
 };
 
 } // namespace aw::smlq_sfw::telemetry

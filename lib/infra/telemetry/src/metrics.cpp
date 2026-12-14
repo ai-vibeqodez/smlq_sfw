@@ -1,6 +1,6 @@
 /** @file metrics.cpp The registry the process builds: the Prometheus counters, gauges and histograms `ITelemetry`
-    increments, HealthState's collector, and the exposer that answers /metrics and /health. What a domain reports is
-    metrics_report.cpp's. */
+    increments, HealthState's collector, the readiness answer, and the server that serves them. What a domain reports
+    is metrics_report.cpp's. */
 
 #include "telemetry/metrics.hpp"
 
@@ -8,9 +8,9 @@
 
 #include "metrics_impl.hpp"
 #include "metrics_labels.hpp"
+#include "metrics_server.hpp"
 
 #include <prometheus/counter.h>
-#include <prometheus/exposer.h>
 #include <prometheus/gauge.h>
 #include <prometheus/histogram.h>
 #include <prometheus/metric_family.h>
@@ -46,10 +46,26 @@ std::vector<prometheus::MetricFamily> HealthCollectable::Collect() const {
     gauge("tg_health_last_sent_timestamp_seconds", "Unix time of the last delivered message, 0 = never",
           static_cast<double>(state_.last_sent()));
     gauge("llm_health_last_ok_timestamp_seconds",
-          "Unix time of the last successful completion, 0 = never; informational, not part of the container health "
-          "check",
+          "Unix time of the last successful completion, 0 = never; /ready waits on it, the container health check "
+          "does not",
           static_cast<double>(state_.last_llm_ok()));
     return families;
+}
+
+ReadinessAnswer readiness_answer(const HealthState& health) {
+    /* Every unmet condition, not the first: a bot that is logged out and whose model is down is one report, and an
+       operator reading it sees both. The lines are fixed text, so nothing of a client's reaches the page. */
+    std::string unmet;
+    const auto fail = [&unmet](std::string_view line) {
+        unmet += line;
+        unmet += '\n';
+    };
+    if (!health.authorized()) fail("telegram: the session is not authorized");
+    if (!health.connected()) fail("telegram: the transport is not connected");
+    if (!health.migrations_complete()) fail("storage: the schema is not migrated to this build");
+    if (health.last_llm_ok() == 0) fail("model: no completion has succeeded since the start");
+    if (unmet.empty()) return ReadinessAnswer{200, "ready\n"};
+    return ReadinessAnswer{503, "not ready\n" + unmet};
 }
 
 std::expected<std::unique_ptr<Telemetry>, core::Error> Telemetry::create(std::string_view bind) {
@@ -439,21 +455,15 @@ std::expected<std::unique_ptr<Telemetry>, core::Error> Telemetry::create(std::st
     build_web_families(*impl);
 
     try {
-        /* The exposer's defaults are two worker threads and no request deadline, and /health shares this server: two
-           slow or half-open scrapes would occupy both threads and leave the container health check unanswered.
-           Four threads and a 5 s deadline bound that. They are civetweb options, so the exposer is built from the
-           option list rather than the (bind, threads) constructor. */
-        impl->exposer = std::make_unique<prometheus::Exposer>(std::vector<std::string>{
-            "listening_ports", std::string(bind), "num_threads", "4", "request_timeout_ms", "5000"});
+        /* Declared last in Impl and stopped first there: the server's threads read the registry and the health
+           state, so it goes before either. A bind it cannot take throws from here. */
+        impl->server = std::make_unique<MetricsServer>(*impl->registry, *impl->health_collectable, impl->health, bind);
     } catch (const std::exception& e) {
         core::Error err(core::ErrorCode::config_invalid, fmt::format("metrics_bind '{}' unusable: {}", bind, e.what()));
         Critical("telemetry: {}", err.message);
         return std::unexpected(std::move(err));
     }
-    impl->exposer->RegisterCollectable(impl->registry, "/metrics");
-    impl->exposer->RegisterCollectable(impl->health_collectable, "/metrics");
-    impl->exposer->RegisterCollectable(impl->health_collectable, "/health");
-    Info("telemetry: serving /metrics and /health on {}", bind);
+    Info("telemetry: serving /metrics, /health and /ready on {}", bind);
     return std::unique_ptr<Telemetry>(new Telemetry(std::move(impl)));
 }
 

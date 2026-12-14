@@ -2,6 +2,7 @@ aw_smlq_sfw__add_domain(telemetry
     SOURCES
         src/logger.cpp
         src/metrics.cpp
+        src/metrics_server.cpp
         src/metrics_image.cpp
         src/metrics_report.cpp
         src/metrics_tools.cpp
@@ -18,9 +19,15 @@ aw_smlq_sfw__add_domain(telemetry
         spdlog::spdlog
         fmt::fmt
         prometheus-cpp::pull
+        civetweb::civetweb-cpp
     PRIVATE_DEPS
         smlq_sfw::platform
 )
+
+# civetweb's Conan package carries no include directory on its target (the root says why), so the one find_path
+# found is attached here. It is a system include: the warning set this repository builds with is not the
+# third-party header's to satisfy.
+target_include_directories(telemetry SYSTEM PRIVATE "${CIVETWEB_INCLUDE_DIR}")
 
 if(BUILD_TESTING AND NOT WIN32)
     # The HTTP server is driven over a POSIX socket client; no Winsock twin exists (one could not be verified

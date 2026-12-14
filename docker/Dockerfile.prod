@@ -47,7 +47,9 @@ VOLUME /var/lib/smlq
 
 # Healthy only while the Telegram session is authorized AND the transport can reach Telegram: an authorized
 # session whose network is blocked serves /health fine and would otherwise read as healthy while no message can
-# flow. start-period covers the interactive QR login. Assumes the default metrics_bind (127.0.0.1:9090).
+# flow. The check reads the liveness page and the session, never /ready: readiness includes "the reply model
+# answered once since the start", which an idle bot has not had — docs/DEPLOYMENT.md, Health check. start-period
+# covers the interactive QR login. Assumes the default metrics_bind (127.0.0.1:9090).
 HEALTHCHECK --interval=10s --timeout=5s --start-period=300s --retries=3 \
     CMD curl -fsS http://127.0.0.1:9090/health | grep -c -x -e 'tg_health_authorized 1' -e 'tg_health_connected 1' | grep -qx 2
 

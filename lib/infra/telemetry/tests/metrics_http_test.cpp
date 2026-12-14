@@ -89,3 +89,52 @@ TEST_CASE("telemetry: /health and /metrics are served over HTTP", "[telemetry][h
     REQUIRE_FALSE(has(health, "llm_requests_total"));
     REQUIRE_FALSE(has(health, "llm_health_last_ok_timestamp_seconds 0\n"));
 }
+
+TEST_CASE("telemetry: /ready is 503 until the session, the schema and the model answered, and /health is not",
+          "[telemetry][http]") {
+    const int port = free_port();
+    auto created = tel::Telemetry::create("127.0.0.1:" + std::to_string(port));
+    REQUIRE(created.has_value());
+    auto& telemetry = **created;
+
+    /* Nothing has reported yet: every unmet condition is named, and liveness is untouched by any of them. */
+    const auto nothing = http_get(port, "/ready");
+    REQUIRE(nothing.starts_with("HTTP/1.1 503 "));
+    REQUIRE(has(nothing, "not ready\n"));
+    REQUIRE(has(nothing, "telegram: the session is not authorized\n"));
+    REQUIRE(has(nothing, "telegram: the transport is not connected\n"));
+    REQUIRE(has(nothing, "storage: the schema is not migrated to this build\n"));
+    REQUIRE(has(nothing, "model: no completion has succeeded since the start\n"));
+    REQUIRE(http_get(port, "/health").starts_with("HTTP/1.1 200 "));
+
+    /* One condition at a time: the body names what is still missing, and only that. */
+    telemetry.set_authorized(true);
+    const auto unauthorized = http_get(port, "/ready");
+    REQUIRE(unauthorized.starts_with("HTTP/1.1 503 "));
+    REQUIRE_FALSE(has(unauthorized, "the session is not authorized"));
+    REQUIRE(has(unauthorized, "the transport is not connected\n"));
+
+    telemetry.set_connection_state(core::ConnectionState::ready);
+    REQUIRE(has(http_get(port, "/ready"), "the schema is not migrated"));
+
+    telemetry.set_migrations_complete();
+    const auto model = http_get(port, "/ready");
+    REQUIRE(model.starts_with("HTTP/1.1 503 "));
+    REQUIRE_FALSE(has(model, "the schema is not migrated"));
+    REQUIRE(has(model, "model: no completion has succeeded since the start\n"));
+
+    /* The one success readiness waits on; a later failure never takes it back, because the model answered. */
+    telemetry.llm_request(core::LlmStatus::ok);
+    REQUIRE(http_get(port, "/ready").starts_with("HTTP/1.1 200 "));
+    REQUIRE(has(http_get(port, "/ready"), "ready\n"));
+    telemetry.llm_request(core::LlmStatus::timeout);
+    REQUIRE(http_get(port, "/ready").starts_with("HTTP/1.1 200 "));
+
+    /* A lost transport is readiness's condition and never liveness's: the process answers both pages throughout. */
+    telemetry.set_connection_state(core::ConnectionState::connecting);
+    const auto lost = http_get(port, "/ready");
+    REQUIRE(lost.starts_with("HTTP/1.1 503 "));
+    REQUIRE(has(lost, "telegram: the transport is not connected\n"));
+    REQUIRE(http_get(port, "/health").starts_with("HTTP/1.1 200 "));
+    REQUIRE(has(http_get(port, "/health"), "tg_health_connected 0\n"));
+}
