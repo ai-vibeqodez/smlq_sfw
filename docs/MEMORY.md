@@ -740,6 +740,13 @@ deterministic 768-dimension vector ([LOCAL](LOCAL.md#test-double-for-http-servic
 with `IMemoryStore::save_embedding`. The order is the contract: a failed embedding costs the recall of that message
 and nothing else. There is no retry — the next message is a better use of the server.
 
+A reply burst decides once, on its last message: fewer than four letters or digits after trimming (`ok`, `lol`,
+`ага`, an emoji, a lone `+`) skips the query embedding, the similarity search and the excerpt section while the
+window, the facts, the approved profile, the presence pause and the reply stay as they were. The decision is counted
+once per burst as `recall_gate_total{status="searched"|"skipped"}`, and a skipped burst logs one `Debug` line with the
+trace and `reason=low_information`, never the message. A proactive turn has no burst, so the gate does not apply and
+its recall is unchanged.
+
 A reply burst embeds the last three turns of the conversation (the burst and the stored window, deduplicated) as one
 string, then asks the store for the best hits of that chat: at most the top 8 of the newest 32 embedded messages whose
 model and dimension match the query, ranked by cosine similarity in `lib/infra/storage`. Another chat is never
@@ -750,7 +757,8 @@ shared knowledge and are the one section outside that scope. The embedding has a
 total deadline, and its own worker pool, so a stalled embedding server never takes a reply thread.
 
 The excerpt section is capped at 2,200 tokens inside the shared budget and cut oldest-first by whole messages. A hit
-already in the recent window or the burst is not repeated.
+already in the recent window or the burst is not repeated. A searched turn whose search returned at least one hit
+observes the best hit's cosine in `memory_search_top_score`; a failed or empty search reports none.
 
 ### Recall failures
 
@@ -892,6 +900,9 @@ tables are the channel's own — it asks `core::IAuditStore` and never `IMemoryS
   search has the same pair, `web_search_latency_seconds` and `web_search_hits`: its query embedding is Recall's, so it
   reports none of its own, and zero hits is the turn that falls back to the newest documents. The poll's chunk
   embeddings are counted by `embedding_requests_total` like every other call.
+- `recall_gate_total{status="searched|skipped"}` counts one burst's decision, and `memory_search_top_score` is the best
+  hit's cosine on a successful search with at least one hit. The skipped branch runs no embedding or search, so
+  `embedding_requests_total` and both search histograms stay still; the message and its chat never become a label.
 - `facts_written_total` counts stored facts one by one, `facts_rejected_total` the extractions that stored nothing and
   `facts_used_total` the facts a reply prompt carried; the key of a stored fact is one `Debug` line, its value never.
 - `history_import_records_total{status="imported|skipped|quarantined"}` and `history_import_batches_total` count one
@@ -967,7 +978,9 @@ reply when both reads fail;
 `test_prompt_mood.cpp` the mood
 section's label, its three-instruction bound, the style-only rule, the neutral label adding nothing and the priority-7
 drop; `test_llm.cpp` the one reply per burst, the read-failure
-path, the recall query and the failed-embedding/search path; `test_hearing.cpp` the note's transcript reaching the
+path, the recall gate (an ack, emoji, punctuation or a three-character message skips; four letters or digits search),
+the recall query, the failed-embedding/search path and the window and facts a skipped turn still carries;
+`test_hearing.cpp` the note's transcript reaching the
 prompt behind its provenance, the download asked by Telegram's handle and the `audio/ogg` the transcriber is given, the
 one `MediaTextEvent` a success publishes (and the none a failure does), the fallback sentence instead of a generation,
 the typed message that asks no transcriber, the words kept out of the log, and the transcript a note deferred to the

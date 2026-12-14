@@ -32,6 +32,8 @@ inline constexpr std::array<core::SqliteErrorKind, 3> kSqliteErrorKinds{
     core::SqliteErrorKind::busy, core::SqliteErrorKind::schema, core::SqliteErrorKind::query};
 inline constexpr std::array<core::EmbeddingStatus, 3> kEmbeddingStatuses{
     core::EmbeddingStatus::ok, core::EmbeddingStatus::error, core::EmbeddingStatus::dimension_mismatch};
+inline constexpr std::array<core::RecallGateStatus, 2> kRecallGateStatuses{core::RecallGateStatus::searched,
+                                                                           core::RecallGateStatus::skipped};
 inline constexpr std::array<core::HistoryImportStatus, 3> kHistoryImportStatuses{
     core::HistoryImportStatus::imported, core::HistoryImportStatus::skipped, core::HistoryImportStatus::quarantined};
 inline constexpr std::array<core::ReloadResult, 4> kReloadResults{
@@ -147,6 +149,9 @@ inline constexpr std::array<double, 13> kSearchBuckets{0.0001, 0.00025, 0.0005, 
                                                        0.025,  0.05,    0.1,    0.25,  0.5,    1.0};
 /* The candidate window is 32 and the answer is at most 8, so 8 is the top bucket. */
 inline constexpr std::array<double, 5> kSearchHitBuckets{0.0, 1.0, 2.0, 4.0, 8.0};
+/* Cosine similarity runs from -1 to 1, and 1 is an identical direction: the top bucket is the whole score range. */
+inline constexpr std::array<double, 12> kSearchScoreBuckets{-1.0, 0.0, 0.1, 0.2, 0.3, 0.4,
+                                                            0.5,  0.6, 0.7, 0.8, 0.9, 1.0};
 /* One round is a plain reply; the loop's own ceiling is the last bucket, so a turn that reached it is the +Inf edge
    rather than another number. */
 inline constexpr std::array<double, 4> kToolRoundBuckets{1.0, 2.0, 3.0, 4.0};
@@ -236,6 +241,10 @@ inline const char* label(core::EmbeddingStatus status) {
         return "dimension_mismatch";
     }
     return "error";
+}
+
+inline const char* label(core::RecallGateStatus status) {
+    return status == core::RecallGateStatus::searched ? "searched" : "skipped";
 }
 
 inline const char* label(core::HistoryImportStatus status) {

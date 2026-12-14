@@ -15,6 +15,7 @@ aw_smlq_sfw__add_domain(telemetry
         tests/metrics_management_test.cpp
         tests/metrics_mcp_test.cpp
         tests/metrics_media_test.cpp
+        tests/metrics_recall_test.cpp
         tests/metrics_test.cpp
         tests/metrics_standing_test.cpp
         tests/metrics_release_test.cpp

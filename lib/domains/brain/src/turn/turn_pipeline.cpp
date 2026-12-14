@@ -15,6 +15,8 @@
 #include <fmt/ranges.h>
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <chrono>
 #include <cstddef>
 #include <optional>
@@ -32,6 +34,60 @@ namespace {
 /* The last turns before the current one, including it: how many the query embedding covers. Three is enough for a
    follow-up question to carry what it follows, and short enough that the embedding stays one short request. */
 constexpr std::size_t kRecallQueryMessages = 3;
+
+/* Four letters or digits after trimming make a message worth embedding; `ok`, `lol`, `ага`, an emoji and a lone `+`
+   carry too little to be about anything. */
+constexpr std::size_t kMinInformationalLetters = 4;
+
+/* Pairs of inclusive first/last code points: letters and decimal digits a message is typed in; punctuation, emoji
+   and whitespace are outside every pair. */
+constexpr std::array<char32_t, 34> kInformationalRanges{
+    '0',    '9',    'A',    'Z',    'a',    'z',    0x00C0, 0x02AF, 0x0370, 0x037D, 0x037F, 0x052F,
+    0x0531, 0x0588, 0x05D0, 0x05F2, 0x0620, 0x064A, 0x0660, 0x0669, 0x066E, 0x06FF, 0x0904, 0x097F,
+    0x0E01, 0x0E5B, 0x3041, 0x30FA, 0x3400, 0x4DBF, 0x4E00, 0x9FFF, 0xAC00, 0xD7A3,
+};
+
+bool is_letter_or_digit(char32_t code_point) {
+    for (std::size_t at = 0; at < kInformationalRanges.size(); at += 2) {
+        if (code_point >= kInformationalRanges.at(at) && code_point <= kInformationalRanges.at(at + 1)) return true;
+    }
+    return false;
+}
+bool is_utf8_continuation(char byte) {
+    return (static_cast<unsigned char>(byte) & 0xC0) == 0x80;
+}
+/* The letters and digits in a UTF-8 message: a malformed byte counts as none. */
+std::size_t informational_letters(std::string_view text) {
+    std::size_t count = 0;
+    for (std::size_t at = 0; at < text.size();) {
+        const auto lead = static_cast<unsigned char>(text.at(at));
+        const auto ones = std::countl_one(lead);
+        const std::size_t width = ones < 2 ? 1 : std::min<std::size_t>(static_cast<std::size_t>(ones), 4);
+        if (width == 1) {
+            if (is_letter_or_digit(static_cast<char32_t>(lead))) ++count;
+            ++at;
+            continue;
+        }
+        const auto mask = static_cast<char32_t>((1U << (7U - static_cast<unsigned>(width))) - 1U);
+        auto code_point = static_cast<char32_t>(lead & mask);
+        bool complete = at + width <= text.size();
+        for (std::size_t offset = 1; complete && offset < width; ++offset) {
+            if (!is_utf8_continuation(text.at(at + offset))) {
+                complete = false;
+                break;
+            }
+            const auto continuation = static_cast<unsigned char>(text.at(at + offset));
+            code_point = static_cast<char32_t>((code_point << 6) | (continuation & 0x3F));
+        }
+        if (complete && is_letter_or_digit(code_point)) ++count;
+        at += complete ? width : 1;
+    }
+    return count;
+}
+
+bool has_informational_content(std::string_view text) {
+    return informational_letters(text) >= kMinInformationalLetters;
+}
 
 /* The text the semantic search embeds: the last few turns of the burst and the stored window, deduplicated by
    message id and joined chronologically. The store already has these messages; this only decides what the query is. */
@@ -252,13 +308,20 @@ aw::tpl::threading::tasks::Task<void> TurnPipeline::run(TurnInput input, aw::tpl
             }
         }
     }
+    /* Recall decides once on the burst's last message: fewer than four letters or digits left after trimming (`ok`,
+       an emoji, a lone `+`) skips the embedding, the search and the excerpt section. A proactive turn has no burst. */
+    const bool recall_worthwhile = proactive || has_informational_content(input.current.back().text);
+    if (!proactive) {
+        telemetry_->recall_gate(recall_worthwhile ? core::RecallGateStatus::searched : core::RecallGateStatus::skipped);
+        if (!recall_worthwhile) tel::Debug("brain: recall skipped trace={} reason=low_information", trace);
+    }
     /* Recall: the query is embedded first, then the chat's newest embedded messages are ranked against it. Both are
        best-effort — a failure is one Warn and one counter and the reply simply goes out without older context. The
        embedding is kept: the Web section below searches by the same vector, so the embedding server is asked once. */
     std::vector<core::SearchHit> excerpts;
     std::string excerpt_model;
     std::optional<core::llm::EmbeddingResponse> query_embedding;
-    if (history && !history->empty()) {
+    if (recall_worthwhile && history && !history->empty()) {
         auto query_text = recall_query_text(*history, input.current);
         if (!query_text.empty()) {
             auto embedding =
@@ -272,6 +335,10 @@ aw::tpl::threading::tasks::Task<void> TurnPipeline::run(TurnInput input, aw::tpl
                 telemetry_->observe_memory_search(now() - search_started);
                 if (hits) {
                     telemetry_->memory_search_hits(hits->size());
+                    if (!hits->empty()) {
+                        const auto best = std::ranges::max_element(*hits, {}, &core::SearchHit::score);
+                        telemetry_->observe_memory_search_top_score(static_cast<double>(best->score));
+                    }
                     excerpts = std::move(*hits);
                     excerpt_model = embedding->model;
                 } else {

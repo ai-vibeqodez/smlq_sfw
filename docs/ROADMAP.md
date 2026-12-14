@@ -181,7 +181,7 @@ owns them, and the table names where each landed.
 
 | Task | Change | Lands |
 |---|---|---|
-| `123` | A low-information turn skips the recall embedding and section | standalone |
+| `123` | A low-information turn skips the recall embedding and section | [Memory](MEMORY.md#recall) |
 | `124` | A recalled message is read with its neighbouring turns | standalone |
 | `125` | A short follow-up is rewritten into a standalone query before retrieval | standalone |
 | `126` | The fact extraction sees the keys it already has and reuses them | standalone |
@@ -225,7 +225,7 @@ Named as future, with no phase of their own:
 - **Authenticated web search** — a search API beside the allowlisted ingestion ([Event flow § A web document](EVENT_FLOW.md#a-web-document)), a different contract from a configured source.
 - **PostgreSQL 16 + pgvector** — the migration seam `IMemoryStore` keeps open behind SQLite, taken when the scaling trigger is reached and recorded as an explicit ADR ([Memory](MEMORY.md) and [Deployment](DEPLOYMENT.md)).
 - **Cross-section context packing** — the builder already passes a section's leftover budget to the later sections; a ranked, diversity-aware pool needs a vector per item and would break the whole-message and whole-fact cuts, so it waits for a prompt census that shows the caps bind.
-- **A recall score floor** — a threshold without the observed distribution would silently drop relevant memory; task 123 ships `memory_search_top_score`, and the floor follows only if the data says so.
+- **A recall score floor** — a threshold without the observed distribution would silently drop relevant memory; task 123's `memory_search_top_score` records it, and the floor follows only if the data says so.
 - **A prompt archive for generated photos** — past explicit prompts are the husband's private record and the acceptance loop already retries drift; it waits for a decided privacy and retention rule.
 - **Embedding-based fact consolidation** — cosine similarity cannot tell "likes coffee" from "hates coffee"; task 126 reuses the key at extraction instead.
 - **A graph interpreter and a durable graph state** — the reply is one typed pipeline and its durable state is rows (`deferred_turns`, and later `pending_confirmations`), not a serialized graph; a node registry, edge predicates and a graph snapshot buy nothing until a second, multi-round interrupt exists.

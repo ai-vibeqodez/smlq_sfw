@@ -104,6 +104,8 @@ struct Telemetry::Impl {
     std::array<prometheus::Counter*, kEmbeddingStatuses.size()> embeddings{};
     prometheus::Histogram* memory_search = nullptr;
     prometheus::Histogram* memory_search_hits = nullptr;
+    std::array<prometheus::Counter*, kRecallGateStatuses.size()> recall_gates{};
+    prometheus::Histogram* memory_search_top_score = nullptr;
     /* The web search's two: its time and the hits one successful search returned, over recall's own query. */
     prometheus::Histogram* web_search = nullptr;
     prometheus::Histogram* web_search_hits = nullptr;

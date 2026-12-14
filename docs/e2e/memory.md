@@ -1,19 +1,15 @@
 # Memory scenarios
 
-What the conversation store keeps, what the reply prompt is built from, and what retention deletes. Every case is a
-`drive=graph` run: the fake `ITdClient` or an in-process event drives one turn, the injected clock and the scripted
-`ILLMClient`/`ITranscriber` make it deterministic, and the run's own SQLite file is read directly.
+What the conversation store keeps, what the prompt is built from, and what retention deletes. Every case is a
+`drive=graph` run with a deterministic clock, scripted `ILLMClient`/`ITranscriber`, and the run's own SQLite file read directly.
 
-**Sources:** [DOMAIN_RULES § Memory](../DOMAIN_RULES.md#memory--what-is-remembered-and-how-the-reply-uses-it),
-[MEMORY](../MEMORY.md), [EVENT_FLOW § A message, end to end](../EVENT_FLOW.md#a-message-end-to-end),
-[CONFIGURATION § Keys](../CONFIGURATION.md#keys),
-[E2E_SCENARIOS § The assertion surfaces](../E2E_SCENARIOS.md#the-assertion-surfaces).
+**Sources:** [DOMAIN_RULES § Memory](../DOMAIN_RULES.md#memory--what-is-remembered-and-how-the-reply-uses-it), [MEMORY](../MEMORY.md), [EVENT_FLOW § A message, end to end](../EVENT_FLOW.md#a-message-end-to-end),
+[CONFIGURATION § Keys](../CONFIGURATION.md#keys), [E2E_SCENARIOS § The assertion surfaces](../E2E_SCENARIOS.md#the-assertion-surfaces).
 
-Shared ids: the husband is `telegram.husband_user_id=1000`, an admitted contact `301`, the account's own id `900`;
-chat `1000` is the husband's and `301` the contact's. A `db:` predicate reads the run's `storage.path` file after the
-turn, and every `+=` is the delta over the case's Action. `brain.typos_enabled=false` and `facts.enabled=false`
-unless a case says otherwise, so a reply is the model's text byte for byte and the tails add no traffic. A stored date
-is the store's fixed-width UTC form, `YYYY-MM-DDTHH:MM:SSZ`.
+Shared ids: the husband is `telegram.husband_user_id=1000`, an admitted contact `301`, the account's own id `900`; chat
+`1000` is the husband's and `301` the contact's. A `db:` predicate reads the run's `storage.path` file after the turn,
+and every `+=` is the delta over the case's Action. `brain.typos_enabled=false` and `facts.enabled=false` unless a case
+says otherwise, so the reply is byte-for-byte the model's text; a stored date is the store's UTC `YYYY-MM-DDTHH:MM:SSZ`.
 
 ### E2E-MEMORY-01 — Both directions are stored under Telegram's own ids and dates
 - **Tag:** [auto-e2e] · drive=graph · source: RULE-MEMORY-01, [MEMORY § The database](../MEMORY.md#the-database)
@@ -94,12 +90,13 @@ is the store's fixed-width UTC form, `YYYY-MM-DDTHH:MM:SSZ`.
 - **Setup:** graph on a fresh temp DB; one earlier message of chat `1000` is already stored, so the turn has a history
   to query; the scripted `ILLMClient` answers every `generate` `ok` and every `embed` with `llm_unavailable`;
   `logging.level=DEBUG`.
-- **Action:** the husband sends `message_id` `2006` (`date_` `1765000005`) into chat `1000`.
+- **Action:** the husband sends `message_id` `2006` (`date_` `1765000005`, text `расскажи`) into chat `1000`.
 - **Assert:**
   - log: two `Warn` lines containing `app: embedding skipped` and `— the message stays stored` with
     `code=llm_unavailable` (the inbound message and the reply); one `Warn` line containing
     `brain: recall embedding failed` and `— answering without it`
-  - metrics: `embedding_requests_total{status="error"} += 3` — the inbound message, the reply and the recall query
+  - metrics: `embedding_requests_total{status="error"} += 3` — the inbound message, the reply and the recall query;
+    `recall_gate_total{status="searched"} += 1`
   - db: a row for `message_id='2006'`; no `embeddings` row for it
   - reply: one outbound message, and the recorded completion request carries no `Ранее в этом разговоре:` section
 
@@ -129,20 +126,23 @@ is the store's fixed-width UTC form, `YYYY-MM-DDTHH:MM:SSZ`.
     no older one; the model is never handed a truncated message
   - reply: one outbound message
 
-### E2E-MEMORY-09 — Recall is chat-scoped, the newest 32 rows, and the top 8
+### E2E-MEMORY-09 — Recall is chat-scoped, the newest 32 rows and the top 8; a short message skips it
 - **Tag:** [auto-e2e] · drive=graph · source: RULE-MEMORY-05, [MEMORY § Recall](../MEMORY.md#recall)
 - **Setup:** graph on a fresh temp DB; before the turn the runner stores 40 messages in chat `1000` (ids `100`–`139`,
   one minute apart) and one in chat `301` (id `700`), each with an `embeddings` row of `model='nomic-embed-text-v1.5'`
   and dimension 768; ids `100`–`107` of chat `1000` and the chat `301` row carry the query vector, `108`–`115` a
   half-similar one and `116`–`139` a barely-similar one; the scripted `ILLMClient` answers every `embed` with the
   query vector and every `generate` `ok`; the writer is not started; `logging.level=DEBUG`.
-- **Action:** the husband sends `message_id` `2009` (`date_` `1765001002`, text `напомни`) into chat `1000`.
+- **Action:** the husband sends `message_id` `2009` (`date_` `1765001002`, text `напомни`) and then `message_id`
+  `2013` (`date_` `1765001004`, text `ок`) into chat `1000`.
 - **Assert:**
-  - log: one `Debug` line `brain: recall … selected=8 model='nomic-embed-text-v1.5'` with `cut=false`
-  - action: the recorded completion request's excerpt section has exactly eight
+  - log: one `Debug` line `brain: recall … selected=8 model='nomic-embed-text-v1.5'` with `cut=false`, then one
+    `brain: recall skipped trace=… reason=low_information`
+  - action: the first completion request's excerpt section has exactly eight
     `- [YYYY-MM-DD] user|assistant:` lines, one per id `108`–`115`, none from `100`–`107` or `116`–`139`, none from
-    chat `301`, in chronological order
-  - metrics: `memory_search_hits_count += 1`; `memory_search_hits_sum += 8`
+    chat `301`, in chronological order; the second has no `Ранее в этом разговоре:` section and still the window
+  - metrics: `memory_search_hits_count += 1`; `memory_search_hits_sum += 8`; `memory_search_top_score_count += 1`;
+    `recall_gate_total{status="searched"} += 1`; `recall_gate_total{status="skipped"} += 1`
 
 ### E2E-MEMORY-10 — Only the husband's chat feeds the fact store by default
 - **Tag:** [auto-e2e] · drive=graph · source: RULE-MEMORY-06,

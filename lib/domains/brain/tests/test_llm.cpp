@@ -12,6 +12,7 @@
 #include "handlers/turn_handler.hpp"
 #include "prompt/budget_prompt_builder.hpp"
 #include "testing.hpp"
+#include "llm_fixture.hpp"
 
 #include <aw/tpl/threading/cancellation_token_source.hpp>
 #include <aw/tpl/threading/tasks/spawn.hpp>
@@ -32,222 +33,18 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
-namespace ch = aw::smlq_sfw::core::channel;
-namespace events = aw::smlq_sfw::core::events;
-namespace cllm = aw::smlq_sfw::core::llm;
 namespace btesting = aw::smlq_sfw::brain::testing;
+using btesting::event;
+using btesting::ping;
+using btesting::ping_trace;
+using btesting::Rig;
+using btesting::stored;
 
 namespace aw::smlq_sfw::brain {
-namespace {
-
-struct CountingTelemetry final : core::ITelemetry {
-    std::atomic<int> observed{0};
-    std::atomic<int> llm_requests{0};
-    std::atomic<int> generations{0};
-    std::atomic<int> embeddings{0};
-    std::atomic<int> searches{0};
-    std::atomic<int> search_hits{-1};
-    /* Meaningful only next to the call count: the value is what proves the handler reported. */
-    std::atomic<core::LlmStatus> last_llm_status{core::LlmStatus::ok};
-    std::atomic<core::EmbeddingStatus> last_embedding_status{core::EmbeddingStatus::ok};
-    std::promise<void> completed;
-    void observe_processing(std::chrono::duration<double>) override {
-        ++observed;
-        completed.set_value();
-    }
-    void llm_request(core::LlmStatus status) override {
-        ++llm_requests;
-        last_llm_status = status;
-    }
-    void observe_llm_generation(std::chrono::duration<double>) override { ++generations; }
-    void embedding_request(core::EmbeddingStatus status) override {
-        ++embeddings;
-        last_embedding_status = status;
-    }
-    void observe_memory_search(std::chrono::duration<double>) override { ++searches; }
-    void memory_search_hits(std::size_t hits) override { search_hits = static_cast<int>(hits); }
-};
-
-/* The store, scripted: the handler only reads, so `history` is what it answers with. `fail` is the store's error
-   path, which the handler must survive. */
-struct FakeMemoryStore final : btesting::NullMemoryStore {
-    std::vector<core::MemoryMessage> history;
-    std::vector<core::SearchHit> hits;
-    bool fail = false;
-    bool search_fail = false;
-    std::atomic<int> reads{0};
-    std::atomic<int> searches{0};
-
-    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::vector<core::MemoryMessage>, core::Error>>
-    recent(core::TraceId trace_id, core::ChatId, std::size_t) override {
-        ++reads;
-        if (fail) {
-            co_return std::unexpected(core::Error{core::ErrorCode::storage_query_fail, "scripted", trace_id});
-        }
-        co_return history;
-    }
-    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::vector<core::SearchHit>, core::Error>>
-    similar_messages(core::TraceId trace_id, core::ChatId, std::string, std::vector<float>, std::size_t) override {
-        ++searches;
-        if (search_fail) {
-            co_return std::unexpected(core::Error{core::ErrorCode::storage_query_fail, "scripted", trace_id});
-        }
-        co_return hits;
-    }
-};
-
-/* The model, scripted: records what the reply asked and answers with a fixed reply or a fixed error, and answers the
-   mood proposal with the neutral delta without recording it. The answer is ready at once, so the only real-time
-   element left in the graph is the presence pause, which the rig fakes. */
-struct ScriptedLlm final : cllm::ILLMClient {
-    std::atomic<int> reply_calls{0};
-    std::atomic<int> mood_calls{0};
-    std::atomic<int> embed_calls{0};
-    std::vector<cllm::ChatMessage> last_messages;
-    std::vector<std::string> embedded;
-    std::string last_trace;
-    std::mutex mu;
-    std::optional<core::ErrorCode> fail_with;
-    std::optional<core::ErrorCode> embed_fail_with;
-
-    aw::tpl::threading::tasks::Task<std::expected<cllm::GenerateResponse, core::Error>>
-    generate(cllm::GenerateRequest request, aw::tpl::threading::CancellationToken) override {
-        if (request.response_schema == cllm::ResponseSchema::attitude) {
-            co_return cllm::GenerateResponse{
-                .reply = {}, .tool_calls = {}, .text = std::string{btesting::kNeutralAttitudeAnswer}};
-        }
-        if (request.response_schema == cllm::ResponseSchema::mood) {
-            ++mood_calls;
-            co_return cllm::GenerateResponse{
-                .reply = {}, .tool_calls = {}, .text = std::string{btesting::kNeutralMoodAnswer}};
-        }
-        ++reply_calls;
-        std::scoped_lock lock(mu);
-        last_messages = request.messages;
-        last_trace = request.trace_id;
-        if (fail_with) {
-            co_return std::unexpected(core::Error{*fail_with, "scripted failure", request.trace_id});
-        }
-        co_return cllm::GenerateResponse{
-            .reply = "model says hi", .tool_calls = {}, .text = {}, .prompt_tokens = 5, .completion_tokens = 2};
-    }
-    aw::tpl::threading::tasks::Task<std::expected<cllm::EmbeddingResponse, core::Error>>
-    embed(cllm::EmbeddingRequest request) override {
-        ++embed_calls;
-        std::scoped_lock lock(mu);
-        embedded.push_back(request.input);
-        if (embed_fail_with) {
-            co_return std::unexpected(core::Error{*embed_fail_with, "scripted failure", request.trace_id});
-        }
-        co_return cllm::EmbeddingResponse{.model = "scripted-embed", .vector = {1.0F, 0.0F}};
-    }
-};
-
-struct Capture {
-    std::mutex mu;
-    std::vector<ch::SendMessageCommand> msgs;
-    std::vector<ch::SendTypingCommand> typing;
-};
-
-struct Rig {
-    std::shared_ptr<aw::tobus::InProcessBus> bus = std::make_shared<aw::tobus::InProcessBus>();
-    std::shared_ptr<Capture> cap = std::make_shared<Capture>();
-    std::shared_ptr<CountingTelemetry> telemetry = std::make_shared<CountingTelemetry>();
-    std::shared_ptr<ScriptedLlm> llm = std::make_shared<ScriptedLlm>();
-    std::shared_ptr<FakeMemoryStore> memory = std::make_shared<FakeMemoryStore>();
-    /* The persona the reply reads, replaceable between generations — what a reload does to the app's holder. */
-    std::shared_ptr<btesting::TestPromptSource> prompt_source =
-        std::make_shared<btesting::TestPromptSource>("companion");
-    btesting::RecordingSleep sleep;
-    aw::tobus::Subscription sub_msg;
-    aw::tobus::Subscription sub_typing;
-
-    Rig() {
-        const auto capture = cap;
-        sub_msg = bus->subscribe<ch::SendMessageCommand>(
-            // NOLINTNEXTLINE(cppcoreguidelines-avoid-capturing-lambda-coroutines) — never suspends
-            [capture](ch::SendMessageCommand cmd) -> aw::tpl::threading::tasks::Task<void> {
-                std::scoped_lock lk(capture->mu);
-                capture->msgs.push_back(std::move(cmd));
-                co_return;
-            });
-        sub_typing = bus->subscribe<ch::SendTypingCommand>(
-            // NOLINTNEXTLINE(cppcoreguidelines-avoid-capturing-lambda-coroutines) — never suspends
-            [capture](ch::SendTypingCommand cmd) -> aw::tpl::threading::tasks::Task<void> {
-                std::scoped_lock lk(capture->mu);
-                capture->typing.push_back(std::move(cmd));
-                co_return;
-            });
-    }
-
-    [[nodiscard]] std::unique_ptr<TurnHandler> make_handler(std::chrono::milliseconds delay = {}) const {
-        /* The reply path only: the facts tail has its own test_facts.cpp, so no second generation or store write
-           here can make a reply assertion flaky. */
-        return std::make_unique<TurnHandler>(std::make_shared<TurnPipeline>(
-            bus, telemetry, llm, memory, std::make_shared<BudgetPromptBuilder>(),
-            create_personality_engine(memory, telemetry), btesting::make_mood_engine(memory, telemetry),
-            btesting::make_attitude_engine(memory, telemetry), btesting::make_activity_engine(telemetry), prompt_source,
-            ReplyStyle{false, {}}, std::make_shared<btesting::FixedDelay>(delay), sleep,
-            core::FactsConfig{.enabled = false}, core::UserId{}, btesting::FakeClock{}, btesting::FixedWallClock{}));
-    }
-
-    [[nodiscard]] std::unique_ptr<Orchestrator> make_brain(std::chrono::milliseconds delay = {}) const {
-        auto orchestrator = std::make_unique<Orchestrator>(bus, telemetry);
-        orchestrator->add_handler<events::TurnRequestEvent>(make_handler(delay));
-        return orchestrator;
-    }
-
-    void publish_and_settle(Orchestrator& brain, events::TurnRequestEvent evt) const {
-        auto completed = telemetry->completed.get_future();
-        bus->publish(std::move(evt));
-        REQUIRE(completed.wait_for(std::chrono::seconds{2}) == std::future_status::ready);
-        brain.stop();
-    }
-};
-
-/* The one trace every ping carries, from the source the convention names — not a hand-built string. */
-core::TraceId ping_trace() {
-    return core::SequentialTraceIdSource::for_index(0x0123456789abcdef);
-}
-
-/* The turn the intake publishes for one accepted message: the same translation, so the rig drives the handler with
-   what the bus carries. */
-events::TurnRequestEvent turn_for(ch::MessageReceivedEvent evt) {
-    return events::request_for(evt);
-}
-
-events::TurnRequestEvent ping() {
-    ch::MessageReceivedEvent evt;
-    evt.trace_id = ping_trace();
-    evt.message.chat_id = 77;
-    evt.message.message_id = 5;
-    evt.message.text = "hello";
-    return turn_for(std::move(evt));
-}
-
-events::TurnRequestEvent event(std::int64_t message_id, std::string text) {
-    ch::MessageReceivedEvent evt;
-    evt.trace_id = core::SequentialTraceIdSource::for_index(static_cast<std::uint64_t>(message_id));
-    evt.message.chat_id = 77;
-    evt.message.message_id = message_id;
-    evt.message.text = std::move(text);
-    return turn_for(std::move(evt));
-}
-
-core::MemoryMessage stored(core::MessageId message_id, std::string text, core::MessageDirection direction) {
-    core::MemoryMessage message;
-    message.chat_id = 77;
-    message.message_id = message_id;
-    message.sender_user_id = direction == core::MessageDirection::outgoing ? 1 : 11;
-    message.direction = direction;
-    message.text = std::move(text);
-    return message;
-}
-
-} // namespace
 
 TEST_CASE("brain: llm reply carries the trace, the chat and reply_to, after the typing indicator", "[brain][llm]") {
     Rig r;
@@ -451,6 +248,10 @@ TEST_CASE("brain: the older messages reach the prompt as a bounded excerpt secti
     REQUIRE(r.telemetry->embeddings.load() == 1);
     REQUIRE(r.telemetry->searches.load() == 1);
     REQUIRE(r.telemetry->search_hits.load() == 2);
+    REQUIRE(r.telemetry->recall_searched.load() == 1);
+    REQUIRE(r.telemetry->recall_skipped.load() == 0);
+    REQUIRE(r.telemetry->top_scores.load() == 1);
+    REQUIRE(r.telemetry->top_score.load() == 0.9F);
     std::scoped_lock ll(r.llm->mu);
     REQUIRE(r.llm->last_messages.size() == 4); /* persona, excerpt section, window, current */
     REQUIRE(r.llm->last_messages.at(1).role == "system");
@@ -459,6 +260,108 @@ TEST_CASE("brain: the older messages reach the prompt as a bounded excerpt secti
     REQUIRE(r.llm->last_messages.at(1).content.contains("assistant:"));
     /* The duplicate stayed in the window only: it is shown once, as the turn it was. */
     REQUIRE(r.llm->last_messages.at(2).content == "the car question");
+}
+
+/* The gate reads the burst's last message and counts one decision: an ack, an emoji, punctuation, a three-character
+   message and an empty one do not embed or search, and the reply is still generated with its window. */
+TEST_CASE("brain: a low-information turn skips recall", "[brain][llm][RULE-MEMORY-05][E2E-MEMORY-09]") {
+    const std::array<std::string_view, 9> texts = {"",   "ok", "lol", "brb", "ага", "+", "!!!", "\xF0\x9F\x99\x82",
+                                                   "abc"};
+    for (const auto text : texts) {
+        btesting::LogCapture logs;
+        Rig r;
+        r.memory->history.push_back(stored(10, "the car question", core::MessageDirection::incoming));
+        r.memory->hits.push_back({stored(9, "the old car story", core::MessageDirection::outgoing), 0.9F});
+        auto brain = r.make_brain();
+        brain->start();
+        auto evt = event(6, std::string{text});
+        r.publish_and_settle(*brain, evt);
+
+        REQUIRE(r.llm->embed_calls.load() == 0);
+        REQUIRE(r.memory->searches.load() == 0);
+        REQUIRE(r.telemetry->search_hits.load() == -1);
+        REQUIRE(r.telemetry->recall_skipped.load() == 1);
+        REQUIRE(r.telemetry->recall_searched.load() == 0);
+        REQUIRE(r.telemetry->top_scores.load() == 0);
+        {
+            std::scoped_lock lk(r.cap->mu);
+            REQUIRE(r.cap->msgs.size() == 1);
+            REQUIRE(r.cap->msgs.at(0).message.text == "model says hi");
+        }
+        const auto line = logs.line_containing(spdlog::level::debug, "brain: recall skipped");
+        REQUIRE_FALSE(line.empty());
+        REQUIRE(line.contains("trace=" + evt.trace_id));
+        REQUIRE(line.contains("reason=low_information"));
+        if (!text.empty()) REQUIRE_FALSE(line.contains(text));
+        std::scoped_lock ll(r.llm->mu);
+        bool window = false;
+        for (const auto& message : r.llm->last_messages) {
+            REQUIRE_FALSE(message.content.contains("Ранее в этом разговоре:"));
+            window = window || message.content.contains("the car question");
+        }
+        REQUIRE(window);
+    }
+}
+
+/* Four characters, whether letters or digits, are enough to search: the threshold is pinned at four and the best
+   hit's cosine is reported once on a successful search. */
+TEST_CASE("brain: an informative turn searches and reports its gate decision and top score",
+          "[brain][llm][RULE-MEMORY-05][E2E-MEMORY-09]") {
+    for (const auto text : std::array<std::string_view, 2>{"abcd", "1234"}) {
+        Rig r;
+        r.memory->history.push_back(stored(10, "the car question", core::MessageDirection::incoming));
+        r.memory->hits.push_back({stored(9, "the old car story", core::MessageDirection::outgoing), 0.9F});
+        r.memory->hits.push_back({stored(10, "the car question", core::MessageDirection::incoming), 0.8F});
+        auto brain = r.make_brain();
+        brain->start();
+        r.publish_and_settle(*brain, event(6, std::string{text}));
+
+        REQUIRE(r.llm->embed_calls.load() == 1);
+        REQUIRE(r.memory->searches.load() == 1);
+        REQUIRE(r.telemetry->search_hits.load() == 2);
+        REQUIRE(r.telemetry->recall_searched.load() == 1);
+        REQUIRE(r.telemetry->recall_skipped.load() == 0);
+        REQUIRE(r.telemetry->top_scores.load() == 1);
+        REQUIRE(r.telemetry->top_score.load() == 0.9F);
+        std::scoped_lock ll(r.llm->mu);
+        REQUIRE(r.llm->last_messages.size() == 4);
+        REQUIRE(r.llm->last_messages.at(1).content.contains("Ранее в этом разговоре:"));
+    }
+}
+
+/* The gate skips only the embedding and the excerpts: the stored window and the facts section still reach the
+   prompt, and the reply is generated once. The sender id is a contact's, so the facts tail stays off. */
+TEST_CASE("brain: a skipped recall still carries the window and the facts",
+          "[brain][llm][RULE-MEMORY-05][E2E-MEMORY-09]") {
+    Rig r;
+    r.facts_config.enabled = true;
+    r.memory->history.push_back(stored(10, "the car question", core::MessageDirection::incoming));
+    r.memory->facts.push_back(core::UserFact{.chat_id = 77,
+                                             .key = "city",
+                                             .value = "Moscow",
+                                             .confidence = 0.9,
+                                             .source_message_id = std::nullopt,
+                                             .updated_at = {}});
+    auto evt = event(6, "ok");
+    evt.messages.back().sender_user_id = 11;
+    auto brain = r.make_brain();
+    brain->start();
+    r.publish_and_settle(*brain, evt);
+
+    REQUIRE(r.llm->embed_calls.load() == 0);
+    REQUIRE(r.memory->searches.load() == 0);
+    REQUIRE(r.telemetry->recall_skipped.load() == 1);
+    REQUIRE(r.llm->reply_calls.load() == 1);
+    std::scoped_lock ll(r.llm->mu);
+    bool window = false;
+    bool facts = false;
+    for (const auto& message : r.llm->last_messages) {
+        REQUIRE_FALSE(message.content.contains("Ранее в этом разговоре:"));
+        window = window || message.content.contains("the car question");
+        facts = facts || message.content.contains("Moscow");
+    }
+    REQUIRE(window);
+    REQUIRE(facts);
 }
 
 /* Best-effort by contract: an embedding or search failure is one Warn and one counter, and the reply still goes out —

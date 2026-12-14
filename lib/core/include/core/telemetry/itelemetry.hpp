@@ -158,6 +158,11 @@ public:
     virtual void observe_memory_search(std::chrono::duration<double> /*elapsed*/) {}
     /* Hits one successful semantic search returned: 0 is a real answer, a failed search reports nothing here. */
     virtual void memory_search_hits(std::size_t /*hits*/) {}
+    /* One burst's recall gate decision: `searched` when its last message carried enough letters or digits, `skipped`
+       when it did not. No text or id becomes a label. */
+    virtual void recall_gate(RecallGateStatus /*status*/) {}
+    /* The best hit's cosine similarity on a successful recall search with at least one hit; no hit reports none. */
+    virtual void observe_memory_search_top_score(double /*score*/) {}
     /* The web chunk search itself, the query embedding excluded — it reuses the recall query's, so no embedding is
        reported for it. */
     virtual void observe_web_search(std::chrono::duration<double> /*elapsed*/) {}

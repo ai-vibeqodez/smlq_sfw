@@ -46,6 +46,10 @@ enum class EmbeddingStatus : std::uint8_t { ok, error, dimension_mismatch };
 /* What SQLite refused, for `sqlite_errors_total`: `busy` = locked/busy past the timeout, `schema` = open, migrate
    or corruption, `query` = any other statement failure. */
 enum class SqliteErrorKind : std::uint8_t { busy, schema, query };
+/* One burst's recall gate, for `recall_gate_total`: `searched` = its last message carried at least
+   `kMinInformationalLetters` letters or digits and recall was allowed, `skipped` = it carried fewer. No text or chat
+   id becomes a label. */
+enum class RecallGateStatus : std::uint8_t { searched, skipped };
 /* One export record's outcome, for `history_import_records_total`: `imported` = its row is in the store now (a
    re-export colliding on (chat, message) is that same row), `skipped` = it carried nothing to store (a service
    message, a media message with no text, or one before the cursor), `quarantined` = it was malformed, logged with

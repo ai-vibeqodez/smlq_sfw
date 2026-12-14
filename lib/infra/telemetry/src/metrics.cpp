@@ -248,6 +248,19 @@ std::expected<std::unique_ptr<Telemetry>, core::Error> Telemetry::create(std::st
                                     .Help("Hits one successful semantic search returned; a failed search reports none")
                                     .Register(*impl->registry)
                                     .Add({}, std::vector<double>(kSearchHitBuckets.begin(), kSearchHitBuckets.end()));
+    auto& recall_gates = prometheus::BuildCounter()
+                             .Name("recall_gate_total")
+                             .Help("Recall gate decisions by outcome: searched or skipped")
+                             .Register(*impl->registry);
+    for (const auto status : kRecallGateStatuses) {
+        impl->recall_gates.at(static_cast<std::size_t>(status)) = &recall_gates.Add({{"status", label(status)}});
+    }
+    impl->memory_search_top_score =
+        &prometheus::BuildHistogram()
+             .Name("memory_search_top_score")
+             .Help("Best cosine similarity one successful recall search returned; no hits report none")
+             .Register(*impl->registry)
+             .Add({}, std::vector<double>(kSearchScoreBuckets.begin(), kSearchScoreBuckets.end()));
 
     impl->facts_written = &prometheus::BuildCounter()
                                .Name("facts_written_total")

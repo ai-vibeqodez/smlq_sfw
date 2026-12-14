@@ -222,6 +222,14 @@ void Telemetry::memory_search_hits(std::size_t hits) {
     impl_->memory_search_hits->Observe(static_cast<double>(hits));
 }
 
+void Telemetry::recall_gate(core::RecallGateStatus status) {
+    impl_->recall_gates.at(static_cast<std::size_t>(status))->Increment();
+}
+
+void Telemetry::observe_memory_search_top_score(double score) {
+    impl_->memory_search_top_score->Observe(score);
+}
+
 void Telemetry::observe_web_search(std::chrono::duration<double> elapsed) {
     impl_->web_search->Observe(elapsed.count());
 }

@@ -120,15 +120,20 @@ logged at any level; the trace, the image's size and the call's elapsed time are
 **The pause.** Log received message, publish `SendTypingCommand{trace_id, chat_id}`, and sleep 1.5–3s (random) once for
 the burst — the Alpha 1 presence pause, `EchoDelayPolicy`'s decision, kept before the model is asked.
 
-**The reads.** Read the newest stored window (`core::IMemoryStore::recent`, 24 messages), embed the last three turns of
-the conversation, ask `core::IMemoryStore::similar_messages` for the chat's older similar messages, read the chat's
-facts at or above `facts.min_confidence` (`core::IMemoryStore::facts_for`, at most 20), refresh the approved profile
-(`brain::IPersonalityEngine::refresh`: one store read per reply, so an approval reaches the next one) and read the
-chat's mood (`brain::IMoodEngine::state`: once per reply, for the label the style examples are chosen by and the
-guidance section names) and, for a contact's chat, the contact's standing (`brain::IAttitudeEngine::state`: once per
-reply, for the one line the prompt states who is speaking) — a failed embedding, search, facts or profile read is one
-`Warn` and the prompt is built without that section ([MEMORY.md § Recall](MEMORY.md#recall), [§ Facts](MEMORY.md#facts),
-[§ Personality](MEMORY.md#personality)).
+**The reads.** Read the newest stored window (`core::IMemoryStore::recent`, 24 messages), decide once on the burst's
+last message whether recall is worthwhile — fewer than four letters or digits after trimming skips the query
+embedding, the semantic search and the excerpt section, and logs one `Debug` line with the trace and the reason —
+then embed the last three turns of the conversation, ask `core::IMemoryStore::similar_messages` for the chat's older
+similar messages, read the chat's facts at or above `facts.min_confidence` (`core::IMemoryStore::facts_for`, at most
+20), refresh the approved profile (`brain::IPersonalityEngine::refresh`: one store read per reply, so an approval
+reaches the next one) and read the chat's mood (`brain::IMoodEngine::state`: once per reply, for the label the style
+examples are chosen by and the guidance section names) and, for a contact's chat, the contact's standing
+(`brain::IAttitudeEngine::state`: once per reply, for the one line the prompt states who is speaking) — a failed
+embedding, search, facts or profile read is one `Warn` and the prompt is built without that section
+([MEMORY.md § Recall](MEMORY.md#recall), [§ Facts](MEMORY.md#facts), [§ Personality](MEMORY.md#personality)).
+`recall_gate_total{status}` counts the gate's decision once per burst, and a searched turn's best cosine is one
+`memory_search_top_score` observation when the search returned a hit; a skipped turn leaves the window and the facts
+untouched.
 
 **The prompt.** Build the bounded prompt with `brain::IPromptBuilder`: the persona (the approved profile's text, else
 `llm.system_prompt`), then the one fixed line that says who is speaking — `Кто говорит: твой муж.` in the husband's

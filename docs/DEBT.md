@@ -17,7 +17,7 @@ deleting the marker and regenerating this page in the same commit, so the row go
 | `attitude_engine.cpp` | `lib/domains/brain/src/character/attitude_engine.cpp:53` | the load and the write are two store calls, so two updates of one chat at the same instant lose one | Brain's one lane serialises a chat's turns; an update-and-return in the store when a second writer appears. |
 | `mood_engine.cpp` | `lib/domains/brain/src/character/mood_engine.cpp:61` | the load and the write are two store calls, so two updates of one chat at the same instant lose one | Brain's one lane serialises a chat's turns; an update-and-return in the store when a second writer appears. |
 | `token_budget.hpp` | `lib/domains/brain/src/prompt/token_budget.hpp:15` | a byte estimate, not a tokenizer | a SentencePiece model if the budget ever binds. |
-| `turn_pipeline.cpp` | `lib/domains/brain/src/turn/turn_pipeline.cpp:194` | a deferred image reads as typed text to the morning turn and both tails | a kind on the queue's row |
+| `turn_pipeline.cpp` | `lib/domains/brain/src/turn/turn_pipeline.cpp:250` | a deferred image reads as typed text to the morning turn and both tails | a kind on the queue's row |
 | `turn_pipeline_reply.cpp` | `lib/domains/brain/src/turn/turn_pipeline_reply.cpp:32` | the delivery loop polls the chunker every 10 ms | a wake-up from the stream's thread if that ever shows |
 | `tg_channel.cpp` | `lib/domains/channel_tg/src/channel/tg_channel.cpp:76` | the system wall clock | a seam only if a test must move a confirmation past its expiry here. |
 | `tg_channel_auth.cpp` | `lib/domains/channel_tg/src/channel/tg_channel_auth.cpp:264` | TDLib and the tty keep their own copies | mlock/PR_SET_DUMPABLE if a core dump enters scope. |
