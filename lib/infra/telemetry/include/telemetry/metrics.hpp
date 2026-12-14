@@ -137,6 +137,7 @@ public:
     void observe_memory_search(std::chrono::duration<double> elapsed) override;
     void memory_search_hits(std::size_t hits) override;
     void recall_gate(core::RecallGateStatus status) override;
+    void query_rewrite(core::QueryRewriteStatus status) override;
     void observe_memory_search_top_score(double score) override;
     void observe_web_search(std::chrono::duration<double> elapsed) override;
     void web_search_hits(std::size_t hits) override;

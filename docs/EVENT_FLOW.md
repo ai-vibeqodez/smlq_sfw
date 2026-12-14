@@ -123,7 +123,10 @@ the burst — the Alpha 1 presence pause, `EchoDelayPolicy`'s decision, kept bef
 **The reads.** Read the newest stored window (`core::IMemoryStore::recent`, 24 messages), decide once on the burst's
 last message whether recall is worthwhile — fewer than four letters or digits after trimming skips the query
 embedding, the semantic search and the excerpt section, and logs one `Debug` line with the trace and the reason —
-then embed the last three turns of the conversation, ask `core::IMemoryStore::similar_messages` for the chat's older
+then, for a burst whose last message has at most six words, rewrite the last three turns into a standalone query with
+one bounded call on the reply client (a fixed Russian instruction, 5 s, no retry) and embed the accepted rewrite; an
+empty, over-long or multi-line answer or a failed call is one `Warn` and falls back to the raw query, which is then
+embedded — ask `core::IMemoryStore::similar_messages` for the chat's older
 similar messages, expand each hit through `core::IMemoryStore::context_around` into the anchor and the two turns
 before and after it of the same chat (at most the top 8 hits, overlapping windows merged), read the chat's facts at or
 above `facts.min_confidence` (`core::IMemoryStore::facts_for`, at most 20), refresh the approved profile
@@ -136,7 +139,8 @@ section that failed ([MEMORY.md § Recall](MEMORY.md#recall), [§ Facts](MEMORY.
 [§ Personality](MEMORY.md#personality)).
 `recall_gate_total{status}` counts the gate's decision once per burst, and a searched turn's best cosine is one
 `memory_search_top_score` observation when the search returned a hit; a skipped turn leaves the window and the facts
-untouched.
+untouched. `query_rewrite_total{status}` counts the rewrite's `ok`, `fallback` or `skipped` outcome once per turn, and
+neither the query, the rewrite nor the answer becomes a log field or a label.
 
 **The prompt.** Build the bounded prompt with `brain::IPromptBuilder`: the persona (the approved profile's text, else
 `llm.system_prompt`), then the one fixed line that says who is speaking — `Кто говорит: твой муж.` in the husband's

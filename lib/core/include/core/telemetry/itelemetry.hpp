@@ -161,6 +161,10 @@ public:
     /* One burst's recall gate decision: `searched` when its last message carried enough letters or digits, `skipped`
        when it did not. No text or id becomes a label. */
     virtual void recall_gate(RecallGateStatus /*status*/) {}
+    /* One recall query's rewrite decision: `ok` when a standalone query was accepted, `fallback` when the rewrite
+       failed or its answer was refused and the raw query is embedded, `skipped` when no rewrite ran. No query text or
+       answer becomes a label. */
+    virtual void query_rewrite(QueryRewriteStatus /*status*/) {}
     /* The best hit's cosine similarity on a successful recall search with at least one hit; no hit reports none. */
     virtual void observe_memory_search_top_score(double /*score*/) {}
     /* The web chunk search itself, the query embedding excluded — it reuses the recall query's, so no embedding is

@@ -198,6 +198,18 @@ private:
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::vector<PromptExcerpt>>
     expand_recall(core::TraceId trace, core::ChatId chat_id, std::vector<core::SearchHit> hits);
 
+    /* The text the semantic search embeds: the last few turns of the burst and the stored window, deduplicated by
+       message id and joined chronologically. */
+    [[nodiscard]] static std::string recall_query_text(const std::vector<core::MemoryMessage>& history,
+                                                       const std::vector<core::channel::IncomingMessage>& current);
+
+    /* A short follow-up's standalone query: one bounded generate on the reply client, accepted as trimmed text under
+       its bounds or falling back to the raw query. Counts ok, fallback or skipped; cancellation propagates before the
+       embedding. */
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::optional<std::string>>
+    rewrite_recall_query(core::TraceId trace, core::ChatId chat_id, std::string_view query, bool has_burst,
+                         std::string_view last_message, aw::tpl::threading::CancellationToken cancel);
+
     /* The reply's own tail: one bounded generate over `burst` with the facts schema, then one upsert per accepted
        fact. A failed or refused answer is one Warn and one counter, and the reply is already published. */
     /* The reply's own stage, after the prompt: the tool loop — read as it is written when the turn may — the pieces

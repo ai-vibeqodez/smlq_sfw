@@ -208,6 +208,10 @@ struct ScriptedLlm final : cllm::ILLMClient {
             ++mood_calls;
             co_return cllm::GenerateResponse{.reply = {}, .tool_calls = {}, .text = std::string{kNeutralMoodAnswer}};
         }
+        if (request.response_schema == cllm::ResponseSchema::reply && !request.messages.empty() &&
+            request.messages.front().content.starts_with("Перепиши последнюю строку")) {
+            co_return cllm::GenerateResponse{.reply = {}, .tool_calls = {}, .text = {}};
+        }
         ++reply_calls;
         {
             std::scoped_lock lock(mu);

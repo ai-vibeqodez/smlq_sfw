@@ -31,10 +31,6 @@ namespace tel = aw::smlq_sfw::telemetry;
 namespace aw::smlq_sfw::brain {
 namespace {
 
-/* The last turns before the current one, including it: how many the query embedding covers. Three is enough for a
-   follow-up question to carry what it follows, and short enough that the embedding stays one short request. */
-constexpr std::size_t kRecallQueryMessages = 3;
-
 /* Four letters or digits after trimming make a message worth embedding; `ok`, `lol`, `ага`, an emoji and a lone `+`
    carry too little to be about anything. */
 constexpr std::size_t kMinInformationalLetters = 4;
@@ -87,41 +83,6 @@ std::size_t informational_letters(std::string_view text) {
 
 bool has_informational_content(std::string_view text) {
     return informational_letters(text) >= kMinInformationalLetters;
-}
-
-/* The text the semantic search embeds: the last few turns of the burst and the stored window, deduplicated by
-   message id and joined chronologically. The store already has these messages; this only decides what the query is. */
-std::string recall_query_text(const std::vector<core::MemoryMessage>& history,
-                              const std::vector<core::channel::IncomingMessage>& current) {
-    struct Entry {
-        core::Timestamp at;
-        core::MessageId id;
-        std::string_view text;
-    };
-    std::vector<Entry> entries;
-    entries.reserve(history.size() + current.size());
-    for (const auto& message : history)
-        entries.push_back({message.created_at, message.message_id, message.text});
-    for (const auto& message : current)
-        entries.push_back({message.received_at, message.message_id, message.text});
-    std::ranges::sort(entries, [](const Entry& left, const Entry& right) {
-        if (left.at != right.at) return left.at < right.at;
-        return left.id < right.id;
-    });
-    /* Newest first while picking, so the burst is what the query is about; the join puts them back in order. */
-    std::vector<const Entry*> picked;
-    std::vector<core::MessageId> seen;
-    for (auto entry = entries.rbegin(); entry != entries.rend() && picked.size() < kRecallQueryMessages; ++entry) {
-        if (entry->text.empty() || std::ranges::find(seen, entry->id) != seen.end()) continue;
-        seen.push_back(entry->id);
-        picked.push_back(&*entry);
-    }
-    std::string query;
-    for (const auto* entry : picked | std::views::reverse) {
-        if (!query.empty()) query += '\n';
-        query += entry->text;
-    }
-    return query;
 }
 
 /* What both tails read: the burst in the order it was said, one message per line — the husband's own words, not the
@@ -323,7 +284,21 @@ aw::tpl::threading::tasks::Task<void> TurnPipeline::run(TurnInput input, aw::tpl
     std::optional<core::llm::EmbeddingResponse> query_embedding;
     if (recall_worthwhile && history && !history->empty()) {
         auto query_text = recall_query_text(*history, input.current);
-        if (!query_text.empty()) {
+        if (query_text.empty()) {
+            telemetry_->query_rewrite(core::QueryRewriteStatus::skipped);
+        } else {
+            try {
+                if (const auto rewritten = co_await rewrite_recall_query(
+                        trace, chat_id, query_text, !input.current.empty(),
+                        input.current.empty() ? std::string_view{} : input.current.back().text, cancel);
+                    rewritten) {
+                    query_text = *rewritten;
+                }
+            } catch (const aw::tpl::OperationCanceledException&) {
+                tel::Debug("brain: query rewrite cancelled trace={}", trace);
+                co_return;
+            }
+            if (cancel.is_cancellation_requested()) co_return;
             auto embedding =
                 co_await llm_->embed(core::llm::EmbeddingRequest{.trace_id = trace, .input = std::move(query_text)});
             telemetry_->embedding_request(embedding ? core::EmbeddingStatus::ok
@@ -351,6 +326,8 @@ aw::tpl::threading::tasks::Task<void> TurnPipeline::run(TurnInput input, aw::tpl
                           chat_id, embedding.error().code_name());
             }
         }
+    } else {
+        telemetry_->query_rewrite(core::QueryRewriteStatus::skipped);
     }
     if (cancel.is_cancellation_requested()) co_return;
 

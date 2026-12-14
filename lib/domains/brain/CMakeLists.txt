@@ -39,6 +39,7 @@ aw_smlq_sfw__add_domain(brain
         tests/test_lane_limits.cpp
         tests/test_echo.cpp
         tests/test_llm.cpp
+        tests/test_recall.cpp
         tests/test_live_reply.cpp
         tests/test_mood.cpp
         tests/test_attitude.cpp

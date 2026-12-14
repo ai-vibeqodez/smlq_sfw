@@ -752,6 +752,19 @@ once per burst as `recall_gate_total{status="searched"|"skipped"}`, and a skippe
 trace and `reason=low_information`, never the message. A proactive turn has no burst, so the gate does not apply and
 its recall is unchanged.
 
+A reply burst whose last message has at most six whitespace-separated words, once the gate allowed recall, is
+rewritten before it is embedded: `TurnPipeline` asks the reply client once for a standalone search query. That one
+request carries a fixed Russian instruction — rewrite the last line as a standalone search query that names what the
+pronouns point to, and answer with the query only — and the last three turns and the burst as its user text, under a
+5 s bound with no retry. The answer is the `reply` text: its first non-empty line, trimmed and with a surrounding
+quote pair stripped, is accepted only when non-empty and at most 300 code points, and a second non-empty line refuses
+it. An empty, over-long or multi-line answer logs one `Warn`, as does a failed call; both fall back to the raw query
+and the embedding runs on that instead, so a rewrite may cost recall quality but never the reply.
+`query_rewrite_total{status="ok"|"fallback"|"skipped"}` counts the turn's outcome — `skipped` when the gate skipped
+recall, the message was longer than six words or there was no query to embed — and no query text, rewrite or answer
+reaches a log or a label. The embedding request's input is the accepted rewrite; the search, the window expansion and
+the prompt are unchanged.
+
 A reply burst embeds the last three turns of the conversation (the burst and the stored window, deduplicated) as one
 string, then asks the store for the best hits of that chat: at most the top 8 of the newest 32 embedded messages whose
 model and dimension match the query, ranked by cosine similarity in `lib/infra/storage`. Another chat is never
@@ -916,6 +929,10 @@ tables are the channel's own — it asks `core::IAuditStore` and never `IMemoryS
 - `recall_gate_total{status="searched|skipped"}` counts one burst's decision, and `memory_search_top_score` is the best
   hit's cosine on a successful search with at least one hit. The skipped branch runs no embedding or search, so
   `embedding_requests_total` and both search histograms stay still; the message and its chat never become a label.
+- `query_rewrite_total{status="ok|fallback|skipped"}` counts one recall query's rewrite outcome — an accepted
+  standalone query, a refusal or failure that fell back to the raw query, or no rewrite because the gate skipped,
+  the burst was longer than six words or there was no burst; the query, the rewrite and the answer never become a
+  label or a log line.
 - `facts_written_total` counts stored facts one by one, `facts_rejected_total` the extractions that stored nothing and
   `facts_used_total` the facts a reply prompt carried; the key of a stored fact is one `Debug` line, its value never.
 - `history_import_records_total{status="imported|skipped|quarantined"}` and `history_import_batches_total` count one
@@ -992,9 +1009,12 @@ reply when both reads fail;
 `test_prompt_mood.cpp` the mood
 section's label, its three-instruction bound, the style-only rule, the neutral label adding nothing and the priority-7
 drop; `test_llm.cpp` the one reply per burst, the read-failure
-path, the recall gate (an ack, emoji, punctuation or a three-character message skips; four letters or digits search),
-the recall query, the expanded dialogue and merge, the eight-read bound, a failed window keeping the bare hit, the
-failed-embedding/search path and the window and facts a skipped turn still carries;
+path, the short follow-up's one bounded rewrite and its accepted query, the failed, empty, over-long and multi-line
+answers falling back to the raw query, the long message and the gate's skip running no rewrite, and the cancelled
+rewrite stopping before the embedding; `test_recall.cpp` the recall gate (an ack, emoji, punctuation or a
+three-character message skips; four letters or digits search), the recall query, the expanded dialogue and merge,
+the eight-read bound, a failed window keeping the bare hit, the failed-embedding/search path and the window and facts
+a skipped turn still carries;
 `test_hearing.cpp` the note's transcript reaching the
 prompt behind its provenance, the download asked by Telegram's handle and the `audio/ogg` the transcriber is given, the
 one `MediaTextEvent` a success publishes (and the none a failure does), the fallback sentence instead of a generation,

@@ -26,15 +26,24 @@ TEST_CASE("telemetry: the recall gate and the top-score histogram follow their c
     const auto zero = telemetry.render();
     REQUIRE(has(zero, R"(recall_gate_total{status="searched"} 0)"));
     REQUIRE(has(zero, R"(recall_gate_total{status="skipped"} 0)"));
+    REQUIRE(has(zero, R"(query_rewrite_total{status="ok"} 0)"));
+    REQUIRE(has(zero, R"(query_rewrite_total{status="fallback"} 0)"));
+    REQUIRE(has(zero, R"(query_rewrite_total{status="skipped"} 0)"));
     REQUIRE(has(zero, "memory_search_top_score_count 0"));
 
     telemetry.recall_gate(core::RecallGateStatus::searched);
     telemetry.recall_gate(core::RecallGateStatus::skipped);
+    telemetry.query_rewrite(core::QueryRewriteStatus::ok);
+    telemetry.query_rewrite(core::QueryRewriteStatus::fallback);
+    telemetry.query_rewrite(core::QueryRewriteStatus::skipped);
     telemetry.observe_memory_search_top_score(0.75);
 
     const auto text = telemetry.render();
     REQUIRE(has(text, R"(recall_gate_total{status="searched"} 1)"));
     REQUIRE(has(text, R"(recall_gate_total{status="skipped"} 1)"));
+    REQUIRE(has(text, R"(query_rewrite_total{status="ok"} 1)"));
+    REQUIRE(has(text, R"(query_rewrite_total{status="fallback"} 1)"));
+    REQUIRE(has(text, R"(query_rewrite_total{status="skipped"} 1)"));
     REQUIRE(has(text, "memory_search_top_score_count 1"));
     REQUIRE(has(text, R"(memory_search_top_score_bucket{le="0.8"} 1)"));
 }

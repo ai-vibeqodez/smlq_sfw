@@ -226,6 +226,10 @@ void Telemetry::recall_gate(core::RecallGateStatus status) {
     impl_->recall_gates.at(static_cast<std::size_t>(status))->Increment();
 }
 
+void Telemetry::query_rewrite(core::QueryRewriteStatus status) {
+    impl_->query_rewrites.at(static_cast<std::size_t>(status))->Increment();
+}
+
 void Telemetry::observe_memory_search_top_score(double score) {
     impl_->memory_search_top_score->Observe(score);
 }

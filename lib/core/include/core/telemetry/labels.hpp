@@ -50,6 +50,11 @@ enum class SqliteErrorKind : std::uint8_t { busy, schema, query };
    `kMinInformationalLetters` letters or digits and recall was allowed, `skipped` = it carried fewer. No text or chat
    id becomes a label. */
 enum class RecallGateStatus : std::uint8_t { searched, skipped };
+/* One recall query's rewrite decision, for `query_rewrite_total`: `ok` = a standalone query was accepted, `fallback` =
+   the rewrite failed or its answer was refused and the raw query is embedded, `skipped` = no rewrite ran because the
+   gate skipped, the burst's last message was over `kRewriteMaxWords` words or there was no burst. The query, the
+   rewrite and the answer never become a label. */
+enum class QueryRewriteStatus : std::uint8_t { ok, fallback, skipped };
 /* One export record's outcome, for `history_import_records_total`: `imported` = its row is in the store now (a
    re-export colliding on (chat, message) is that same row), `skipped` = it carried nothing to store (a service
    message, a media message with no text, or one before the cursor), `quarantined` = it was malformed, logged with

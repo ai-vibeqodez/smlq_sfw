@@ -255,6 +255,13 @@ std::expected<std::unique_ptr<Telemetry>, core::Error> Telemetry::create(std::st
     for (const auto status : kRecallGateStatuses) {
         impl->recall_gates.at(static_cast<std::size_t>(status)) = &recall_gates.Add({{"status", label(status)}});
     }
+    auto& query_rewrites = prometheus::BuildCounter()
+                               .Name("query_rewrite_total")
+                               .Help("Recall query rewrites by outcome: ok, fallback or skipped")
+                               .Register(*impl->registry);
+    for (const auto status : kQueryRewriteStatuses) {
+        impl->query_rewrites.at(static_cast<std::size_t>(status)) = &query_rewrites.Add({{"status", label(status)}});
+    }
     impl->memory_search_top_score =
         &prometheus::BuildHistogram()
              .Name("memory_search_top_score")

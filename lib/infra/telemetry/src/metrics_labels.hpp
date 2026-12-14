@@ -34,6 +34,8 @@ inline constexpr std::array<core::EmbeddingStatus, 3> kEmbeddingStatuses{
     core::EmbeddingStatus::ok, core::EmbeddingStatus::error, core::EmbeddingStatus::dimension_mismatch};
 inline constexpr std::array<core::RecallGateStatus, 2> kRecallGateStatuses{core::RecallGateStatus::searched,
                                                                            core::RecallGateStatus::skipped};
+inline constexpr std::array<core::QueryRewriteStatus, 3> kQueryRewriteStatuses{
+    core::QueryRewriteStatus::ok, core::QueryRewriteStatus::fallback, core::QueryRewriteStatus::skipped};
 inline constexpr std::array<core::HistoryImportStatus, 3> kHistoryImportStatuses{
     core::HistoryImportStatus::imported, core::HistoryImportStatus::skipped, core::HistoryImportStatus::quarantined};
 inline constexpr std::array<core::ReloadResult, 4> kReloadResults{
@@ -245,6 +247,18 @@ inline const char* label(core::EmbeddingStatus status) {
 
 inline const char* label(core::RecallGateStatus status) {
     return status == core::RecallGateStatus::searched ? "searched" : "skipped";
+}
+
+inline const char* label(core::QueryRewriteStatus status) {
+    switch (status) {
+    case core::QueryRewriteStatus::ok:
+        return "ok";
+    case core::QueryRewriteStatus::fallback:
+        return "fallback";
+    case core::QueryRewriteStatus::skipped:
+        return "skipped";
+    }
+    return "fallback";
 }
 
 inline const char* label(core::HistoryImportStatus status) {

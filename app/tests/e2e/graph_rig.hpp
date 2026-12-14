@@ -39,6 +39,8 @@ struct E2eModel final : cllm::ILLMClient {
     mutable std::mutex mu;
     std::vector<cllm::GenerateRequest> requests;
     std::string reply = "готово";
+    /* What a recall rewrite answers: empty makes it fall back to the raw query unless a case scripts one. */
+    std::string rewrite_reply;
     /* What a standing proposal answers: nothing moves unless a case asks for more. */
     std::string attitude_answer = R"({"closeness_delta":0.0,"trust_delta":0.0})";
 
@@ -46,6 +48,11 @@ struct E2eModel final : cllm::ILLMClient {
     void set_attitude_answer(std::string answer) {
         std::scoped_lock lock(mu);
         attitude_answer = std::move(answer);
+    }
+
+    void set_rewrite_answer(std::string answer) {
+        std::scoped_lock lock(mu);
+        rewrite_reply = std::move(answer);
     }
 
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<cllm::GenerateResponse, core::Error>>
@@ -59,7 +66,14 @@ struct E2eModel final : cllm::ILLMClient {
         cllm::GenerateResponse response;
         switch (request.response_schema) {
         case cllm::ResponseSchema::reply:
-            response.reply = reply;
+            /* A recall-rewrite request is a plain completion too: an empty answer makes it fall back to the raw
+               query, so a case that is not about the rewrite keeps the query it always embedded. */
+            if (!request.messages.empty() &&
+                request.messages.front().content.starts_with("Перепиши последнюю строку")) {
+                response.reply = rewrite_reply;
+            } else {
+                response.reply = reply;
+            }
             break;
         case cllm::ResponseSchema::facts:
             response.text = R"({"facts":[]})";

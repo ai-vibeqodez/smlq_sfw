@@ -21,6 +21,7 @@
 #include "prompt/budget_prompt_builder.hpp"
 #include "testing.hpp"
 
+#include <aw/tpl/operation_canceled_exception.hpp>
 #include <aw/tpl/threading/tasks/task.hpp>
 #include <aw/tobus/transports/in_process_bus.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -30,6 +31,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <future>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -52,6 +54,9 @@ struct CountingTelemetry final : core::ITelemetry {
     std::atomic<int> search_hits{-1};
     std::atomic<int> recall_searched{0};
     std::atomic<int> recall_skipped{0};
+    std::atomic<int> rewrite_ok{0};
+    std::atomic<int> rewrite_fallback{0};
+    std::atomic<int> rewrite_skipped{0};
     std::atomic<int> top_scores{0};
     std::atomic<float> top_score{-2.0F};
     /* Meaningful only next to the call count: the value is what proves the handler reported. */
@@ -78,6 +83,19 @@ struct CountingTelemetry final : core::ITelemetry {
             ++recall_searched;
         } else {
             ++recall_skipped;
+        }
+    }
+    void query_rewrite(core::QueryRewriteStatus status) override {
+        switch (status) {
+        case core::QueryRewriteStatus::ok:
+            ++rewrite_ok;
+            break;
+        case core::QueryRewriteStatus::fallback:
+            ++rewrite_fallback;
+            break;
+        case core::QueryRewriteStatus::skipped:
+            ++rewrite_skipped;
+            break;
         }
     }
     void observe_memory_search_top_score(double score) override {
@@ -148,6 +166,7 @@ struct FakeMemoryStore final : NullMemoryStore {
 struct ScriptedLlm final : cllm::ILLMClient {
     std::atomic<int> reply_calls{0};
     std::atomic<int> mood_calls{0};
+    std::atomic<int> rewrite_calls{0};
     std::atomic<int> embed_calls{0};
     std::vector<cllm::ChatMessage> last_messages;
     std::vector<std::string> embedded;
@@ -155,9 +174,13 @@ struct ScriptedLlm final : cllm::ILLMClient {
     std::mutex mu;
     std::optional<core::ErrorCode> fail_with;
     std::optional<core::ErrorCode> embed_fail_with;
+    std::optional<core::ErrorCode> rewrite_fail_with;
+    std::string rewrite_answer;
+    std::optional<cllm::GenerateRequest> last_rewrite_request;
+    std::function<void()> on_rewrite;
 
     aw::tpl::threading::tasks::Task<std::expected<cllm::GenerateResponse, core::Error>>
-    generate(cllm::GenerateRequest request, aw::tpl::threading::CancellationToken) override {
+    generate(cllm::GenerateRequest request, aw::tpl::threading::CancellationToken cancel) override {
         if (request.response_schema == cllm::ResponseSchema::attitude) {
             co_return cllm::GenerateResponse{
                 .reply = {}, .tool_calls = {}, .text = std::string{kNeutralAttitudeAnswer}};
@@ -165,6 +188,25 @@ struct ScriptedLlm final : cllm::ILLMClient {
         if (request.response_schema == cllm::ResponseSchema::mood) {
             ++mood_calls;
             co_return cllm::GenerateResponse{.reply = {}, .tool_calls = {}, .text = std::string{kNeutralMoodAnswer}};
+        }
+        if (request.response_schema == cllm::ResponseSchema::reply && !request.messages.empty() &&
+            request.messages.front().content.starts_with("Перепиши последнюю строку")) {
+            ++rewrite_calls;
+            std::string answer;
+            std::optional<core::ErrorCode> rewrite_failure;
+            {
+                std::scoped_lock lock(mu);
+                last_rewrite_request = request;
+                answer = rewrite_answer;
+                rewrite_failure = rewrite_fail_with;
+            }
+            if (on_rewrite) on_rewrite();
+            if (cancel.is_cancellation_requested()) throw aw::tpl::OperationCanceledException{};
+            if (rewrite_failure) {
+                co_return std::unexpected(core::Error{*rewrite_failure, "scripted rewrite failure", request.trace_id});
+            }
+            co_return cllm::GenerateResponse{
+                .reply = std::move(answer), .tool_calls = {}, .text = {}, .prompt_tokens = 5, .completion_tokens = 2};
         }
         ++reply_calls;
         std::scoped_lock lock(mu);
