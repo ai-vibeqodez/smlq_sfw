@@ -810,8 +810,15 @@ stated. The order is the contract: the reply is already on the bus, so the extra
 call runs as the tail of the turn's own `run` — one more await on the one lane, under its own short bound
 (10 s per attempt, at most one retry), not a second runner and not a subscription of its own.
 
-- **The input is the burst**, the messages the turn already holds — no store read and no re-read of the reply. The
-  facts come from what the husband wrote, never from what the model invented while answering.
+- **The input is the burst and the keys already stored**, the messages the turn already holds — no re-read of the
+  reply. The facts come from what the husband wrote, never from what the model invented while answering.
+- **The stored facts name the keys to reuse.** Before the call, `TurnPipeline::extract_facts` reads the chat's facts
+  with `IMemoryStore::facts_for(chat_id, 0.0, 20)`: the floor is zero because even a weak stored fact names the key
+  the next one should reuse. Their newest-updated-first order becomes one `key: value` line per fact in a second
+  `system` message after the instruction and before the burst, at most 2,000 code points; a line that does not fit
+  is left out whole. The instruction asks the model to reuse an existing key when the new fact is about the same
+  thing and, for a contradicting value, to use that same key so the store's higher-confidence upsert resolves it. A
+  failed read is one `Warn` and the extraction runs without the block.
 - **The answer is a second schema.** The request names `response_schema = facts`; the adapter sends
   `{facts: [{key, value, confidence}]}` as `response_format` and checks only that the answer is one JSON object. The
   bounds — at most three facts, a key of at most 64 characters, a value of at most 512, a confidence in 0..1 — are
@@ -1024,8 +1031,8 @@ a video note, the download asked by Telegram's handle and the mime read from the
 `MediaTextEvent` a
 success publishes (and the none a failure does), the fallback sentence instead of a generation, the typed message whose
 prompt is unchanged byte for byte, the mood tail never asked, the words kept out of the log, and the description an
-image deferred to the morning carries; `test_facts.cpp` the extraction's schema call, its bound,
-the contact
+image deferred to the morning carries; `test_facts.cpp` the extraction's schema call, its bound, the existing-facts
+read and whole-fact 2,000-code-point block, the contact
 exclusion, every refused answer, the refused store write and the cancelled tail; `test_facts_prompt.cpp` the floor the
 store is asked with, the below-floor fact that stays out of the prompt, and the failed facts read;
 `lib/infra/llm/tests/facts_schema_test.cpp` the facts request and the one-JSON-object answer;

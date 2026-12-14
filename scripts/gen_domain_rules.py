@@ -576,13 +576,20 @@ ROWS += [
      "**Facts come from the husband's words, after the reply.** Once a burst's reply is published, the turn makes "
      "one extra `generate` call on the same client with the `facts` schema — a 10 s deadline per attempt and at most "
      "one retry, at most three facts of a 64-character key, a 512-character value and a confidence in 0..1 — over the "
-     "burst it already holds, and stores what it accepted through `IMemoryStore::upsert_fact`. A contact's chat "
-     "produces no facts unless `facts.extract_contacts` is set; `facts.enabled` false skips the tail entirely. A "
-     "failed, malformed, over-long or out-of-range answer is one `Warn` and one `facts_rejected_total` increment and "
-     "never touches the reply, and the key is logged at Debug while the value never is.",
+     "burst it already holds, and stores what it accepted through `IMemoryStore::upsert_fact`. Before the call it "
+     "reads the chat's stored facts through `facts_for(chat_id, 0.0, 20)` — the zero floor because even a weak fact "
+     "names the key to reuse — newest first, as one `key: value` line per fact in a second `system` message after "
+     "the instruction and before the burst, bounded to 2,000 code points and whole facts only; a failed read is one "
+     "`Warn` and the extraction runs without the block. The instruction asks the model to reuse an existing key for "
+     "the same thing and, for a contradicting value, to use that key so the store's higher-confidence upsert "
+     "resolves it. A contact's chat produces no facts unless `facts.extract_contacts` is set; `facts.enabled` false "
+     "skips the tail entirely. A failed, malformed, over-long or out-of-range answer is one `Warn` and one "
+     "`facts_rejected_total` increment and never touches the reply, and the key is logged at Debug while the value "
+     "never is.",
      "`brain::TurnPipeline::extract_facts`; `brain::parse_facts`; `infra::llm::make_chat_completion_body`",
      "implemented",
      [("brain: a reply is followed by one bounded extraction that stores what it accepted", None),
+      ("brain: the extraction is given the keys it already has", None),
       ("brain: a contact's chat produces no facts unless facts.extract_contacts is set", None),
       ("brain: a malformed or out-of-range extraction is one Warn and one rejection", None)]),
     ("MEMORY", "07",

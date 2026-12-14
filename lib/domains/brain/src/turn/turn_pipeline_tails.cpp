@@ -37,19 +37,27 @@ constexpr std::size_t kExtractionRetries = 1;
 
 /* What the model is told to write. The schema itself is the adapter's and travels as `response_format`, so the text
    only says what a fact is; the bounds and the range check below are the same three facts, 64/512 characters and a
-   0..1 confidence that docs/MEMORY.md § Facts states and the schema repeats. */
+   0..1 confidence that docs/MEMORY.md § Facts states and the schema repeats. Existing facts, when the store has any,
+   follow as a second system message, so the instruction names that message and asks for the stored key to be reused:
+   the store's `(chat_id, key)` upsert is what resolves a contradicting value by keeping the higher-confidence row. */
 constexpr std::string_view kExtractionInstruction =
     "Ты извлекаешь устойчивые факты о собеседнике из его собственных сообщений. "
     "Верни строго валидный JSON по заданной схеме: поле facts со списком фактов, у каждого key, value и confidence. "
     "key — короткое английское имя в snake_case (например, favourite_drink); "
     "value — короткая фраза на русском, как сказал бы он сам; "
     "confidence — число от 0 до 1, насколько ты уверен в факте. "
+    "В следующем системном сообщении могут быть уже известные факты в формате key: value. "
+    "Если новый факт о том же, переиспользуй существующий key; при противоречащем значении используй тот же key — "
+    "хранилище оставит более уверенную запись. "
     "Не больше трёх фактов: только то, что он сообщил о себе — предпочтения, планы, обещания. "
     "Если фактов нет, верни пустой список.";
 
 constexpr std::size_t kMaxFacts = 3;
 constexpr std::size_t kMaxFactKeyChars = 64;
 constexpr std::size_t kMaxFactValueChars = 512;
+/* The existing-facts block is code-point bounded, like every other prompt bound: each line is one whole fact, and
+   a fact that does not fit is left out whole rather than cut. */
+constexpr std::size_t kExistingFactsChars = 2'000;
 
 /* One fact as the answer stated it, before the store keys it by chat. */
 struct ExtractedFact {
@@ -63,6 +71,22 @@ struct ExtractedFact {
 std::size_t code_points(std::string_view text) {
     return static_cast<std::size_t>(
         std::ranges::count_if(text, [](char byte) { return (static_cast<unsigned char>(byte) & 0xC0) != 0x80; }));
+}
+
+/* The store's newest-updated-first order is kept. Every fact is one `key: value` line, and the block's cap counts
+   the lines as they reach the model, separators included; a line that crosses the cap is dropped whole, never cut. */
+std::string existing_facts_block(const std::vector<core::UserFact>& facts) {
+    std::string block;
+    std::size_t used = 0;
+    for (const auto& fact : facts) {
+        const std::string line = fact.key + ": " + fact.value;
+        const std::size_t needed = code_points(line) + (block.empty() ? 0 : 1);
+        if (used + needed > kExistingFactsChars) continue;
+        if (!block.empty()) block += '\n';
+        block += line;
+        used += needed;
+    }
+    return block;
 }
 
 /* The answer as facts, or the one reason it is not one. The whole answer is accepted or refused as a unit: a reply
@@ -143,20 +167,37 @@ constexpr std::string_view kMoodDeltaInstruction =
 
 } // namespace
 
-/* One strict answer over the burst, then one store write per accepted fact. Everything that can go wrong here is
-   observable and nothing here touches the reply: a failed call is one Warn and `facts_rejected_total`, an answer the
-   schema refuses is one Warn with the reason and the same counter, and a fact the store refuses is the store's own
-   Error line (its `fact_confidence_invalid` included) plus one Warn naming the key. Nothing is retried beyond the
-   request's own single retry. */
+/* One strict answer over the burst and the keys the store already has, then one store write per accepted fact.
+   Everything that can go wrong here is observable and nothing here touches the reply: a failed existing-facts read is
+   one Warn and no block, a failed call is one Warn and `facts_rejected_total`, an answer the schema refuses is one
+   Warn with the reason and the same counter, and a fact the store refuses is the store's own Error line (its
+   `fact_confidence_invalid` included) plus one Warn naming the key. Nothing is retried beyond the request's own
+   single retry. */
 aw::tpl::threading::tasks::Task<void> TurnPipeline::extract_facts(core::TraceId trace, core::ChatId chat_id,
                                                                   core::MessageId message_id, std::string_view burst,
                                                                   aw::tpl::threading::CancellationToken cancel) {
+    /* The keys already stored, even the weak ones: floor 0 because a low-confidence fact still names the key the
+       next extraction should reuse. The read is best-effort — the reply is already out and the extraction runs
+       without the block when the store cannot answer. */
+    std::string existing_facts;
+    auto stored = co_await memory_->facts_for(trace, chat_id, 0.0, PromptBudget::facts_limit);
+    if (stored) {
+        existing_facts = existing_facts_block(*stored);
+    } else {
+        tel::Warn("brain: existing facts unavailable trace={} chat={} code={} — extracting without them", trace,
+                  chat_id, stored.error().code_name());
+    }
+
     core::llm::GenerateRequest request;
     request.trace_id = trace;
     request.response_schema = core::llm::ResponseSchema::facts;
     request.bound = core::llm::GenerateBound{kExtractionTimeout, kExtractionRetries};
     request.messages.push_back(
         {.role = "system", .content = std::string{kExtractionInstruction}, .tool_calls = {}, .tool_call_id = {}});
+    if (!existing_facts.empty()) {
+        request.messages.push_back(
+            {.role = "system", .content = std::move(existing_facts), .tool_calls = {}, .tool_call_id = {}});
+    }
     request.messages.push_back({.role = "user", .content = std::string{burst}, .tool_calls = {}, .tool_call_id = {}});
     auto answer = co_await llm_->generate(std::move(request), cancel);
     if (!answer) {

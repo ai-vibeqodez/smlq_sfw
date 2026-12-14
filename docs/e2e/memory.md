@@ -148,13 +148,13 @@ says otherwise, so the reply is byte-for-byte the model's text; a stored date is
 - **Tag:** [auto-e2e] · drive=graph · source: RULE-MEMORY-06,
   [MEMORY § Facts](../MEMORY.md#facts), [CONFIGURATION § Keys](../CONFIGURATION.md#keys)
 - **Setup:** graph on a fresh temp DB; `facts.enabled=true`, `facts.extract_contacts=false` (the defaults); contact
-  `301` and husband `1000` admitted; the scripted `ILLMClient` answers `ok` and the `facts` schema with
-  `{"facts":[{"key":"drink","value":"чай","confidence":0.9}]}`; `logging.level=DEBUG`.
+  `301` and husband `1000` admitted; one stored fact (`drink`, `кофе`, `0.5`) in chat `1000`; the scripted `ILLMClient`
+  answers `ok` and the `facts` schema with `{"facts":[{"key":"drink","value":"чай","confidence":0.9}]}`; `logging.level=DEBUG`.
 - **Action:** the contact `301` sends `message_id` `2010` stating a drink and the husband sends `message_id` `2011`
   stating a different one; both turns are answered.
 - **Assert:**
-  - action: exactly one `facts`-schema generation for the run, and it follows the husband's reply, never the
-    contact's
+  - action: exactly one `facts`-schema generation for the run, follows the husband's reply and never the contact's;
+    its second system message is `drink: кофе` between the instruction and the burst
   - db: one `facts` row for `chat_id='1000'` (`key='drink'`, `value='чай'`, `confidence=0.9`); none for
     `chat_id='301'`
   - metrics: `facts_written_total += 1`; `facts_rejected_total += 0`

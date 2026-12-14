@@ -231,9 +231,9 @@ a question is never left unanswered.
 **The tails.** After the reply is published the handler asks the same client up to three more times, in this order.
 
 - **Facts**, only for the husband's chat (or with `facts.extract_contacts` on): `response_schema = facts`, a 10 s
-  deadline and one retry of its own, asking which facts the burst stated. The answer only reaches
-  `IMemoryStore::upsert_fact`, never the reply: a failed or refused extraction is one `Warn` and one
-  `facts_rejected_total` increment ([MEMORY.md § Facts](MEMORY.md#facts)).
+  deadline and one retry of its own, asking which facts the burst stated and carrying the keys already stored as a
+  second `system` message. The answer only reaches `IMemoryStore::upsert_fact`, never the reply: a failed or refused
+  extraction is one `Warn` and one `facts_rejected_total` increment ([MEMORY.md § Facts](MEMORY.md#facts)).
 - **Mood**, for every chat whose burst is not empty: `response_schema = mood`, a 10 s deadline and no retry, asking
   how the burst moved her mood; the parsed delta is the one input of `IMoodEngine::update`, which clamps it and owns
   the row ([MEMORY.md § Mood](MEMORY.md#mood)).
