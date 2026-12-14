@@ -130,12 +130,22 @@ a broadcast is never an accident; the five are counted in `group_ops_total{op,st
 `group_membership_changes_total` ([Event flow § The owner command](EVENT_FLOW.md#the-owner-command),
 [RULE-ACCESS-08](DOMAIN_RULES.md), [RULE-CHAT-12](DOMAIN_RULES.md#chat--which-inbound-messages-are-answered)).
 
+**MCP** — configured MCP servers contribute tools without an MCP type reaching Brain: `core::IMcpClient` lists and
+calls them, `infra/mcp` speaks JSON-RPC 2.0 over the shared HTTP transport or one child process, and
+`tools::McpToolProvider` refreshes at most once a minute and merges `mcp__<server>__<tool>` into the one catalog under
+the name, schema and three bounds, with a failed refresh keeping that server's tools and a down server removing only its
+own; the result is untrusted tool data capped at 8 KiB, and no MCP failure fails the start, the channel or a reply
+([Event flow](EVENT_FLOW.md), [Domain boundaries § The tool contract crosses as a query](DOMAIN_BOUNDARIES.md#the-tool-contract-crosses-as-a-query),
+[RULE-ACCESS-10](DOMAIN_RULES.md#access--who-may-interact)).
+
 The flow is [Event flow](EVENT_FLOW.md), the reply's request and acceptance are the [LLM reply contract](LLM.md#the-reply-contract), and the rules are cataloged by `RULE-*` ID in [DOMAIN_RULES.md](DOMAIN_RULES.md). A delivered phase's plan is removed once its lasting decisions have a home in `docs/`: the bounded prompt and the conversation store now live in [MEMORY.md](MEMORY.md), Recall's embeddings and semantic section in [MEMORY.md § Recall](MEMORY.md#recall), the facts' store, extraction and prompt section in [MEMORY.md § Facts](MEMORY.md#facts), History import's command and cursor in [MEMORY.md § History import](MEMORY.md#history-import), Personality's profile, engine and typos in [MEMORY.md § Personality](MEMORY.md#personality), Live reload's watcher, reloadable set and thread in [RUNTIME § Live reload](RUNTIME.md#live-reload) and [CONFIGURATION § What a reload applies](CONFIGURATION.md#what-a-reload-applies), Mood's state, engine, proposal and prompt section in [MEMORY.md § Mood](MEMORY.md#mood), Initiative's policy, intent and turn in [Event flow § The proactive turn](EVENT_FLOW.md#the-proactive-turn) and [CONFIGURATION § Keys](CONFIGURATION.md#keys), and Presence's activity state, sleep gate and deferred queue in [Event flow § The deferred turn](EVENT_FLOW.md#the-deferred-turn), [MEMORY § Schema](MEMORY.md#schema) and [CONFIGURATION § Keys](CONFIGURATION.md#keys), Hearing's transcription client, transcript field and fallback in [LLM § Hearing: the speech client](LLM.md#hearing-the-speech-client) and [MEMORY § Prompt](MEMORY.md#prompt), and Seeing's describer, description field and fallback in [LLM § Seeing: the describer](LLM.md#seeing-the-describer), [MEMORY § Prompt](MEMORY.md#prompt) and [RULE-CHAT-14](DOMAIN_RULES.md#chat--which-inbound-messages-are-answered), Live replies' stream, cuts and
 delivery in [LLM § Streaming](LLM.md#streaming) and [Event flow § A reply sent while it is
 written](EVENT_FLOW.md#a-reply-sent-while-it-is-written), and Tools' loop, exposure, retrieval and notes in [Event flow §
 The intake turns a request into a turn](EVENT_FLOW.md#3-the-intake-turns-a-request-into-a-turn), [MEMORY § Prompt
 budget](MEMORY.md#prompt-budget), [MEMORY § Notes](MEMORY.md#notes) and [DOMAIN_BOUNDARIES § The tool contract crosses as a
-query](DOMAIN_BOUNDARIES.md#the-tool-contract-crosses-as-a-query), Photos' brief, generator and photo tool in
+query](DOMAIN_BOUNDARIES.md#the-tool-contract-crosses-as-a-query), MCP's contract, transports and provider in
+[DOMAIN_BOUNDARIES § The tool contract crosses as a query](DOMAIN_BOUNDARIES.md#the-tool-contract-crosses-as-a-query),
+[Event flow](EVENT_FLOW.md) and [RUNTIME § Health endpoint](RUNTIME.md#health-endpoint), Photos' brief, generator and photo tool in
 [LLM § Drawing: the character brief](LLM.md#drawing-the-character-brief), [§ Drawing: the image generator](LLM.md#drawing-the-image-generator)
 and [§ Drawing: the photo](LLM.md#drawing-the-photo), and Voice's synthesizer, cache and tool in
 [LLM § Speech: the synthesizer](LLM.md#speech-the-synthesizer) and [§ Speech: the record_audio tool](LLM.md#speech-the-record_audio-tool),
@@ -152,13 +162,11 @@ Each phase is one release: one major feature, its tests, its docs, and the remov
 
 | # | Phase | Release delivers |
 |---|---|---|
-| 1 | [MCP](../todo/mvp_mcp.md) | configured MCP servers contribute tools without MCP details reaching Brain |
 | — | [Release](../todo/mvp_release.md) | the production deployment of all of it |
 
 Presence landed before Tools, so the tool loop and the live-reply chunks are stages of the one pipeline the deferred
 path already runs through instead of three copies, and Tools' retrieval is a stage of that loop rather than a second
-path. MCP reuses the shared `infra/http` transport and the SSE reader Live replies' stream already reads, and it adds
-only an `infra` adapter and a provider on the same catalog — never an MCP type in Brain.
+path.
 
 ## Retrieval backlog
 

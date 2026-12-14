@@ -113,11 +113,19 @@ void ToolExecutor::add_provider(std::unique_ptr<IToolProvider> provider) {
     providers_.push_back(std::move(provider));
 }
 
+void ToolExecutor::add_mcp_client(std::shared_ptr<core::IMcpClient> client, clock_fn clock) {
+    mcp_ = std::make_shared<McpToolProvider>(
+        std::move(client), telemetry_, clock ? std::move(clock) : clock_fn{std::chrono::steady_clock::now}, registry_);
+    mcp_->start();
+}
+
 core::ToolCatalog ToolExecutor::list_tools(core::TraceId) const {
     return registry_.catalog();
 }
 
 void ToolExecutor::stop() {
+    /* The MCP refresh thread joins first, so no list is in flight when the provider's client is stopped next. */
+    if (mcp_) mcp_->stop();
     for (const auto& provider : providers_)
         provider->stop();
 }
@@ -148,8 +156,8 @@ tasks::Task<std::expected<core::ToolResult, core::Error>> ToolExecutor::run(core
     const auto call_id = invocation.call.id;
     const auto timeout = invocation.timeout;
 
-    const auto owner = registry_.owner_of(tool);
-    if (!owner) {
+    const auto route = registry_.route_of(tool);
+    if (!route) {
         co_return refuse(core::Error{core::ErrorCode::tool_unknown, "no such tool is registered", trace}, tool);
     }
     auto arguments = parse_arguments(trace, invocation.call.arguments_json);
@@ -170,9 +178,16 @@ tasks::Task<std::expected<core::ToolResult, core::Error>> ToolExecutor::run(core
         co_return answer;
     }
 
+    if (route->mcp && !mcp_) {
+        co_return refuse(core::Error{core::ErrorCode::tool_unavailable, "the MCP route has no client", trace}, tool);
+    }
     auto deadline = std::make_shared<threading::CancellationTokenSource>(timeout);
     const DeadlineLink link{cancel, deadline};
-    auto work = providers_.at(*owner)->execute(std::move(invocation), std::move(*arguments), deadline->token());
+    auto work =
+        route->mcp
+            ? mcp_->call(route->mcp->server, route->mcp->remote_tool, std::move(invocation), std::move(*arguments),
+                         deadline->token())
+            : providers_.at(route->slot)->execute(std::move(invocation), std::move(*arguments), deadline->token());
     auto waited = deadline_wait(timeout, deadline->token());
     /* ponytail: a hung provider outlives its call — a timer-only token cancelling the loser is the thorough form. */
     const auto finished = co_await tasks::when_any(work, waited);
@@ -218,7 +233,7 @@ std::shared_ptr<core::IToolExecutor> create_tool_executor(std::shared_ptr<core::
                                                           std::shared_ptr<aw::tobus::IEventBus> bus,
                                                           std::shared_ptr<core::IMemoryStore> memory,
                                                           std::shared_ptr<core::llm::ILLMClient> llm, PhotoDeps photo,
-                                                          VoiceDeps voice) {
+                                                          VoiceDeps voice, McpDeps mcp) {
     /* The one place a concrete provider may be named: a build's provider set is added here with the phase that ships
        it, and nothing above this factory names one. A family whose seam is absent registers no tool — a state
        `ChannelParts` allows and a real channel never is — so the catalog is the set that can actually answer. */
@@ -267,6 +282,9 @@ std::shared_ptr<core::IToolExecutor> create_tool_executor(std::shared_ptr<core::
     } else {
         executor->add_provider(make_record_audio_tool({photo_bus, voice.tts, voice.husband_user_id, voice.max_chars}));
     }
+    /* The MCP family: no server is listed until its refresh thread runs, and a server that cannot answer contributes
+       nothing rather than failing the build. */
+    if (mcp.client) executor->add_mcp_client(std::move(mcp.client), std::move(mcp.clock));
     return executor;
 }
 

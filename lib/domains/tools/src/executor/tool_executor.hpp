@@ -7,8 +7,10 @@
    single path every call takes. Its own factory — not the public header — is what adds the providers a build ships,
    because that is the only place allowed to know a concrete one. */
 
+#include "core/mcp/mcp.hpp"
 #include "core/telemetry/itelemetry.hpp"
 #include "core/tools/executor.hpp"
+#include "providers/mcp_provider.hpp"
 #include "providers/tool_provider.hpp"
 #include "registry/tool_registry.hpp"
 
@@ -32,9 +34,16 @@ public:
 
     explicit ToolExecutor(std::shared_ptr<core::ITelemetry> telemetry, clock_fn clock);
 
-    /* Adds one provider and registers its tools. Call it while the graph is being built, before the first call: the
-       registry is immutable for the life of the run, which is what lets a lookup on the pool's threads take no lock. */
+    /* Adds one local provider and registers its tools. Call it while the graph is being built, before the first call:
+       after it the local set stays fixed, while the MCP provider's merges are the only catalog changes a running
+       process makes. Every lookup takes the registry's mutex, so a merge on the refresh thread and a call on the pool
+       see one consistent catalog. */
     void add_provider(std::unique_ptr<IToolProvider> provider);
+
+    /* Installs the MCP provider, starts its background refresh and gives its routes to the registry. The factory calls
+       it once when `mcp.enabled` built a client; a client that cannot list a server merges nothing and never fails a
+       start. The clock is the one the per-server sixty-second refresh window is measured on. */
+    void add_mcp_client(std::shared_ptr<core::IMcpClient> client, clock_fn clock);
 
     [[nodiscard]] core::ToolCatalog list_tools(core::TraceId trace_id) const override;
 
@@ -58,6 +67,9 @@ private:
     clock_fn clock_;
     std::vector<std::unique_ptr<IToolProvider>> providers_;
     ToolRegistry registry_;
+    /* Declared after the registry so its destructor joins the refresh thread while the registry it writes still
+       exists. */
+    std::shared_ptr<McpToolProvider> mcp_;
 };
 
 } // namespace aw::smlq_sfw::tools

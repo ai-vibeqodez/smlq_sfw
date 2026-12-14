@@ -20,6 +20,8 @@ struct RecordingTelemetry final : aw::smlq_sfw::core::ITelemetry {
     std::vector<std::pair<aw::smlq_sfw::core::ToolName, aw::smlq_sfw::core::ToolStatus>> calls;
     std::vector<aw::smlq_sfw::core::ToolName> observed;
     std::vector<aw::smlq_sfw::core::ToolName> scope_refused;
+    std::vector<aw::smlq_sfw::core::McpToolRejectReason> mcp_rejected;
+    std::size_t mcp_discovered = 0;
 
     void tool_call(aw::smlq_sfw::core::ToolName tool, aw::smlq_sfw::core::ToolStatus status) override {
         calls.emplace_back(tool, status);
@@ -30,6 +32,10 @@ struct RecordingTelemetry final : aw::smlq_sfw::core::ITelemetry {
     }
 
     void tool_scope_refused(aw::smlq_sfw::core::ToolName tool) override { scope_refused.push_back(tool); }
+
+    void set_mcp_tools_discovered(std::size_t tools) override { mcp_discovered = tools; }
+
+    void mcp_tool_rejected(aw::smlq_sfw::core::McpToolRejectReason reason) override { mcp_rejected.push_back(reason); }
 };
 
 } // namespace tools_test

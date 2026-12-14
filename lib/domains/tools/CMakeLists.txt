@@ -2,6 +2,7 @@ aw_smlq_sfw__add_domain(tools
     SOURCES
         src/executor/tool_executor.cpp
         src/providers/list_chats.cpp
+        src/providers/mcp_provider.cpp
         src/providers/react_with_emoji.cpp
         src/providers/remember_note.cpp
         src/providers/search_chats.cpp
@@ -18,6 +19,8 @@ aw_smlq_sfw__add_domain(tools
     TEST_SOURCES
         tests/test_channel_tools.cpp
         tests/test_executor.cpp
+        tests/test_mcp_catalog.cpp
+        tests/test_mcp_tools.cpp
         tests/test_notes_tools.cpp
         tests/test_record_audio.cpp
         tests/test_take_photo.cpp

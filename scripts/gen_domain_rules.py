@@ -180,6 +180,25 @@ ROWS += [
       ("tools: a two-chat store answers a search with the turn's chat alone", None),
       ("brain: a prompt carries the turn's chat alone, and no other chat's recall or facts", None),
       ("channel_tg: a reaction command sends setMessageReactions for that chat and message", None)]),
+    ("ACCESS", "10",
+     "**An MCP tool runs only for a configured and enabled server, with the triggering turn's authority, and its "
+     "output is untrusted data.** With `mcp.enabled` off no client is built and no MCP tool exists; with it on, "
+     "`mcp.servers` is the whole set and a tool reaches the catalog only under `mcp__<server>__<tool>` after name "
+     "normalization, schema reduction and the per-server, MCP and catalog caps of "
+     "`mcp_tools_rejected_total{reason}`. A call whose route no longer names a configured and enabled server is "
+     "`mcp_unavailable` before any request. The turn's chat and sender scope is the one every tool passes "
+     "(RULE-ACCESS-09): an argument naming another chat or user is `invalid_operation` before the MCP client is "
+     "asked. The result travels in the tool's `role: \"tool\"` message as data only — never a system instruction "
+     "and never a published message — and is capped at the executor's 8 KiB; a transport failure, timeout or "
+     "protocol error is an error `ToolResult` with its code, never a chat message. No argument, result, header or "
+     "env value reaches a log, a label or an error message.",
+     "`McpToolProvider` (tools/src/providers/mcp_provider.cpp); `ToolExecutor::run`; "
+     "`infra::mcp::McpClient`", "implemented",
+     [("tools: an MCP tool is listed and its call reaches the server with the turn's arguments", None),
+      ("tools: an MCP transport failure, timeout or protocol error is an error result, never a chat message", None),
+      ("tools: an MCP result is passed through as data and cut at the executor's 8 KiB cap", None),
+      ("tools: an MCP call naming another chat is refused before the server is asked", None),
+      ("tools: an MCP tool runs only for a configured and enabled server", None)]),
 ]
 
 ROWS += [

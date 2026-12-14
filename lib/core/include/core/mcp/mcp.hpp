@@ -4,9 +4,9 @@
 #ifndef CORE_MCP_MCP_HPP
 #define CORE_MCP_MCP_HPP
 
-/* The MCP phase's one seam (todo/mvp_mcp.md): an owner-configured server is reached through IMcpClient, which lists
-   its tools and calls one; the adapter in infra/mcp speaks JSON-RPC over the shared HTTP transport or a child
-   process, and the tools domain merges what it lists into the catalog. Brain sees a tool name and nothing of MCP. */
+/* The MCP contract: an owner-configured server is reached through IMcpClient, which lists its tools and calls one; the
+   adapter in infra/mcp speaks JSON-RPC over the shared HTTP transport or a child process, and the tools domain merges
+   what it lists into the catalog. Brain sees a tool name and nothing of MCP. */
 
 #include "core/error.hpp"
 #include "core/types.hpp"
@@ -37,6 +37,12 @@ enum class McpServerState : std::uint8_t { connected, failed, disabled };
    result included — the call itself answered), `timeout` the call's deadline, `unknown_tool` a tool the server's last
    list did not name, and `error` every other failure. Never the tool's arguments or result. */
 enum class McpCallStatus : std::uint8_t { ok, error, timeout, unknown_tool };
+
+/* Why a listed MCP tool never reached the catalog, for `mcp_tools_rejected_total{reason}`: `name` a name that
+   normalizes empty or past 64 characters, or one another route already owns; `schema` an input schema that cannot be
+   reduced to the model's safe subset or is over 2 KiB; `bound` a tool past the per-server, MCP or catalog cap. The
+   server's name and the tool's own text are log fields only, never a label. */
+enum class McpToolRejectReason : std::uint8_t { name, schema, bound };
 
 /* One configured MCP server. The transport-specific fields are optional: an HTTP server has `endpoint` and
    `headers`, a stdio server a `command`, its `args` and `env`. A header value and an env value are secrets: the config
@@ -132,6 +138,19 @@ public:
         return "unknown_tool";
     }
     return "error";
+}
+
+/* The spelling of a rejected tool's reason in the metric set and in the log, the one table both use. */
+[[nodiscard]] constexpr std::string_view mcp_tool_reject_reason_name(McpToolRejectReason reason) noexcept {
+    switch (reason) {
+    case McpToolRejectReason::name:
+        return "name";
+    case McpToolRejectReason::schema:
+        return "schema";
+    case McpToolRejectReason::bound:
+        return "bound";
+    }
+    return "name";
 }
 
 /* The one mapping the call path reports with: the error code to the metric's bounded label. */

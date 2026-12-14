@@ -118,8 +118,8 @@ TEST_CASE("app: the graph builds with the tool executor, the image generator and
     REQUIRE((*reader)->web_ingest != nullptr);
 
     /* The MCP client is absent while `mcp.enabled` is off — the default, the documented "no MCP". On, configured
-       from the section, it is infra::mcp's client; it starts no child until a list or a call (the catalog is task
-       140's), so a stdio server here spawns nothing. */
+       from the section, it is infra::mcp's client; the tool executor starts its refresh thread, and a stdio server
+       that cannot be started contributes nothing rather than failing the graph. */
     REQUIRE((*graph)->mcp == nullptr);
     core::Config speaking_mcp = config;
     speaking_mcp.mcp.enabled = true;
@@ -140,6 +140,8 @@ TEST_CASE("app: the graph builds with the tool executor, the image generator and
     INFO("build_graph exit code " << (with_mcp ? 0 : with_mcp.error()));
     REQUIRE(with_mcp.has_value());
     REQUIRE(dynamic_cast<const aw::smlq_sfw::infra::mcp::McpClient*>((*with_mcp)->mcp.get()) != nullptr);
+    /* A server that cannot answer contributes no tool: the local catalog is still the four tools of this build. */
+    REQUIRE((*with_mcp)->tools->list_tools("0123456789abcdef").specs.size() == 4);
 
     core::Config silent = config;
     silent.voice.enabled = false;

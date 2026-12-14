@@ -60,11 +60,13 @@ are `domains/tools` — so its `tools/` area is the loop, the exposure and the o
 tool over a Telegram query; and a phase's new area is a new directory inserted before `handlers/`, never a file beside
 it.
 
-**`tools`'s private `src/` is a ladder as well.** Its files live in `registry` (the name index and the catalog version a
-registration bumps), `validate` (the argument gate every call passes before a provider sees it), `providers` (a
-provider's `tools`/`execute` seam: the v1, notes and photo tools, one file each over the seam it reads, and the
-shared answer shapes they compile their JSON with) and `executor` (the one dispatch, with the per-call deadline and the
-result cap every provider inherits, and the stop that ends the work a call leaves behind), in that dependency order.
+**`tools`'s private `src/` is a ladder as well.** Its files live in `registry` (the mutex-guarded name index, the
+catalog and the routes, whose version a registration or an MCP merge bumps), `validate` (the argument gate every call
+passes before a provider sees it), `providers` (a provider's `tools`/`execute` seam: the v1, notes and photo tools, one
+file each over the seam it reads, the MCP provider with its listed-tool refresh, and the shared answer shapes they
+compile their JSON with) and `executor` (the one dispatch, with the per-call deadline and the result cap every provider
+inherits, the local or MCP route it chooses, and the stop that joins the MCP refresh and ends the work a call leaves
+behind), in that dependency order.
 
 The same `check_src_ladder.cmake` target in `lib/domains/tools/CMakeLists.txt` checks it. A phase that adds a provider
 family — the channel queries, the notes, the media, MCP — adds files under `providers/` and registers them in the
@@ -79,9 +81,15 @@ turn, which chat and sender, which message the turn answers and which deadline) 
 `core/tools/executor.hpp` the query above them, `list_tools` and `execute`, and `stop`, the root's shutdown step for
 a tool whose work outlives its call.
 
-The catalog the registry holds is bounded at 32 built-in tools; the MCP phase raises the merged catalog to 64. Above
-the prompt's exposure bound Brain retrieves rather than truncates: `find_tools` is its own metatool and never reaches
-the executor, so the only calls the registry sees are the ones the round's exposure named.
+The registry holds the local tools the build ships and the MCP tools `tools::McpToolProvider` merges: at most 16 per
+server, 32 MCP tools and 64 in the merged catalog, with the catalog version bumped on every merge that changes the set so
+`brain::ToolIndex` rebuilds on its next lookup. `McpToolProvider` refreshes each configured server in the background at
+most once a 60-second window on the injected clock, normalizes and reduces what it lists before the merge, and is
+fail-open — a failed list keeps that server's previous tools, a server that is down removes its own, and no MCP failure
+fails the start, the channel or a reply. A route is either a local provider slot or the MCP `{server, remote_tool}` the
+executor hands to `core::IMcpClient::call_tool` under the invocation's trace and deadline, and its named tool is never a
+Brain type. Above the prompt's exposure bound Brain retrieves rather than truncates: `find_tools` is its own metatool
+and never reaches the executor, so the only calls the registry sees are the ones the round's exposure named.
 
 Brain holds that query and never a registry, a provider or an MCP type, which is why a networked executor that publishes
 a command and waits for its result ([ROADMAP § Beyond the plans](ROADMAP.md#beyond-the-plans)) replaces the
@@ -101,7 +109,9 @@ code, never the arguments or the result. A
 provider whose call answers before its work does — `take_photo`, whose picture is minutes of rendering — tracks that work
 and ends it in its `stop()`, which the executor's own forwards once the lane that issued the calls has stopped; a
 provider whose every call ends with `execute` needs nothing there, `record_audio` included, since a synthesis is
-seconds and waits inside the call.
+seconds and waits inside the call. An MCP call's answer is untrusted data: it travels in the `role: "tool"` message and
+is never a system instruction or a chat message, a failure becomes an error `ToolResult` with its code, and no
+argument, result, header or env value reaches a log, a label or an error message ([RULE-ACCESS-10](DOMAIN_RULES.md)).
 
 ## Adding an interaction
 
@@ -184,8 +194,10 @@ are two batches on the one lane.
   `channel->stop_accepting()` (no new `MessageReceivedEvent`) → the proactive tick's cancellation (Initiative is the
   one producer that writes without being asked, refused before any other phase's work, joined before Brain stops) →
   the deferred queue's and the web poll's → the turn intake's `stop()` (no request is published after its handler's
-  subscription is gone) → `brain->stop()` (joins every handler) → the MCP client's `stop()` (its stdio children are
-  terminated and reaped; the lane is joined, so no tool call is in flight) → the reload thread's `stop()` (nothing reads the prompt
+  subscription is gone) → `brain->stop()` (joins every handler) → the tool executor's `stop()` (joins the MCP refresh
+  thread and ends the photo jobs a turn left behind; the lane is joined, so no tool call is in flight) → the MCP
+  client's `stop()` (its stdio children are terminated and reaped after the refresh thread can no longer list) → the
+  reload thread's `stop()` (nothing reads the prompt
   once Brain stopped, so the watcher is joined before the drain) → `bus->drain()` (the handlers' last commands reach the
   channel) → `channel->stop()` → the start guard's wait → one last `bus->drain()` — no publisher is left by the end of
   that sequence, so the second drain is the root's final word: every delivery spawned during the teardown (a terminal

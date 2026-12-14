@@ -423,3 +423,60 @@ TEST_CASE("app: SIGTERM stops configured application within bounded time", "[app
     REQUIRE(stopped.load());
     aw::smlq_sfw::telemetry::Logger::Shutdown();
 }
+
+/* A configured MCP server that is down contributes no tool and no failure: the graph still builds, its refresh thread
+   fails open, and the reply the incoming message asks for is published to the channel. The model endpoint is the same
+   closed loopback port, so the answer is the fixed fallback rather than a networked completion. */
+TEST_CASE("app: a down MCP server still builds the graph and answers a reply", "[app][run][mcp]") {
+    smlq_test::ScratchDatabase db{"app"};
+    aw::smlq_sfw::core::Config config;
+    config.telemetry_enabled = false;
+    config.storage.path = db.path();
+    config.telegram.husband_user_id = 1;
+    config.llm.endpoint = aw::smlq_sfw::core::Endpoint::parse("http://127.0.0.1:1").value();
+    config.llm.embedding_endpoint = aw::smlq_sfw::core::Endpoint::parse("http://127.0.0.1:1").value();
+    config.mcp.enabled = true;
+    aw::smlq_sfw::core::McpServerSettings server;
+    server.name = "down";
+    server.transport = "http";
+    server.endpoint = "http://127.0.0.1:1";
+    config.mcp.servers = {server};
+    ManualStop stop;
+    std::atomic<bool> started{false};
+    std::atomic<bool> stopped{false};
+    std::atomic<int> sends{0};
+    std::atomic<int> typings{0};
+    std::mutex mutex;
+    std::vector<std::string> order;
+    std::shared_ptr<FakeChannel> keep;
+    std::shared_ptr<aw::tobus::IEventBus> captured_bus;
+    std::atomic<int> result{0};
+    std::thread worker([&] {
+        const aw::smlq_sfw::app::ChannelFactory factory = [&](std::shared_ptr<aw::tobus::IEventBus> bus,
+                                                              const aw::smlq_sfw::core::TelegramConfig&,
+                                                              std::shared_ptr<aw::smlq_sfw::core::ITelemetry>,
+                                                              const aw::smlq_sfw::core::MediaConfig&) {
+            captured_bus = bus;
+            keep = std::make_shared<FakeChannel>(bus, stop, started, stopped, sends, typings, mutex, order);
+            return aw::smlq_sfw::core::channel::ChannelParts{std::make_unique<ChannelOwner>(keep), nullptr, nullptr};
+        };
+        result.store(aw::smlq_sfw::app::run_configured(config, factory, stop));
+    });
+    while (!started.load())
+        std::this_thread::yield();
+    aw::smlq_sfw::core::channel::MessageReceivedEvent incoming;
+    incoming.trace_id = "trace-incoming";
+    incoming.message.chat_id = 42;
+    incoming.message.message_id = 7;
+    incoming.message.sender_user_id = 1;
+    incoming.message.text = "hello";
+    captured_bus->publish(incoming);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{20};
+    while (sends.load() == 0 && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds{20});
+    stop.request_stop();
+    worker.join();
+    REQUIRE(sends.load() >= 1);
+    REQUIRE(result.load() == 0);
+    REQUIRE(stopped.load());
+}

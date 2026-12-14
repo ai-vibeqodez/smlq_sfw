@@ -233,6 +233,12 @@ public:
     /* The call's whole time, from the request to its answer or failure; a call refused before any request reports
        none. */
     virtual void observe_mcp_tool_latency(std::chrono::duration<double> /*elapsed*/) {}
+    /* The MCP tools in the catalog now: the ones the last merge registered, and zero before the first server answers
+       or after every server is down. The server and tool names are log fields only. */
+    virtual void set_mcp_tools_discovered(std::size_t /*tools*/) {}
+    /* One listed MCP tool the catalog refused, by the bound or rule that refused it: `name`, `schema` or `bound`.
+       Never the server's or the tool's text. */
+    virtual void mcp_tool_rejected(McpToolRejectReason /*reason*/) {}
 };
 
 } // namespace aw::smlq_sfw::core

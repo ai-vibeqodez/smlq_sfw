@@ -258,9 +258,10 @@ std::expected<std::unique_ptr<Graph>, int> build_graph(const core::Config& confi
             core::make_random_trace_id_fn());
     }
     /* The MCP client, only while `mcp.enabled`: off is the documented "no MCP" — no client is built, so no configured
-       server is ever contacted. It opens no connection and starts no child until a list or a call arrives; the
-       shutdown terminates its children after Brain's lane is joined, so no tool call is in flight then. Only an HTTP
-       server needs a libcurl transport; a stdio-only client holds none. */
+       server is ever contacted and no MCP tool reaches the catalog. The tool executor below starts the refresh thread
+       that lists every configured server, so a server that cannot be reached contributes nothing instead of failing
+       the build; the shutdown stops the executor first, joining that thread, and then the client terminates its
+       children. Only an HTTP server needs a libcurl transport; a stdio-only client holds none. */
     if (config.mcp.enabled) {
         infra::mcp::McpClientOptions mcp_options;
         mcp_options.enabled = true;
@@ -301,11 +302,13 @@ std::expected<std::unique_ptr<Graph>, int> build_graph(const core::Config& confi
      * specification the build embedded — and the husband's id, the identity `take_photo` authorises by; the speech
      * family is the synthesizer above, the section's text bound and the same id, the identity `record_audio`
      * authorises by. The describer is empty when vision is off and the synthesizer when voice is, and the tool is
-     * then simply not registered. */
+     * then simply not registered. The MCP family gets the client above and the real steady clock; with `mcp.enabled`
+     * off the client is null and no MCP provider is built. */
     graph->tools = tools::create_tool_executor(graph->telemetry, parts.queries, graph->bus, graph->memory, llm_client,
                                                {infra::character_spec::create_character_spec(), graph->image_generator,
                                                 describer, config.telegram.husband_user_id},
-                                               {graph->tts, config.voice.max_chars, config.telegram.husband_user_id});
+                                               {graph->tts, config.voice.max_chars, config.telegram.husband_user_id},
+                                               {graph->mcp, [] { return std::chrono::steady_clock::now(); }});
     auto created = brain::create_orchestrator(graph->bus, graph->telemetry, std::move(traced_llm), graph->memory,
                                               graph->deferred, graph->tools, graph->prompt_source,
                                               config.telegram.husband_user_id, config.facts, config.brain,

@@ -154,7 +154,7 @@ The service exposes HTTP on `metrics_bind`.
 | `/health` | `tg_health_authorized`, `tg_health_connected`, `tg_health_uptime_seconds`, `tg_health_last_received_timestamp_seconds`, `tg_health_last_sent_timestamp_seconds`, and `llm_health_last_ok_timestamp_seconds`; the liveness page, always HTTP 200 |
 | `/ready` | The readiness answer: `ready` with HTTP 200 while the session is authorized and connected, every migration of this build ran and the reply model answered at least once since the start; HTTP 503 with one line per failing condition otherwise |
 | `/metrics` | Health gauges, the received and sent counters, the `tg_message_processing_seconds`, `llm_generation_latency_seconds` and `llm_tool_rounds` histograms, `llm_requests_total` by outcome, the brain lane's `brain_waiting_chats` gauge and `brain_messages_dropped_total` counter, the conversation store's `memory_save_total` / `memory_read_total` / `memory_delete_total` counters with `sqlite_errors_total{kind}`, Recall's `embedding_requests_total` counter with the `memory_search_latency_seconds` and `memory_search_hits` histograms, the facts' `facts_written_total`, `facts_rejected_total` and `facts_used_total` counters, History import's `history_import_records_total{status}` and `history_import_batches_total` counters, the personality's `personality_profile_load_total{version}` and `personality_redaction_total` counters with the `personality_version`, `personality_examples` and `personality_approved_timestamp_seconds` gauges, the reload's `config_reload_total{result}` counter with `config_watch_ready`, `config_watch_changes_total` and `config_watch_last_change_timestamp_seconds`, the mood's `mood_updates_total{label}` and `mood_proposals_total{outcome}` counters with `mood_state_load_total` and the `mood_valence` / `mood_arousal` / `mood_energy` / `mood_label{mood}` gauges, a contact's `attitude_updates_total{label}` and `attitude_proposals_total{outcome}` counters, the tools' `tool_calls_total{tool,status}` counter and `tool_latency_seconds{tool}` histogram with the scope guard's `tool_scope_refused_total{tool}` counter and the retrieval metatool's `tool_lookup_total{status}` counter, the streamed reply's
-`llm_first_token_seconds` histogram, `reply_stream_failures_total` counter and `reply_chunks_total{status}` counter, the media's `media_received_total{kind,status}` counter with hearing's `transcription_requests_total{status}` counter and `transcription_latency_seconds` histogram seeing's `vision_requests_total{status}` counter and `vision_latency_seconds` histogram, speech's `tts_requests_total{status}` counter and `tts_latency_seconds` histogram with the speech cache's `tts_cache_hits_total` counter and `tts_cache_bytes` gauge, the web's `web_fetch_total{status}` and `web_items_total{status}` counters, `web_fetch_latency_seconds` histogram and `web_bytes` counter with the turn's `web_search_latency_seconds` and `web_search_hits` histograms, the management path's `management_ops_total{op,status}`, `message_ops_total{op,status}` and `group_ops_total{op,status}` counters with `management_latency_seconds{op}` histogram, `media_transfer_bytes{direction}`, `group_membership_changes_total`, `permission_denied_total`, `flood_wait_total` and `confirmation_expiry_total`, Initiative's `proactive_attempts_total`, `proactive_sent_total` and `proactive_suppressed_total{reason}` counters, and MCP's `mcp_servers_total{transport,status}` gauge, `mcp_tool_calls_total{status}` counter and `mcp_tool_latency_seconds` histogram |
+`llm_first_token_seconds` histogram, `reply_stream_failures_total` counter and `reply_chunks_total{status}` counter, the media's `media_received_total{kind,status}` counter with hearing's `transcription_requests_total{status}` counter and `transcription_latency_seconds` histogram seeing's `vision_requests_total{status}` counter and `vision_latency_seconds` histogram, speech's `tts_requests_total{status}` counter and `tts_latency_seconds` histogram with the speech cache's `tts_cache_hits_total` counter and `tts_cache_bytes` gauge, the web's `web_fetch_total{status}` and `web_items_total{status}` counters, `web_fetch_latency_seconds` histogram and `web_bytes` counter with the turn's `web_search_latency_seconds` and `web_search_hits` histograms, the management path's `management_ops_total{op,status}`, `message_ops_total{op,status}` and `group_ops_total{op,status}` counters with `management_latency_seconds{op}` histogram, `media_transfer_bytes{direction}`, `group_membership_changes_total`, `permission_denied_total`, `flood_wait_total` and `confirmation_expiry_total`, Initiative's `proactive_attempts_total`, `proactive_sent_total` and `proactive_suppressed_total{reason}` counters, and MCP's `mcp_servers_total{transport,status}` gauge, `mcp_tool_calls_total{status}` counter and `mcp_tool_latency_seconds` histogram with the catalog's `mcp_tools_discovered` gauge and `mcp_tools_rejected_total{reason}` counter |
 
 The histograms run to the bound each path has: `tg_message_processing_seconds` to 60 s, `llm_generation_latency_seconds`
 to the 45 s deadline, `tool_latency_seconds` to the 10 s per-call deadline, `transcription_latency_seconds` to the 20
@@ -173,8 +173,8 @@ Every label value is a fixed enum:
   `transcription_requests_total{status="ok|error|timeout"}`, `vision_requests_total{status="ok|error|timeout"}`,
   `tts_requests_total{status="ok|error|timeout"}`, `web_fetch_total{status="ok|rejected|error|timeout"}` and
   `web_items_total{status="stored|duplicate|error"}`;
-- `tool_calls_total{tool="list_chats|view_messages_around|search_messages|search_chats|react_with_emoji|remember_note|search_notes|take_photo|record_audio|find_tools|unknown",status="ok|refused|error"}`
-- `tool_scope_refused_total{tool="list_chats|view_messages_around|search_messages|search_chats|react_with_emoji|remember_note|search_notes|take_photo|record_audio|find_tools|unknown"}`
+- `tool_calls_total{tool="list_chats|view_messages_around|search_messages|search_chats|react_with_emoji|remember_note|search_notes|take_photo|record_audio|find_tools|mcp|unknown",status="ok|refused|error"}`
+- `tool_scope_refused_total{tool="list_chats|view_messages_around|search_messages|search_chats|react_with_emoji|remember_note|search_notes|take_photo|record_audio|find_tools|mcp|unknown"}`
   — the tool label is the registry's own enum, plus Brain's `find_tools` metatool, never a name, an argument or a result
   the model wrote;
 - `tool_lookup_total{status="ok|empty|fallback"}` — one retrieval lookup by what its ranking produced; the intent, the
@@ -329,10 +329,10 @@ being counted as media, and a kind core names but no phase reads (`video`, `docu
 corrects from (a reaction the chat does not offer, an argument the schema does not name), `error` a code the executor
 answered (an unknown name, arguments that are not a JSON object, the 10 s deadline, a failed query);
 `tool_latency_seconds{tool}` is the same call's time, from the argument gate to the answer. `tool` is the registry's own
-enum — one value per tool the build ships, plus `find_tools`, Brain's own metatool, plus `unknown` for a name nobody
-serves — never the name, an argument or a result the model wrote, and a call is one `Debug` line (`Error` when it
-failed) with its `trace_id`, its label and its status. A metatool call is the one exception to "the executor ran it":
-Brain answers `find_tools` itself and reports it under its own label.
+enum — one value per tool the build ships, `mcp` for every tool an MCP server contributes, plus `find_tools`, Brain's
+own metatool, plus `unknown` for a name nobody serves — never the name, an argument or a result the model wrote, and a
+call is one `Debug` line (`Error` when it failed) with its `trace_id`, its label and its status. A metatool call is the
+one exception to "the executor ran it": Brain answers `find_tools` itself and reports it under its own label.
 
 `tool_scope_refused_total{tool}` counts the calls the scope guard refused before any provider ran: an argument named
 a chat or a user outside the turn's own — `chat_id` or `user_id`, the two names a tool that takes a target uses —
@@ -344,6 +344,13 @@ and how the call ended.
 none, `fallback` an index that could not be built — and both non-`ok` statuses leave the whole catalog exposed. One
 `Debug` line names the trace, the found tool names, the count and the status, and a lookup that could not rank is one
 `Warn` too. The intent, the mood, the query text and the tools' content never reach a label or a line.
+
+`mcp_tools_discovered` is the MCP tools in the catalog now, updated after every merge that changes it, and
+`mcp_tools_rejected_total{reason}` counts the listed MCP tools the catalog refused: `name` a name that normalizes to
+nothing, exceeds 64 characters or collides with an existing route; `schema` an input schema outside the safe subset or
+over 2 KiB; `bound` a tool past 16 per server, 32 MCP tools or 64 in the catalog. The server and tool names are log
+fields only, and no argument, result, header or env value reaches a label; the calls themselves are
+`mcp_tool_calls_total{status}` and `mcp_tool_latency_seconds` above.
 
 `config_reload_total{result}` counts the attempts to apply an edited configuration file: `applied` (a reloadable key
 was swapped), `restart_only` (the file was valid but every changed key needs a restart), `unchanged` (the file was
@@ -474,7 +481,8 @@ subscription, the model client and its tracing wrapper, the prompt source, the M
 Brain's handlers, the proactive engine and the queue's tick, the turn intake, the writer, the retention and backup jobs
 and the web poll), the reload watcher,
 `--import-history`'s command, the writer's and Brain's subscriptions, the nightly cleanup, the nightly backup, the
-queue's first read, the proactive tick and the web poll's first sleep, and the channel last.
+queue's first read, the proactive tick and the web poll's first sleep, and the channel last. The tool executor starts
+the MCP refresh thread with the graph it is built into (only while `mcp.enabled` built a client).
 
 Shutdown is the order [runtime.cpp](../app/src/runtime.cpp) encodes and
 [Domain boundaries § Semantics that shape the code](DOMAIN_BOUNDARIES.md#semantics-that-shape-the-code) explains:
@@ -482,12 +490,12 @@ Shutdown is the order [runtime.cpp](../app/src/runtime.cpp) encodes and
 shutdown never opens with a new proactive message (Initiative is the one producer that writes without being asked) →
 the deferred tick's, joined, so the turn its last pass published is served by a lane that still runs → the web
 poll's, so no stored document is published after its readers stop → the **turn intake's `stop()`**, so no request is published after the turn handler's subscription is gone → Brain's
-`stop()` (which joins its lane and delivers what it published on the way out) → the MCP client's `stop()`, which
-terminates and reaps every stdio child the lane could have called while it was joined; nothing is called after it →
-the tool executor's `stop()`, which
-cancels and joins every photo job a turn left running, the last publisher of a photo or voice command → the trace
-writer → the reload thread → the bus's `drain()` → `channel->stop()` → the writer's subscriptions → the retention coroutine and the backup job → the
-start guard → one last `drain()` and the channel-error subscription. A stop that ran in another order would leave a
+`stop()` (which joins its lane and delivers what it published on the way out) → the tool executor's `stop()`, which
+joins the MCP refresh thread and cancels and joins every photo job a turn left running, the last publisher of a photo or
+voice command → the MCP client's `stop()`, which terminates and reaps every stdio child after the refresh thread can no
+longer list; nothing is called after it → the trace writer → the reload thread → the bus's `drain()` → `channel->stop()`
+→ the writer's subscriptions → the retention coroutine and the backup job → the start guard → one last `drain()` and the
+channel-error subscription. A stop that ran in another order would leave a
 publisher working after its consumer was gone.
 
 ## Live reload

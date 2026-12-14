@@ -169,6 +169,24 @@ the call's scope ([RULE-ACCESS-09](DOMAIN_RULES.md)): an argument named `chat_id
 own chat or its sender, and any other value is `invalid_operation` — one `Warn` naming the key and the trace,
 `tool_scope_refused_total{tool}`, and no query and no command at all. One guard, in `ToolExecutor::run`, so every tool
 inherits it and no provider repeats it.
+
+**MCP servers join the same catalog.** `tools::McpToolProvider` lists each configured server in the background at most
+once a 60-second window on the injected clock and merges what it lists under `mcp__<server>__<tool>`: lowercase
+`[a-z0-9_]`, at most 64 characters, unique across the catalog, description at most 256 characters and the schema reduced
+to `object` / `properties` / `required` / `string|number|integer|boolean` / `enum` / `description` /
+`additionalProperties: false` at most 2 KiB — a listed tool past a name, schema or bound rule is one
+`mcp_tools_rejected_total{reason="name|schema|bound"}` and never overwrites the route that owns the name. The registry
+holds the local routes and the MCP routes under one mutex and bumps the catalog version on every merge that changes the
+set, so `brain::ToolIndex` rebuilds on its next lookup; the exposure (eight tools, 1,200 characters) and the retrieval
+mode are unchanged, and Brain never sees an MCP type. A refresh is fail-open: a failed list keeps that server's previous
+tools, a server that is down removes only its own, and nothing fails the start, the channel or a reply. A call routes the
+catalog name to `core::IMcpClient::call_tool(server, remote_tool, arguments)` under the turn's trace and the executor's
+deadline; a transport failure, timeout or protocol error is an error `ToolResult` the model reads, never a chat message,
+and the server's text answer travels in the `role: "tool"` message as untrusted data only — never a system instruction
+— capped at the executor's 8 KiB ([RULE-ACCESS-10](DOMAIN_RULES.md), [DOMAIN_BOUNDARIES § The tool contract crosses as a
+query](DOMAIN_BOUNDARIES.md#the-tool-contract-crosses-as-a-query)). `mcp_tools_discovered` is the count of MCP tools in
+the catalog now, and no argument, result, header or env value reaches a log, a label or an error message.
+
 Every generation is also one `llm_requests_total{status}` increment and one `llm_generation_latency_seconds`
 observation, the turn's round count is one `llm_tool_rounds` observation, every call is one
 `tool_calls_total{tool,status}` and one `tool_latency_seconds{tool}`, and a lookup is one

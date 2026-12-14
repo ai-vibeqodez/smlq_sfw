@@ -110,10 +110,11 @@ enum class ActivityState : std::uint8_t { sleeping, idle, chatting };
 enum class DeferredStatus : std::uint8_t { scheduled, resumed, superseded, expired, failed };
 
 /* The bounded vocabulary of the tools, for `tool_calls_total` and `tool_latency_seconds`: one value per tool a build
-   ships, plus `find_tools` — Brain's own metatool, which it intercepts itself rather than routing to the executor —
-   plus `unknown` for a name the registry does not serve. A tool's name, its arguments and its result are the model's
-   words and never a label — this list is the registry's own, and it grows in the same commit as the tool it names,
-   by appending: a tool's number is what a counter array is indexed by. */
+   ships, `mcp` for every tool an MCP server contributes (one bounded label for a catalog whose names are the server's
+   and can change), plus `find_tools` — Brain's own metatool, which it intercepts itself rather than routing to the
+   executor — plus `unknown` for a name the registry does not serve. A tool's name, its arguments and its result are
+   the model's words and never a label — this list is the registry's own, and it grows in the same commit as the tool
+   it names, by appending: a tool's number is what a counter array is indexed by. */
 enum class ToolName : std::uint8_t {
     unknown,
     list_chats,
@@ -125,7 +126,8 @@ enum class ToolName : std::uint8_t {
     search_notes,
     take_photo,
     find_tools,
-    record_audio
+    record_audio,
+    mcp
 };
 /* `ok` = the call answered; `refused` = the tool declined with a result the model reads and corrects from;
    `error` = the executor answered a code (an unknown name, arguments it could not parse, a deadline, a failure). */
@@ -302,6 +304,8 @@ enum class WebItemStatus : std::uint8_t { stored, duplicate, error };
         return "record_audio";
     case ToolName::find_tools:
         return "find_tools";
+    case ToolName::mcp:
+        return "mcp";
     }
     return "unknown";
 }

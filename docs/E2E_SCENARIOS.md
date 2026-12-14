@@ -90,6 +90,7 @@ real process shows — an exit code, an HTTP endpoint, a file sink, a stub mappi
 | [Observability](e2e/observability.md) | `OBS` | `/health`, `/ready`, `/metrics`, the log sinks, and the journal's metadata-only rule | [RUNTIME § Health endpoint](RUNTIME.md#health-endpoint), [§ Logging](RUNTIME.md#logging) |
 | [Configuration](e2e/configuration.md) | `CONFIG` | which file is read, what validation refuses, and what a reload applies | [CONFIGURATION § Validation](CONFIGURATION.md#validation), [§ What a reload applies](CONFIGURATION.md#what-a-reload-applies) |
 | [CLI and process](e2e/runtime-cli.md) | `CLI` | every flag, the exit codes, and the start-up and shutdown order | [RUNTIME § Command line](RUNTIME.md#command-line), [§ Exit codes](RUNTIME.md#exit-codes) |
+| [MCP](e2e/mcp.md) | `MCP` | configured MCP servers' tools in the catalog: discovery, fail-open down server and the callable server tool | [RULE-ACCESS-10](DOMAIN_RULES.md#access--who-may-interact), [CONFIGURATION § Keys](CONFIGURATION.md#keys), [RUNTIME § Health endpoint](RUNTIME.md#health-endpoint), [DOMAIN_BOUNDARIES § The tool contract crosses as a query](DOMAIN_BOUNDARIES.md#the-tool-contract-crosses-as-a-query) |
 
 ## Ground rules
 

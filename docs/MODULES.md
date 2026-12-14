@@ -65,7 +65,7 @@ speech ─────> core, telemetry, http, platform, sha256     the transcri
 comfy ──────> core, telemetry, http, platform              the image generator: one ComfyUI job from a template to a picture
 character_spec ─> core, telemetry                           the character brief: the specification the build embedded, read into core and scene sections
 http ───────> core, telemetry, libcurl                     the blocking POST and GET every adapter runs on, read whole or as it arrives
-tools ───────> core, telemetry                               implements core::IToolExecutor: the seven read, note and reaction tools, take_photo and record_audio
+tools ───────> core, telemetry                               implements core::IToolExecutor: the seven read, note and reaction tools, take_photo, record_audio and the MCP provider's refreshed catalog
 storage ─────> core, telemetry, platform, sha256             implements core::IMemoryStore over SQLite
 web ─────────> core, telemetry, http, build_info              the web source: one allowlisted HTTPS address to bounded, sanitized documents
 mcp ─────────> core, telemetry, http, platform, build_info   the MCP client: JSON-RPC 2.0 over the shared transport or a child process, its own worker thread

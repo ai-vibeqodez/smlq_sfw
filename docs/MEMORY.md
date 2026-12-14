@@ -669,7 +669,7 @@ whole, and the drop is recorded.
 | Task instructions | 700 | fixed |
 | Output reserve (`max_tokens`) | 1,100 | fixed |
 | Recent context (Memory) | 2,000 | 1 |
-| Tool results (Tools) | 1,000 (≈3,000 characters) | 2 |
+| Tool results (Tools; each result capped at 8 KiB by the executor, MCP results included) | 1,000 (≈3,000 characters) | 2 |
 | Memory excerpts (Recall) | 2,200 | 3 |
 | Facts (Facts) | 600 | 4 |
 | Web chunks (Web) | 2,000 | 5 |

@@ -138,11 +138,11 @@ int run_configured(const core::Config& config, ChannelFactory channel_factory, S
        before the lane stops; the web poll — the third producer, of stored documents — with it, so Brain can stop
        without a later event going unhandled; the intake then stops translating, so no request is published after its
        handler's subscriptions are gone; Brain's stop() joins its handler and delivers what it published on the way
-       out; the MCP client then terminates and reaps its stdio children, so nothing it started outlives the lane that
-       could call it; the tool executor's stop then ends the photo jobs its turns left behind, the last publisher of a
-       photo command; the drain is the root's own quiescence point, so no command delivery is in flight when the channel
-       tears down. The channel's stop() then settles pending sends, closes TDLib and destroys the client, each bounded
-       and logged. */
+       out; the tool executor's stop then joins the MCP refresh thread and ends the photo jobs its turns left behind,
+       the last publisher of a photo command; the MCP client then terminates and reaps its stdio children, so nothing
+       it started outlives the lane that could call it; the drain is the root's own quiescence point, so no command
+       delivery is in flight when the channel tears down. The channel's stop() then settles pending sends, closes
+       TDLib and destroys the client, each bounded and logged. */
     graph->channel->stop_accepting();
     proactive_cancel.cancel();
     proactive_tasks.wait();
@@ -152,13 +152,14 @@ int run_configured(const core::Config& config, ChannelFactory channel_factory, S
     web_tasks.wait();
     graph->turn_intake->stop();
     graph->orchestrator->stop();
-    /* The MCP client's children end here: the turn lane is joined, so no tool call is in flight, and the client
-       terminates and reaps every stdio child before the bus drains. */
-    if (graph->mcp) graph->mcp->stop();
-    /* A photo job a turn left running ends here, once the lane that could start one has stopped: the job is cancelled
-     * — the generator gives a submitted job up at ComfyUI on its way out — and waited for, so a picture it had just
-     * finished is published while the channel still delivers, and nothing of the tool outlives the bus. */
+    /* The tool executor ends first: its stop joins the MCP refresh thread, so no list is in flight when the MCP
+       client stops next, and it cancels and joins every photo job a turn left running — the generator gives a
+       submitted job up at ComfyUI on its way out — so a picture it had just finished is published while the channel
+       still delivers. The turn lane is joined in both, so no tool call is in flight. */
     graph->tools->stop();
+    /* The MCP client's children end here: the refresh thread is joined, so nothing lists a server while the client
+       terminates and reaps every stdio child, before the bus drains. */
+    if (graph->mcp) graph->mcp->stop();
     /* The brain's lane is joined, so every generation has already enqueued its step: draining here writes them before
        the process (and the logger) goes away. A null writer is an untraced run. */
     if (graph->trace_writer) graph->trace_writer->stop();

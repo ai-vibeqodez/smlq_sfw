@@ -11,12 +11,15 @@
 #include "core/character/character_spec.hpp"
 #include "core/image/iimage_generator.hpp"
 #include "core/llm/illm_client.hpp"
+#include "core/mcp/mcp.hpp"
 #include "core/media/imedia.hpp"
 #include "core/storage/memory_store.hpp"
 #include "core/telemetry/itelemetry.hpp"
 #include "core/tools/executor.hpp"
 
+#include <chrono>
 #include <cstdint>
+#include <functional>
 
 #include <aw/tobus/event_bus.hpp>
 
@@ -43,21 +46,31 @@ struct VoiceDeps {
     core::UserId husband_user_id{};
 };
 
+/* What the MCP family needs beside the executor: the client the root built while `mcp.enabled` is on and the steady
+   clock the per-server refresh window is measured on. Absent, no MCP provider is built and the catalog holds the local
+   tools alone — the state a build with MCP off stays in. */
+struct McpDeps {
+    std::shared_ptr<core::IMcpClient> client;
+    std::function<std::chrono::steady_clock::time_point()> clock;
+};
+
 /* The production set: the registry of every provider this build ships, the argument gate every call passes before a
    provider sees it, and the one execution path with its per-call deadline and its result cap.
    `queries` is the channel's read side and `bus` the one path a state-changing tool publishes its command on;
    `memory` and `llm` are the note store and the client that embeds a note, so a tool that keeps something reads and
-   writes through the same seams the reply does. `photo` is the picture family's and `voice` the speech family's —
-   absent, the catalog has no `take_photo` and no `record_audio`. All are injected, and none is named above this factory: the domain includes
-   `core::channel::IChannelQueries`, `core::IMemoryStore` and `core::llm::ILLMClient` and knows no TDLib, SQLite or HTTP
-   type. `telemetry` is where every call is one `tool_calls_total{tool,status}` and one `tool_latency_seconds{tool}`;
-   the tool label is the registry's own bounded enum, never a name the model wrote.
-   The executor's `stop()` ends a photo job a turn left running; the root calls it once Brain's lane has stopped. */
+   writes through the same seams the reply does. `photo` is the picture family's, `voice` the speech family's and
+   `mcp` the MCP servers' — absent, the catalog has no `take_photo`, no `record_audio` and no MCP tool. All are
+   injected, and none is named above this factory: the domain includes `core::channel::IChannelQueries`,
+   `core::IMemoryStore`, `core::llm::ILLMClient` and `core::IMcpClient` and knows no TDLib, SQLite, HTTP or MCP
+   transport type. `telemetry` is where every call is one `tool_calls_total{tool,status}` and one
+   `tool_latency_seconds{tool}`; the tool label is the registry's own bounded enum (`mcp` for every MCP tool), never a
+   name the model wrote. The executor's `stop()` joins the MCP refresh and ends a photo job a turn left running; the
+   root calls it once Brain's lane has stopped, before the MCP client terminates its children. */
 [[nodiscard]] std::shared_ptr<core::IToolExecutor>
 create_tool_executor(std::shared_ptr<core::ITelemetry> telemetry,
                      std::shared_ptr<core::channel::IChannelQueries> queries, std::shared_ptr<aw::tobus::IEventBus> bus,
                      std::shared_ptr<core::IMemoryStore> memory, std::shared_ptr<core::llm::ILLMClient> llm,
-                     PhotoDeps photo = {}, VoiceDeps voice = {});
+                     PhotoDeps photo = {}, VoiceDeps voice = {}, McpDeps mcp = {});
 
 } // namespace aw::smlq_sfw::tools
 

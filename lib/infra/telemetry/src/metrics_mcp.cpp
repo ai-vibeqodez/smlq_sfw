@@ -46,6 +46,20 @@ void Telemetry::build_mcp_families(Impl& impl) {
                                  .Help("Time of one MCP tool call from its request to the server's answer or failure")
                                  .Register(*impl.registry)
                                  .Add({}, std::vector<double>(kToolCallBuckets.begin(), kToolCallBuckets.end()));
+    /* The catalog's half: the MCP tools in it now, and one counter per reason a listed tool was refused. Both exist
+       at zero before the first server answers; neither names a server or a tool. */
+    impl.mcp_tools_discovered = &prometheus::BuildGauge()
+                                     .Name("mcp_tools_discovered")
+                                     .Help("MCP tools in the tool catalog now, after the last refresh")
+                                     .Register(*impl.registry)
+                                     .Add({});
+    auto& rejected = prometheus::BuildCounter()
+                         .Name("mcp_tools_rejected_total")
+                         .Help("Listed MCP tools the catalog refused, by reason: name, schema or bound")
+                         .Register(*impl.registry);
+    for (const auto reason : kMcpToolRejectReasons) {
+        impl.mcp_tools_rejected.at(static_cast<std::size_t>(reason)) = &rejected.Add({{"reason", label(reason)}});
+    }
 }
 
 } // namespace aw::smlq_sfw::telemetry

@@ -349,6 +349,14 @@ void Telemetry::observe_mcp_tool_latency(std::chrono::duration<double> elapsed) 
     impl_->mcp_tool_latency->Observe(elapsed.count());
 }
 
+void Telemetry::set_mcp_tools_discovered(std::size_t tools) {
+    impl_->mcp_tools_discovered->Set(static_cast<double>(tools));
+}
+
+void Telemetry::mcp_tool_rejected(core::McpToolRejectReason reason) {
+    impl_->mcp_tools_rejected.at(static_cast<std::size_t>(reason))->Increment();
+}
+
 std::string Telemetry::render() const {
     auto families = impl_->registry->Collect();
     for (auto& family : impl_->health_collectable->Collect())

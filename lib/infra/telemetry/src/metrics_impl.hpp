@@ -72,6 +72,9 @@ struct Telemetry::Impl {
     std::array<std::array<prometheus::Gauge*, kMcpServerStates.size()>, kMcpTransports.size()> mcp_servers{};
     std::array<prometheus::Counter*, kMcpCallStatuses.size()> mcp_tool_calls{};
     prometheus::Histogram* mcp_tool_latency = nullptr;
+    /* The catalog's two: the MCP tools in it now, and the listed ones it refused by reason. */
+    prometheus::Gauge* mcp_tools_discovered = nullptr;
+    std::array<prometheus::Counter*, kMcpToolRejectReasons.size()> mcp_tools_rejected{};
     std::array<prometheus::Counter*, kSendStatuses.size()> sent{};
     prometheus::Histogram* processing = nullptr;
     std::array<prometheus::Counter*, kLlmStatuses.size()> llm{};
