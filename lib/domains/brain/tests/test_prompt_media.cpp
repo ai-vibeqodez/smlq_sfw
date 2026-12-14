@@ -67,11 +67,13 @@ core::channel::IncomingMessage image(core::channel::MediaKind media) {
     return message;
 }
 
-core::SearchHit hit(core::MessageId message_id, std::string text, core::MessageKind kind, std::int64_t unix_seconds) {
-    core::SearchHit value;
-    value.message = stored(message_id, std::move(text), kind);
-    value.message.created_at = core::Timestamp{std::chrono::seconds{unix_seconds}};
+brain::PromptExcerpt hit(core::MessageId message_id, std::string text, core::MessageKind kind,
+                         std::int64_t unix_seconds) {
+    brain::PromptExcerpt value;
     value.score = 0.9F;
+    auto message = stored(message_id, std::move(text), kind);
+    message.created_at = core::Timestamp{std::chrono::seconds{unix_seconds}};
+    value.messages.push_back(std::move(message));
     return value;
 }
 

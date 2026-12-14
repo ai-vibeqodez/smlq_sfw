@@ -64,6 +64,23 @@ constexpr const char* kSelectSearch =
     "FROM conversation_messages m JOIN embeddings e ON e.message_row_id = m.id "
     "WHERE m.chat_id = ? AND e.model = ? AND e.dimension = ? "
     "ORDER BY m.created_at DESC, m.id DESC LIMIT ?";
+/* The anchor and at most `before`/`after` neighbours of its chat, in one statement. The anchor is the unique
+   `(chat_id, message_id)` row; both sides scan `conversation_messages_chat_time` by the chat and the anchor's
+   `(created_at, message_id)` tuple, so a boundary answers fewer rows and a removed anchor answers none. */
+constexpr const char* kSelectContext =
+    "WITH anchor AS ("
+    "SELECT chat_id, created_at, message_id FROM conversation_messages WHERE chat_id = ? AND message_id = ?"
+    "), before_rows AS ("
+    "SELECT m.* FROM conversation_messages m JOIN anchor a ON m.chat_id = a.chat_id "
+    "WHERE (m.created_at, m.message_id) <= (a.created_at, a.message_id) "
+    "ORDER BY m.created_at DESC, m.message_id DESC LIMIT ?"
+    "), after_rows AS ("
+    "SELECT m.* FROM conversation_messages m JOIN anchor a ON m.chat_id = a.chat_id "
+    "WHERE (m.created_at, m.message_id) > (a.created_at, a.message_id) "
+    "ORDER BY m.created_at ASC, m.message_id ASC LIMIT ?"
+    ") SELECT chat_id, message_id, sender_user_id, direction, text, created_at, source, kind FROM ("
+    "SELECT * FROM before_rows UNION ALL SELECT * FROM after_rows) "
+    "ORDER BY created_at ASC, message_id ASC";
 
 /* One statement carries the fact store's two rules: `(chat_id, key)` is the row (a new value updates it instead of
    appending), and the `WHERE` clause on the update is the higher-confidence-wins contract — a less confident write
@@ -139,6 +156,32 @@ SqliteMemoryStore::SqliteMemoryStore(sqlite3* db, std::shared_ptr<core::ITelemet
 
 SqliteMemoryStore::~SqliteMemoryStore() {
     if (db_ != nullptr) sqlite3_close(db_);
+}
+
+std::expected<core::MemoryMessage, core::Error>
+SqliteMemoryStore::message_from_row(sqlite3_stmt* stmt, const core::TraceId& trace_id, std::string_view what) {
+    const auto created = parse_timestamp(column_text(stmt, 5));
+    if (!created) {
+        return std::unexpected(report(core::ErrorCode::memory_schema_error, core::SqliteErrorKind::schema,
+                                      fmt::format("{}: stored created_at is not the store's ISO-8601 form", what),
+                                      trace_id));
+    }
+    const auto kind = parse_kind(column_text(stmt, 7));
+    if (!kind) {
+        return std::unexpected(report(core::ErrorCode::memory_schema_error, core::SqliteErrorKind::schema,
+                                      fmt::format("{}: stored kind is not one this build knows", what), trace_id));
+    }
+    core::MemoryMessage message;
+    message.chat_id = sqlite3_column_int64(stmt, 0);
+    message.message_id = sqlite3_column_int64(stmt, 1);
+    message.sender_user_id = sqlite3_column_int64(stmt, 2);
+    message.direction =
+        column_text(stmt, 3) == "out" ? core::MessageDirection::outgoing : core::MessageDirection::incoming;
+    message.text = column_text(stmt, 4);
+    message.created_at = *created;
+    message.source = column_text(stmt, 6);
+    message.kind = *kind;
+    return message;
 }
 
 aw::tpl::threading::tasks::Task<std::expected<void, core::Error>> SqliteMemoryStore::save(core::TraceId trace_id,
@@ -242,27 +285,9 @@ SqliteMemoryStore::recent_now(const core::TraceId& trace_id, core::ChatId chat_i
 
     std::vector<core::MemoryMessage> rows;
     while ((rc = sqlite3_step(stmt.get())) == SQLITE_ROW) {
-        core::MemoryMessage message;
-        message.chat_id = sqlite3_column_int64(stmt.get(), 0);
-        message.message_id = sqlite3_column_int64(stmt.get(), 1);
-        message.sender_user_id = sqlite3_column_int64(stmt.get(), 2);
-        message.direction =
-            column_text(stmt.get(), 3) == "out" ? core::MessageDirection::outgoing : core::MessageDirection::incoming;
-        message.text = column_text(stmt.get(), 4);
-        const auto created = parse_timestamp(column_text(stmt.get(), 5));
-        if (!created) {
-            return std::unexpected(report(core::ErrorCode::memory_schema_error, core::SqliteErrorKind::schema,
-                                          "recent: stored created_at is not the store's ISO-8601 form", trace_id));
-        }
-        const auto kind = parse_kind(column_text(stmt.get(), 7));
-        if (!kind) {
-            return std::unexpected(report(core::ErrorCode::memory_schema_error, core::SqliteErrorKind::schema,
-                                          "recent: stored kind is not one this build knows", trace_id));
-        }
-        message.created_at = *created;
-        message.source = column_text(stmt.get(), 6);
-        message.kind = *kind;
-        rows.push_back(std::move(message));
+        auto message = message_from_row(stmt.get(), trace_id, "recent");
+        if (!message) return std::unexpected(message.error());
+        rows.push_back(std::move(*message));
     }
     if (rc != SQLITE_DONE) return std::unexpected(failure(rc, "recent", trace_id));
     return rows;
@@ -293,40 +318,50 @@ SqliteMemoryStore::search_now(const core::TraceId& trace_id, core::ChatId chat_i
 
     std::vector<core::SearchHit> hits;
     while ((rc = sqlite3_step(stmt.get())) == SQLITE_ROW) {
-        const auto created = parse_timestamp(column_text(stmt.get(), 5));
-        if (!created) {
-            return std::unexpected(report(core::ErrorCode::memory_schema_error, core::SqliteErrorKind::schema,
-                                          "similar_messages: stored created_at is not the store's ISO-8601 form",
-                                          trace_id));
-        }
-        const auto kind = parse_kind(column_text(stmt.get(), 7));
-        if (!kind) {
-            return std::unexpected(report(core::ErrorCode::memory_schema_error, core::SqliteErrorKind::schema,
-                                          "similar_messages: stored kind is not one this build knows", trace_id));
-        }
+        auto message = message_from_row(stmt.get(), trace_id, "similar_messages");
+        if (!message) return std::unexpected(message.error());
         const auto vector =
             decode_vector(sqlite3_column_blob(stmt.get(), 9), sqlite3_column_bytes(stmt.get(), 9), dimension);
         if (!vector) continue;
         const auto score = cosine(query, *vector);
         if (!score) continue;
-        core::SearchHit hit;
-        hit.message.chat_id = sqlite3_column_int64(stmt.get(), 0);
-        hit.message.message_id = sqlite3_column_int64(stmt.get(), 1);
-        hit.message.sender_user_id = sqlite3_column_int64(stmt.get(), 2);
-        hit.message.direction =
-            column_text(stmt.get(), 3) == "out" ? core::MessageDirection::outgoing : core::MessageDirection::incoming;
-        hit.message.text = column_text(stmt.get(), 4);
-        hit.message.created_at = *created;
-        hit.message.source = column_text(stmt.get(), 6);
-        hit.message.kind = *kind;
-        hit.score = static_cast<float>(*score);
-        hits.push_back(std::move(hit));
+        hits.push_back(core::SearchHit{.message = std::move(*message), .score = static_cast<float>(*score)});
     }
     if (rc != SQLITE_DONE) return std::unexpected(failure(rc, "similar_messages", trace_id));
     std::ranges::sort(
         hits, [](const core::SearchHit& left, const core::SearchHit& right) { return left.score > right.score; });
     if (hits.size() > limit) hits.resize(limit);
     return hits;
+}
+
+aw::tpl::threading::tasks::Task<std::expected<std::vector<core::MemoryMessage>, core::Error>>
+SqliteMemoryStore::context_around(core::TraceId trace_id, core::ChatId chat_id, core::MessageId message_id,
+                                  std::size_t before, std::size_t after) {
+    auto result = context_now(trace_id, chat_id, message_id, before, after);
+    telemetry_->memory_read(result ? core::MemoryStatus::ok : core::MemoryStatus::error);
+    co_return result;
+}
+
+std::expected<std::vector<core::MemoryMessage>, core::Error>
+SqliteMemoryStore::context_now(const core::TraceId& trace_id, core::ChatId chat_id, core::MessageId message_id,
+                               std::size_t before, std::size_t after) {
+    std::scoped_lock lock(mutex_);
+    Statement stmt(db_, kSelectContext);
+    if (stmt.rc() != SQLITE_OK) return std::unexpected(failure(stmt.rc(), "context_around", trace_id));
+    int rc = bind_i64(stmt.get(), 1, chat_id);
+    if (rc == SQLITE_OK) rc = bind_i64(stmt.get(), 2, message_id);
+    if (rc == SQLITE_OK) rc = bind_i64(stmt.get(), 3, static_cast<std::int64_t>(before) + 1);
+    if (rc == SQLITE_OK) rc = bind_i64(stmt.get(), 4, static_cast<std::int64_t>(after));
+    if (rc != SQLITE_OK) return std::unexpected(failure(rc, "context_around", trace_id));
+
+    std::vector<core::MemoryMessage> rows;
+    while ((rc = sqlite3_step(stmt.get())) == SQLITE_ROW) {
+        auto message = message_from_row(stmt.get(), trace_id, "context_around");
+        if (!message) return std::unexpected(message.error());
+        rows.push_back(std::move(*message));
+    }
+    if (rc != SQLITE_DONE) return std::unexpected(failure(rc, "context_around", trace_id));
+    return rows;
 }
 
 aw::tpl::threading::tasks::Task<std::expected<std::size_t, core::Error>>

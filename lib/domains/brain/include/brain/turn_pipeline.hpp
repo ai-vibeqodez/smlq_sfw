@@ -192,6 +192,12 @@ private:
     describe_image(core::TraceId trace, core::channel::Attachment attachment, core::ChatId chat_id,
                    core::MessageId message_id, aw::tpl::threading::CancellationToken cancel);
 
+    /* Expands the search's hits into dialogue frames with their two neighbouring turns each, at most
+       `core::kSearchHits` reads, and merges the same-chat overlaps. A failed read keeps the bare hit and logs one
+       Warn; a hit retention removed between the search and this read contributes no frame. */
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::vector<PromptExcerpt>>
+    expand_recall(core::TraceId trace, core::ChatId chat_id, std::vector<core::SearchHit> hits);
+
     /* The reply's own tail: one bounded generate over `burst` with the facts schema, then one upsert per accepted
        fact. A failed or refused answer is one Warn and one counter, and the reply is already published. */
     /* The reply's own stage, after the prompt: the tool loop — read as it is written when the turn may — the pieces

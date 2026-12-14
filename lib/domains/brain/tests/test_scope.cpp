@@ -92,6 +92,17 @@ struct TwoChatStore final : btesting::NullMemoryStore {
         co_return found;
     }
 
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::vector<core::MemoryMessage>, core::Error>>
+    context_around(core::TraceId, core::ChatId chat_id, core::MessageId message_id, std::size_t, std::size_t) override {
+        asked.push_back(chat_id);
+        for (const auto& hit : hits)
+            if (hit.message.chat_id == chat_id && hit.message.message_id == message_id)
+                co_return std::vector<core::MemoryMessage>{hit.message};
+        for (const auto& row : window)
+            if (row.chat_id == chat_id && row.message_id == message_id) co_return std::vector<core::MemoryMessage>{row};
+        co_return std::vector<core::MemoryMessage>{};
+    }
+
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::vector<core::UserFact>, core::Error>>
     facts_for(core::TraceId, core::ChatId chat_id, double min_confidence, std::size_t limit) override {
         asked.push_back(chat_id);

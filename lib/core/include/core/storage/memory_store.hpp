@@ -198,6 +198,12 @@ public:
     similar_messages(TraceId trace_id, ChatId chat_id, std::string model, std::vector<float> query,
                      std::size_t limit) = 0;
 
+    /* A recalled message read with its dialogue: the anchor and at most `before`/`after` neighbours of the same chat,
+       chronological by `(created_at, message_id)`. A missing anchor — retention may have removed it between the search
+       and this read — is an empty answer, not an error; another chat is never read. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<std::vector<MemoryMessage>, Error>>
+    context_around(TraceId trace_id, ChatId chat_id, MessageId message_id, std::size_t before, std::size_t after) = 0;
+
     /* Deletes every stored message dated before `cutoff` and returns how many rows went. Retention's only
        destructive call; it runs nightly on the app's schedule, and the embeddings cascade with their rows. */
     [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<std::size_t, Error>>

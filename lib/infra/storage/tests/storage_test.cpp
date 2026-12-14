@@ -472,3 +472,29 @@ TEST_CASE("storage: a fact is one row per chat and key", "[storage][facts]") {
         CHECK(rows->empty());
     }
 }
+
+TEST_CASE("storage: a recall hit is read with its dialogue window", "[storage][embedding][RULE-MEMORY-05]") {
+    ScratchDatabase scratch{"context"};
+    auto store = storage::create_memory_store(scratch.path(), std::make_shared<RecordingTelemetry>());
+    REQUIRE(store);
+    REQUIRE((*store)->save(trace(), message(11, "old", at(1000))).result());
+    REQUIRE((*store)->save(trace(), message(9, "tie a", at(2000))).result());
+    REQUIRE((*store)->save(trace(), message(10, "tie b", at(2000))).result());
+    REQUIRE((*store)->save(trace(), message(12, "new", at(3000))).result());
+    auto other = message(13, "other chat", at(2000));
+    other.chat_id = 8;
+    REQUIRE((*store)->save(trace(), other).result());
+    auto around = (*store)->context_around(trace(), 7, 10, 1, 1).result();
+    REQUIRE(around);
+    CHECK((around->size() == 3 && around->at(0).message_id == 9 && around->at(1).message_id == 10 &&
+           around->at(2).message_id == 12 && around->at(0).chat_id == 7));
+    auto oldest = (*store)->context_around(trace(), 7, 11, 2, 1).result();
+    REQUIRE(oldest);
+    CHECK((oldest->size() == 2 && oldest->at(0).message_id == 11 && oldest->at(1).message_id == 9));
+    auto newest = (*store)->context_around(trace(), 7, 12, 1, 2).result();
+    REQUIRE(newest);
+    CHECK((newest->size() == 2 && newest->at(0).message_id == 10));
+    auto gone = (*store)->context_around(trace(), 7, 404, 2, 2).result();
+    REQUIRE(gone);
+    CHECK(gone->empty());
+}

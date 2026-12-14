@@ -8,6 +8,7 @@
 #include "budget_prompt_builder.hpp"
 
 #include "brain/personality.hpp"
+#include "prompt/excerpt_frames.hpp"
 #include "prompt/prompt_lines.hpp"
 #include "prompt/token_budget.hpp"
 #include "prompt/untrusted_text.hpp"
@@ -252,60 +253,96 @@ PromptResult BudgetPromptBuilder::build(const PromptRequest& request) const {
     }
     result.record.recent_truncated = start > 0;
 
-    /* Recall's section, priority 3: the store ranked the hits by similarity, the prompt shows them chronologically so
-       the model reads a conversation and not a list. A hit already in the window or the burst is not repeated; whole
-       excerpts only, the newest kept and the oldest dropped, the same rule the window follows. */
-    std::vector<core::SearchHit> excerpts;
-    for (const auto& hit : request.excerpts) {
-        if (is_current(hit.message.message_id)) continue;
-        const auto in_window = std::ranges::any_of(
-            candidates.begin() + static_cast<std::ptrdiff_t>(start), candidates.end(),
-            [&](const Candidate& candidate) { return candidate.message_id == hit.message.message_id; });
-        if (!in_window) excerpts.push_back(hit);
+    /* Recall's section, priority 3: the store ranked the hits by similarity and the handler read a dialogue around
+       each one. Overlapping frames of a chat are one dialogue; a frame spent by the window or the burst is skipped. The
+       frames are selected by anchor score — best first, because the score is why the search ran — and the selected
+       ones reach the section chronologically, whole or not at all. */
+    struct RecallFrame {
+        float score = 0.0F;
+        std::size_t tokens = 0;
+        std::size_t fenced = 0;
+        std::string text;
+        std::vector<core::MessageId> ids;
+        core::Timestamp first_at;
+        core::MessageId first_id = 0;
+        core::ChatId chat_id = 0;
+    };
+    const auto already_shown = [&](const core::MemoryMessage& message) {
+        return is_current(message.message_id) ||
+               std::ranges::any_of(
+                   candidates.begin() + static_cast<std::ptrdiff_t>(start), candidates.end(),
+                   [&](const Candidate& candidate) { return candidate.message_id == message.message_id; });
+    };
+    std::vector<RecallFrame> recall_frames;
+    for (const auto& frame : detail::merge_excerpt_frames(request.excerpts)) {
+        RecallFrame rendered;
+        rendered.score = frame.score;
+        for (const auto& message : frame.messages) {
+            if (already_shown(message)) continue;
+            const bool fenced = untrusted(message);
+            const auto words = fmt::format("{}{}", provenance(message.kind), stored_text(message, request.nonce));
+            const auto line =
+                fmt::format("- [{:%Y-%m-%d}] {}: {}\n", message.created_at, role_of(message.direction), words);
+            rendered.tokens += detail::estimate_tokens(line);
+            rendered.text += line;
+            rendered.ids.push_back(message.message_id);
+            if (fenced) ++rendered.fenced;
+            if (rendered.ids.size() == 1) {
+                rendered.first_at = message.created_at;
+                rendered.first_id = message.message_id;
+                rendered.chat_id = message.chat_id;
+            }
+        }
+        if (!rendered.ids.empty()) recall_frames.push_back(std::move(rendered));
     }
-    std::ranges::sort(excerpts, [](const core::SearchHit& left, const core::SearchHit& right) {
-        if (left.message.created_at != right.message.created_at)
-            return left.message.created_at < right.message.created_at;
-        return left.message.message_id < right.message.message_id;
+    std::ranges::sort(recall_frames, [](const RecallFrame& left, const RecallFrame& right) {
+        if (left.score != right.score) return left.score > right.score;
+        if (left.first_at != right.first_at) return left.first_at < right.first_at;
+        if (left.first_id != right.first_id) return left.first_id < right.first_id;
+        return left.chat_id < right.chat_id;
     });
-    /* Each line is rendered whole before it is paid for — an untrusted hit framed, like the window's rows — so the
-       budget below drops a hit whole rather than ever cutting inside its frame. */
-    for (auto& hit : excerpts) {
-        hit.message.text = fmt::format("{}{}", provenance(hit.message.kind), stored_text(hit.message, request.nonce));
-    }
     const std::size_t remaining = PromptBudget::optional_tokens > used ? PromptBudget::optional_tokens - used : 0;
     const std::size_t excerpt_budget = std::min(PromptBudget::memory_excerpts_tokens, remaining);
-    std::size_t excerpt_start = excerpts.size();
     std::size_t excerpt_used = detail::estimate_tokens(kExcerptHeader);
-    while (excerpt_start > 0) {
-        const std::size_t tokens = detail::estimate_tokens(excerpts.at(excerpt_start - 1).message.text);
-        if (excerpt_used + tokens > excerpt_budget) break;
-        excerpt_used += tokens;
-        --excerpt_start;
+    std::vector<RecallFrame> selected;
+    bool excerpt_cut = false;
+    for (auto& frame : recall_frames) {
+        if (excerpt_used + frame.tokens > excerpt_budget) {
+            excerpt_cut = true;
+            continue;
+        }
+        excerpt_used += frame.tokens;
+        selected.push_back(std::move(frame));
     }
-    result.record.excerpts_truncated = excerpt_start > 0;
-    if (excerpt_start < excerpts.size()) {
+    result.record.excerpts_truncated = excerpt_cut;
+    std::ranges::sort(selected, [](const RecallFrame& left, const RecallFrame& right) {
+        if (left.first_at != right.first_at) return left.first_at < right.first_at;
+        if (left.first_id != right.first_id) return left.first_id < right.first_id;
+        return left.chat_id < right.chat_id;
+    });
+    std::size_t excerpt_spent = 0;
+    if (!selected.empty()) {
         std::string section{kExcerptHeader};
         section += '\n';
-        for (std::size_t index = excerpt_start; index < excerpts.size(); ++index) {
-            const auto& hit = excerpts.at(index);
-            /* The line is the row's already — its provenance in front of its words or of their frame. */
-            section += fmt::format("- [{:%Y-%m-%d}] {}: {}\n", hit.message.created_at, role_of(hit.message.direction),
-                                   hit.message.text);
-            result.record.excerpt_message_ids.push_back(hit.message.message_id);
-            result.record.excerpt_scores.push_back(hit.score);
-            if (untrusted(hit.message)) ++result.record.fenced_blocks;
+        for (const auto& frame : selected) {
+            section += frame.text;
+            result.record.excerpt_message_ids.insert(result.record.excerpt_message_ids.end(), frame.ids.begin(),
+                                                     frame.ids.end());
+            result.record.excerpt_scores.push_back(frame.score);
+            result.record.fenced_blocks += frame.fenced;
         }
+        result.record.excerpt_frames_included = selected.size();
         result.record.excerpt_model = request.excerpt_model;
         result.messages.push_back(core::llm::ChatMessage{
             .role = "system", .content = std::move(section), .tool_calls = {}, .tool_call_id = {}});
         result.record.estimated_tokens += excerpt_used;
+        excerpt_spent = excerpt_used;
     }
 
     /* Facts, priority 4: what the store knows about him, one `key: value` line each, in the store's own order (newest
        updated first). The section takes what Recall's left and a line that does not fit ends it whole — a fact is
        never cut, and the rest are recorded as dropped. */
-    const std::size_t spent = excerpt_start < excerpts.size() ? used + excerpt_used : used;
+    const std::size_t spent = used + excerpt_spent;
     const std::size_t facts_room = PromptBudget::optional_tokens > spent ? PromptBudget::optional_tokens - spent : 0;
     const std::size_t facts_budget = std::min(PromptBudget::facts_tokens, facts_room);
     std::size_t facts_used = detail::estimate_tokens(kFactsHeader);

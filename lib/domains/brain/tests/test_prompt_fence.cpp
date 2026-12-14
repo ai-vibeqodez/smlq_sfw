@@ -61,11 +61,12 @@ core::MemoryMessage stored(core::MessageId id, std::string text, core::MessageKi
     return message;
 }
 
-core::SearchHit hit(core::MessageId id, std::string text, core::MessageKind kind, std::int64_t unix_seconds) {
-    core::SearchHit value;
-    value.message = stored(id, std::move(text), kind);
-    value.message.created_at = core::Timestamp{std::chrono::seconds{unix_seconds}};
+brain::PromptExcerpt hit(core::MessageId id, std::string text, core::MessageKind kind, std::int64_t unix_seconds) {
+    brain::PromptExcerpt value;
     value.score = 0.9F;
+    auto message = stored(id, std::move(text), kind);
+    message.created_at = core::Timestamp{std::chrono::seconds{unix_seconds}};
+    value.messages.push_back(std::move(message));
     return value;
 }
 

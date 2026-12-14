@@ -262,6 +262,90 @@ TEST_CASE("brain: the older messages reach the prompt as a bounded excerpt secti
     REQUIRE(r.llm->last_messages.at(2).content == "the car question");
 }
 
+/* A hit is read with its neighbouring turns; two windows that share one become one chronological dialogue, and the
+   Debug line records the frame and message counts without the words. */
+TEST_CASE("brain: a recall hit is read with its neighbouring dialogue", "[brain][llm][RULE-MEMORY-05][E2E-MEMORY-09]") {
+    btesting::LogCapture logs;
+    Rig r;
+    r.memory->history.push_back(stored(20, "the recent message", core::MessageDirection::incoming));
+    r.memory->hits.push_back({stored(9, "anchor one", core::MessageDirection::incoming), 0.9F});
+    r.memory->hits.push_back({stored(10, "anchor two", core::MessageDirection::outgoing), 0.8F});
+    r.memory->windows.push_back({9,
+                                 {stored(8, "earlier question", core::MessageDirection::incoming),
+                                  stored(9, "anchor one", core::MessageDirection::incoming),
+                                  stored(10, "anchor two", core::MessageDirection::outgoing)}});
+    r.memory->windows.push_back({10,
+                                 {stored(9, "anchor one", core::MessageDirection::incoming),
+                                  stored(10, "anchor two", core::MessageDirection::outgoing),
+                                  stored(11, "later answer", core::MessageDirection::outgoing)}});
+    auto brain = r.make_brain();
+    brain->start();
+    r.publish_and_settle(*brain, ping());
+
+    REQUIRE(r.memory->contexts.load() == 2);
+    REQUIRE(r.memory->anchors == std::vector<core::MessageId>{9, 10});
+    std::scoped_lock ll(r.llm->mu);
+    const auto& section = r.llm->last_messages.at(1).content;
+    REQUIRE(section.contains("Ранее в этом разговоре:"));
+    REQUIRE(section.find("earlier question") < section.find("anchor one"));
+    REQUIRE(section.find("anchor one") < section.find("anchor two"));
+    REQUIRE(section.find("anchor two") < section.find("later answer"));
+    REQUIRE(section.find("anchor one") == section.rfind("anchor one"));
+    const auto line = logs.line_containing(spdlog::level::debug, "brain: recall");
+    REQUIRE(line.contains("frames=1"));
+    REQUIRE(line.contains("selected=4"));
+    REQUIRE_FALSE(line.contains("anchor one"));
+    REQUIRE(r.llm->last_messages.at(2).content == "the recent message");
+}
+
+/* A failed window read keeps the bare hit and still answers: one Warn, the excerpt section, and no failed reply. */
+TEST_CASE("brain: a failed recall window keeps the bare hit", "[brain][llm][RULE-MEMORY-05]") {
+    btesting::LogCapture logs;
+    Rig r;
+    r.memory->history.push_back(stored(20, "the recent message", core::MessageDirection::incoming));
+    r.memory->hits.push_back({stored(9, "the only hit", core::MessageDirection::incoming), 0.9F});
+    r.memory->context_fail = true;
+    auto brain = r.make_brain();
+    brain->start();
+    r.publish_and_settle(*brain, ping());
+
+    REQUIRE(r.memory->contexts.load() == 1);
+    REQUIRE(r.telemetry->searches.load() == 1);
+    REQUIRE(r.telemetry->recall_searched.load() == 1);
+    REQUIRE(r.llm->reply_calls.load() == 1);
+    std::scoped_lock ll(r.llm->mu);
+    REQUIRE(r.llm->last_messages.size() == 4);
+    REQUIRE(r.llm->last_messages.at(1).content.contains("the only hit"));
+    const auto line = logs.line_containing(spdlog::level::warn, "brain: recall window failed");
+    REQUIRE(line.contains("message=9"));
+    REQUIRE(line.contains("code=storage_query_fail"));
+    REQUIRE(line.contains("keeping the hit"));
+    REQUIRE_FALSE(line.contains("the only hit"));
+}
+
+/* The search returns at most eight hits, and the expansion reads no more: the ninth and tenth never cost a window. */
+TEST_CASE("brain: recall expands at most the top eight hits", "[brain][llm][RULE-MEMORY-05]") {
+    Rig r;
+    r.memory->history.push_back(stored(100, "the recent message", core::MessageDirection::incoming));
+    for (core::MessageId id = 1; id <= 10; ++id) {
+        r.memory->hits.push_back({stored(id, "hit " + std::to_string(id), core::MessageDirection::incoming),
+                                  1.0F - (static_cast<float>(id) * 0.01F)});
+    }
+    auto brain = r.make_brain();
+    brain->start();
+    r.publish_and_settle(*brain, ping());
+
+    REQUIRE(r.memory->contexts.load() == 8);
+    REQUIRE(r.memory->anchors.size() == 8);
+    REQUIRE(r.memory->anchors.front() == 1);
+    REQUIRE(r.memory->anchors.back() == 8);
+    std::scoped_lock ll(r.llm->mu);
+    const auto& section = r.llm->last_messages.at(1).content;
+    REQUIRE(section.contains("hit 8\n"));
+    REQUIRE_FALSE(section.contains("hit 9"));
+    REQUIRE_FALSE(section.contains("hit 10"));
+}
+
 /* The gate reads the burst's last message and counts one decision: an ack, an emoji, punctuation, a three-character
    message and an empty one do not embed or search, and the reply is still generated with its window. */
 TEST_CASE("brain: a low-information turn skips recall", "[brain][llm][RULE-MEMORY-05][E2E-MEMORY-09]") {

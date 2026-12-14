@@ -83,7 +83,14 @@ struct PromptBudget {
     return core::MessageKind::text;
 }
 
-/* The persona text, the stored window (newest first, as the store returns it), the semantic hits, the facts the store
+/* One recalled dialogue frame: the anchor hit's cosine score and the neighbouring turns read around it. The frame is
+   the unit the builder selects and pays for, so a recalled message is read with what was said before and after it. */
+struct PromptExcerpt {
+    float score = 0.0F;
+    std::vector<core::MemoryMessage> messages;
+};
+
+/* The persona text, the stored window (newest first, as the store returns it), the recall frames, the facts the store
    recalled (newest-updated first), the approved style examples, the chat's mood label and the burst being answered — the
    last `current` message is the one replied to, the earlier ones are context. */
 struct PromptRequest {
@@ -91,7 +98,7 @@ struct PromptRequest {
        the builder only pays it in the fixed system cap. */
     std::string system_prompt;
     std::vector<core::MemoryMessage> history;
-    std::vector<core::SearchHit> excerpts;
+    std::vector<PromptExcerpt> excerpts;
     /* The model that produced the excerpt vectors; recorded so a log line says which space the scores belong to. */
     std::string excerpt_model;
     std::vector<core::UserFact> facts;
@@ -138,6 +145,8 @@ struct PromptRequest {
    message text is ever logged. */
 struct PromptRecord {
     std::vector<core::MessageId> selected_message_ids;
+    /* How many recall frames and how many of their messages reached the prompt, and the anchor's score per frame. */
+    std::size_t excerpt_frames_included = 0;
     std::vector<core::MessageId> excerpt_message_ids;
     std::vector<float> excerpt_scores;
     std::string excerpt_model;

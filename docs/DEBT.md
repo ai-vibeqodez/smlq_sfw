@@ -13,7 +13,7 @@ deleting the marker and regenerating this page in the same commit, so the row go
 | `illm_client.hpp` | `lib/core/include/core/llm/illm_client.hpp:91` | raw message text, no `search_document:`/`search_query:` prefix | a per-model prefix pair if recall quality binds. |
 | `config.cpp` | `lib/core/src/config/config.cpp:193` | the DOM and the file text keep unwiped secret copies | read the file in app or grant the edge |
 | `handler.hpp` | `lib/domains/brain/include/brain/handler.hpp:275` | a throw inside co_spawn strands its group count | make add transactional in aw::tpl. |
-| `turn_pipeline.hpp` | `lib/domains/brain/include/brain/turn_pipeline.hpp:296` | an absent nonce source frames with no nonce | a required parameter, a fixed source in every rig |
+| `turn_pipeline.hpp` | `lib/domains/brain/include/brain/turn_pipeline.hpp:302` | an absent nonce source frames with no nonce | a required parameter, a fixed source in every rig |
 | `attitude_engine.cpp` | `lib/domains/brain/src/character/attitude_engine.cpp:53` | the load and the write are two store calls, so two updates of one chat at the same instant lose one | Brain's one lane serialises a chat's turns; an update-and-return in the store when a second writer appears. |
 | `mood_engine.cpp` | `lib/domains/brain/src/character/mood_engine.cpp:61` | the load and the write are two store calls, so two updates of one chat at the same instant lose one | Brain's one lane serialises a chat's turns; an update-and-return in the store when a second writer appears. |
 | `token_budget.hpp` | `lib/domains/brain/src/prompt/token_budget.hpp:15` | a byte estimate, not a tokenizer | a SentencePiece model if the budget ever binds. |
@@ -38,7 +38,7 @@ deleting the marker and regenerating this page in the same commit, so the row go
 | `sqlite_audit_store.cpp` | `lib/infra/storage/src/sqlite_audit_store.cpp:6` | a busy wait blocks a pool thread | a storage thread if it ever starves the pool. |
 | `sqlite_deferred_turn_store.cpp` | `lib/infra/storage/src/sqlite_deferred_turn_store.cpp:6` | a busy wait blocks a pool thread | a storage thread if it ever starves the pool. |
 | `sqlite_memory_store.cpp` | `lib/infra/storage/src/sqlite_memory_store.cpp:6` | a busy wait blocks a pool thread | a storage thread if it ever starves the pool. |
-| `sqlite_memory_store.cpp` | `lib/infra/storage/src/sqlite_memory_store.cpp:279` | application-side cosine over the newest 32 rows | a vector extension or pgvector if the window binds. |
+| `sqlite_memory_store.cpp` | `lib/infra/storage/src/sqlite_memory_store.cpp:304` | application-side cosine over the newest 32 rows | a vector extension or pgvector if the window binds. |
 | `sqlite_note_store.cpp` | `lib/infra/storage/src/sqlite_note_store.cpp:154` | a LIKE scan, ASCII case-insensitive only | an FTS5 index if the scan or Russian case binds. |
 | `sqlite_web_store.cpp` | `lib/infra/storage/src/sqlite_web_store.cpp:204` | a 2,000-chunk cosine scan in the application per turn | a vector extension when the scan binds |
 | `web_content_source.cpp` | `lib/infra/web/src/web_content_source.cpp:46` | a document-relative redirect is refused, not merged | RFC 3986's merge, if a public site ever needs it |

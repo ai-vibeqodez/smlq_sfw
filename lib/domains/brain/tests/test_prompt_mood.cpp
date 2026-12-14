@@ -56,12 +56,13 @@ core::UserFact stored_fact(std::string key, std::string value) {
     return fact;
 }
 
-core::SearchHit hit(core::MessageId message_id, std::string text, core::MessageDirection direction,
-                    std::int64_t unix_seconds, float score) {
-    core::SearchHit value;
-    value.message = stored(message_id, std::move(text), direction);
-    value.message.created_at = core::Timestamp{std::chrono::seconds{unix_seconds}};
+brain::PromptExcerpt hit(core::MessageId message_id, std::string text, core::MessageDirection direction,
+                         std::int64_t unix_seconds, float score) {
+    brain::PromptExcerpt value;
     value.score = score;
+    auto message = stored(message_id, std::move(text), direction);
+    message.created_at = core::Timestamp{std::chrono::seconds{unix_seconds}};
+    value.messages.push_back(std::move(message));
     return value;
 }
 

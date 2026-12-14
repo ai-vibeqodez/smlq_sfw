@@ -51,6 +51,10 @@ struct EmptyMemoryStore final : core::IMemoryStore {
     similar_messages(core::TraceId, core::ChatId, std::string, std::vector<float>, std::size_t) override {
         co_return std::vector<core::SearchHit>{};
     }
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::vector<core::MemoryMessage>, core::Error>>
+    context_around(core::TraceId, core::ChatId, core::MessageId, std::size_t, std::size_t) override {
+        co_return std::vector<core::MemoryMessage>{};
+    }
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::size_t, core::Error>>
     remove_older_than(core::TraceId, core::Timestamp) override {
         co_return std::size_t{0};

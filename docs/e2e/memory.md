@@ -126,7 +126,7 @@ says otherwise, so the reply is byte-for-byte the model's text; a stored date is
     no older one; the model is never handed a truncated message
   - reply: one outbound message
 
-### E2E-MEMORY-09 — Recall is chat-scoped, the newest 32 rows and the top 8; a short message skips it
+### E2E-MEMORY-09 — Recall is chat-scoped, reads its best hits as dialogue and skips a short message
 - **Tag:** [auto-e2e] · drive=graph · source: RULE-MEMORY-05, [MEMORY § Recall](../MEMORY.md#recall)
 - **Setup:** graph on a fresh temp DB; before the turn the runner stores 40 messages in chat `1000` (ids `100`–`139`,
   one minute apart) and one in chat `301` (id `700`), each with an `embeddings` row of `model='nomic-embed-text-v1.5'`
@@ -136,10 +136,10 @@ says otherwise, so the reply is byte-for-byte the model's text; a stored date is
 - **Action:** the husband sends `message_id` `2009` (`date_` `1765001002`, text `напомни`) and then `message_id`
   `2013` (`date_` `1765001004`, text `ок`) into chat `1000`.
 - **Assert:**
-  - log: one `Debug` line `brain: recall … selected=8 model='nomic-embed-text-v1.5'` with `cut=false`, then one
+  - log: one `Debug` line `brain: recall … frames=1 selected=10 model='nomic-embed-text-v1.5'` with `cut=false`, then one
     `brain: recall skipped trace=… reason=low_information`
-  - action: the first completion request's excerpt section has exactly eight
-    `- [YYYY-MM-DD] user|assistant:` lines, one per id `108`–`115`, none from `100`–`107` or `116`–`139`, none from
+  - action: the first completion request's excerpt section has exactly ten
+    `- [YYYY-MM-DD] user|assistant:` lines, one per id `106`–`115`, none from `100`–`105` or `116`–`139`, none from
     chat `301`, in chronological order; the second has no `Ранее в этом разговоре:` section and still the window
   - metrics: `memory_search_hits_count += 1`; `memory_search_hits_sum += 8`; `memory_search_top_score_count += 1`;
     `recall_gate_total{status="searched"} += 1`; `recall_gate_total{status="skipped"} += 1`

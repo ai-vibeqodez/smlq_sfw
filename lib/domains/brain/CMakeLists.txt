@@ -25,6 +25,7 @@ aw_smlq_sfw__add_domain(brain
         src/turn/turn_pipeline.cpp
         src/turn/turn_pipeline_events.cpp
         src/turn/turn_pipeline_hearing.cpp
+        src/turn/turn_pipeline_recall.cpp
         src/turn/turn_pipeline_reply.cpp
         src/turn/turn_pipeline_seeing.cpp
         src/turn/turn_pipeline_tails.cpp

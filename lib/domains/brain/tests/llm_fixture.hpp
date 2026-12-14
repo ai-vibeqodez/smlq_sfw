@@ -92,10 +92,15 @@ struct FakeMemoryStore final : NullMemoryStore {
     std::vector<core::MemoryMessage> history;
     std::vector<core::SearchHit> hits;
     std::vector<core::UserFact> facts;
+    /* The windows the handler's expansion reads, one per anchor; an anchor with none falls back to its bare hit. */
+    std::vector<std::pair<core::MessageId, std::vector<core::MemoryMessage>>> windows;
+    std::vector<core::MessageId> anchors;
     bool fail = false;
     bool search_fail = false;
+    bool context_fail = false;
     std::atomic<int> reads{0};
     std::atomic<int> searches{0};
+    std::atomic<int> contexts{0};
 
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::vector<core::MemoryMessage>, core::Error>>
     recent(core::TraceId trace_id, core::ChatId, std::size_t) override {
@@ -112,6 +117,24 @@ struct FakeMemoryStore final : NullMemoryStore {
             co_return std::unexpected(core::Error{core::ErrorCode::storage_query_fail, "scripted", trace_id});
         }
         co_return hits;
+    }
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::vector<core::MemoryMessage>, core::Error>>
+    context_around(core::TraceId trace_id, core::ChatId chat_id, core::MessageId message_id, std::size_t,
+                   std::size_t) override {
+        ++contexts;
+        anchors.push_back(message_id);
+        if (context_fail) {
+            co_return std::unexpected(core::Error{core::ErrorCode::storage_query_fail, "scripted", trace_id});
+        }
+        for (const auto& [anchor, window] : windows)
+            if (anchor == message_id) co_return window;
+        for (const auto& hit : hits)
+            if (hit.message.chat_id == chat_id && hit.message.message_id == message_id)
+                co_return std::vector<core::MemoryMessage>{hit.message};
+        for (const auto& message : history)
+            if (message.chat_id == chat_id && message.message_id == message_id)
+                co_return std::vector<core::MemoryMessage>{message};
+        co_return std::vector<core::MemoryMessage>{};
     }
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::vector<core::UserFact>, core::Error>>
     facts_for(core::TraceId, core::ChatId, double, std::size_t) override {

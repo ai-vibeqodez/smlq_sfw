@@ -182,7 +182,7 @@ owns them, and the table names where each landed.
 | Task | Change | Lands |
 |---|---|---|
 | `123` | A low-information turn skips the recall embedding and section | [Memory](MEMORY.md#recall) |
-| `124` | A recalled message is read with its neighbouring turns | standalone |
+| `124` | A recalled message is read with its neighbouring turns | [Memory](MEMORY.md#recall) |
 | `125` | A short follow-up is rewritten into a standalone query before retrieval | standalone |
 | `126` | The fact extraction sees the keys it already has and reuses them | standalone |
 | `128` | A note is stored and found by keyword or meaning | [Tools](MEMORY.md#notes) |

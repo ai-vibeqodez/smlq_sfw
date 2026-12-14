@@ -7,6 +7,7 @@
 #include "core/storage/memory_store.hpp"
 
 #include "prompt/budget_prompt_builder.hpp"
+#include "prompt_fixture.hpp"
 #include "prompt/token_budget.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -21,53 +22,11 @@
 namespace brain = aw::smlq_sfw::brain;
 namespace core = aw::smlq_sfw::core;
 
-namespace {
-
-core::channel::IncomingMessage incoming(core::MessageId id, std::string text) {
-    core::channel::IncomingMessage message;
-    message.chat_id = 7;
-    message.message_id = id;
-    message.sender_user_id = 11;
-    message.text = std::move(text);
-    return message;
-}
-
-core::MemoryMessage stored(core::MessageId id, std::string text, core::MessageDirection direction) {
-    core::MemoryMessage message;
-    message.chat_id = 7;
-    message.message_id = id;
-    message.sender_user_id = direction == core::MessageDirection::outgoing ? 1 : 11;
-    message.direction = direction;
-    message.text = std::move(text);
-    return message;
-}
-
-/* `bytes` ASCII bytes: an estimate of exactly ceil(bytes / 3) tokens. */
-std::string text_of(std::size_t bytes, char fill = 'a') {
-    const std::string text(bytes, fill);
-    return text;
-}
-
-/* One stored fact, as the store hands it over: newest-updated first is the read's order, not the builder's. */
-core::UserFact stored_fact(std::string key, std::string value) {
-    core::UserFact fact;
-    fact.chat_id = 7;
-    fact.key = std::move(key);
-    fact.value = std::move(value);
-    fact.confidence = 0.9;
-    return fact;
-}
-
-core::SearchHit hit(core::MessageId message_id, std::string text, core::MessageDirection direction,
-                    std::int64_t unix_seconds, float score) {
-    core::SearchHit value;
-    value.message = stored(message_id, std::move(text), direction);
-    value.message.created_at = core::Timestamp{std::chrono::seconds{unix_seconds}};
-    value.score = score;
-    return value;
-}
-
-} // namespace
+using brain::testing::excerpt;
+using brain::testing::incoming;
+using brain::testing::stored;
+using brain::testing::stored_fact;
+using brain::testing::text_of;
 
 /* The numbers in docs/MEMORY.md § Prompt budget and docs/LLM.md: the prose and the code move together. */
 TEST_CASE("brain: the prompt budget is the documented one", "[brain][prompt]") {
@@ -171,11 +130,11 @@ TEST_CASE("brain: the excerpt section is chronological, capped and recorded", "[
     request.history.push_back(stored(20, "in the window", core::MessageDirection::incoming));
     request.current.push_back(incoming(21, "now"));
     request.excerpt_model = "nomic-embed-test";
-    request.excerpts.push_back(hit(9, "newer memory", core::MessageDirection::outgoing, 1765100000, 0.8F));
-    request.excerpts.push_back(hit(8, "older memory", core::MessageDirection::incoming, 1765000000, 0.9F));
+    request.excerpts.push_back(excerpt(9, "newer memory", core::MessageDirection::outgoing, 1765100000, 0.8F));
+    request.excerpts.push_back(excerpt(8, "older memory", core::MessageDirection::incoming, 1765000000, 0.9F));
     /* Both are already in the prompt, so neither is repeated in the section. */
-    request.excerpts.push_back(hit(20, "in the window", core::MessageDirection::incoming, 1765000000, 0.7F));
-    request.excerpts.push_back(hit(21, "now", core::MessageDirection::incoming, 1765100000, 0.7F));
+    request.excerpts.push_back(excerpt(20, "in the window", core::MessageDirection::incoming, 1765000000, 0.7F));
+    request.excerpts.push_back(excerpt(21, "now", core::MessageDirection::incoming, 1765100000, 0.7F));
 
     const auto result = builder.build(request);
     REQUIRE(result.messages.size() == 4); /* persona, excerpt section, window, current */
@@ -186,6 +145,7 @@ TEST_CASE("brain: the excerpt section is chronological, capped and recorded", "[
     REQUIRE(section.contains("- [2025-12-06] user: older memory"));
     REQUIRE(section.contains("- [2025-12-07] assistant: newer memory"));
     REQUIRE(section.find("older memory") < section.find("newer memory"));
+    REQUIRE(result.record.excerpt_frames_included == 2);
     REQUIRE(result.record.excerpt_message_ids == std::vector<core::MessageId>{8, 9});
     REQUIRE(result.record.excerpt_scores == std::vector<float>{0.9F, 0.8F});
     REQUIRE(result.record.excerpt_model == "nomic-embed-test");
@@ -193,23 +153,58 @@ TEST_CASE("brain: the excerpt section is chronological, capped and recorded", "[
     REQUIRE(result.record.estimated_tokens > 0);
 }
 
-/* The section is capped at 2,200 tokens and cut from the oldest end by whole messages, like the window: the two
-   newest excerpts fit and the oldest is dropped whole, recorded as the cut. */
-TEST_CASE("brain: the excerpt section is cut oldest-first by whole messages", "[brain][prompt]") {
+/* The section is capped at 2,200 tokens and selects whole frames by anchor score: the best two fit and the
+   lowest-scored is dropped whole, recorded as the cut. */
+TEST_CASE("brain: the excerpt section is capped by anchor score and whole frames", "[brain][prompt]") {
     brain::BudgetPromptBuilder builder;
     brain::PromptRequest request;
     request.system_prompt = "s";
     request.current.push_back(incoming(21, "now"));
-    request.excerpts.push_back(hit(1, text_of(2400, 'a'), core::MessageDirection::incoming, 1000, 0.9F));
-    request.excerpts.push_back(hit(2, text_of(2400, 'b'), core::MessageDirection::incoming, 2000, 0.8F));
-    request.excerpts.push_back(hit(3, text_of(2400, 'c'), core::MessageDirection::incoming, 3000, 0.7F));
+    request.excerpts.push_back(excerpt(1, text_of(2400, 'a'), core::MessageDirection::incoming, 1000, 0.9F));
+    request.excerpts.push_back(excerpt(2, text_of(2400, 'b'), core::MessageDirection::incoming, 2000, 0.8F));
+    request.excerpts.push_back(excerpt(3, text_of(2400, 'c'), core::MessageDirection::incoming, 3000, 0.7F));
 
     const auto result = builder.build(request);
     REQUIRE(result.record.excerpts_truncated);
-    REQUIRE(result.record.excerpt_message_ids == std::vector<core::MessageId>{2, 3});
+    REQUIRE(result.record.excerpt_message_ids == std::vector<core::MessageId>{1, 2});
+    REQUIRE(result.messages.at(1).content.contains(text_of(2400, 'a')));
     REQUIRE(result.messages.at(1).content.contains(text_of(2400, 'b')));
-    REQUIRE(result.messages.at(1).content.contains(text_of(2400, 'c')));
-    REQUIRE(!result.messages.at(1).content.contains(text_of(2400, 'a')));
+    REQUIRE(!result.messages.at(1).content.contains(text_of(2400, 'c')));
+    REQUIRE(brain::detail::estimate_tokens(result.messages.at(1).content) <=
+            brain::PromptBudget::memory_excerpts_tokens);
+}
+
+/* Two windows that share a turn are one recalled dialogue: the overlap is not repeated, the frame takes its best
+   anchor's score, and the lines are chronological user/assistant turns. */
+TEST_CASE("brain: overlapping recall frames merge into one dialogue", "[brain][prompt][RULE-MEMORY-05]") {
+    brain::BudgetPromptBuilder builder;
+    brain::PromptRequest request;
+    request.system_prompt = "s";
+    request.current.push_back(incoming(21, "now"));
+    const auto turn = [](core::MessageId id, std::string text, core::MessageDirection direction, std::int64_t seconds) {
+        auto message = stored(id, std::move(text), direction);
+        message.created_at = core::Timestamp{std::chrono::seconds{seconds}};
+        return message;
+    };
+    brain::PromptExcerpt first;
+    first.score = 0.7F;
+    first.messages.push_back(turn(8, "earlier question", core::MessageDirection::incoming, 1765000000));
+    first.messages.push_back(turn(9, "middle answer", core::MessageDirection::outgoing, 1765000001));
+    brain::PromptExcerpt second;
+    second.score = 0.9F;
+    second.messages.push_back(turn(9, "middle answer", core::MessageDirection::outgoing, 1765000001));
+    second.messages.push_back(turn(10, "later follow-up", core::MessageDirection::incoming, 1765000002));
+    request.excerpts.push_back(first);
+    request.excerpts.push_back(second);
+
+    const auto result = builder.build(request);
+    REQUIRE(result.record.excerpt_frames_included == 1);
+    REQUIRE(result.record.excerpt_message_ids == std::vector<core::MessageId>{8, 9, 10});
+    REQUIRE(result.record.excerpt_scores == std::vector<float>{0.9F});
+    REQUIRE(result.messages.at(1).content == "Ранее в этом разговоре:\n"
+                                             "- [2025-12-06] user: earlier question\n"
+                                             "- [2025-12-06] assistant: middle answer\n"
+                                             "- [2025-12-06] user: later follow-up\n");
 }
 
 /* The window is cut by whole messages, oldest first, at its own 2,000-token ceiling: the two newest fit, the third
@@ -292,7 +287,7 @@ TEST_CASE("brain: the prompt carries the known facts as one system section", "[b
     request.system_prompt = "s";
     request.history.push_back(stored(20, "in the window", core::MessageDirection::incoming));
     request.current.push_back(incoming(21, "now"));
-    request.excerpts.push_back(hit(9, "older memory", core::MessageDirection::incoming, 1765100000, 0.8F));
+    request.excerpts.push_back(excerpt(9, "older memory", core::MessageDirection::incoming, 1765100000, 0.8F));
     request.facts.push_back(stored_fact("favourite_drink", "зелёный чай"));
     request.facts.push_back(stored_fact("occupation", "инженер"));
 
@@ -338,8 +333,8 @@ TEST_CASE("brain: the facts section is capped at 600 tokens and the rest are dro
 }
 
 /* Priority 4: the window and Recall's section are filled first, so what is left of the shared 4,392 is what the facts
-   get. The window takes its full 2,000 and the excerpts 2,016, leaving 376 of the facts' own 600 — ten lines of 36
-   tokens rather than the sixteen the full cap would hold. A later phase fills up the budget the same way. */
+   get. The window takes its full 2,000 and the rendered frames 2,030, leaving 362 of the facts' own 600 — nine lines
+   of 36 tokens rather than the sixteen the full cap would hold. A later phase fills up the budget the same way. */
 TEST_CASE("brain: the facts section is filled after the window and the excerpts", "[brain][prompt]") {
     brain::BudgetPromptBuilder builder;
     brain::PromptRequest request;
@@ -347,8 +342,8 @@ TEST_CASE("brain: the facts section is filled after the window and the excerpts"
     request.history.push_back(stored(2, text_of(3000, 'b'), core::MessageDirection::incoming));
     request.history.push_back(stored(1, text_of(3000, 'a'), core::MessageDirection::incoming));
     request.current.push_back(incoming(21, "now"));
-    request.excerpts.push_back(hit(9, text_of(3000, 'y'), core::MessageDirection::outgoing, 1765100000, 0.8F));
-    request.excerpts.push_back(hit(8, text_of(3000, 'x'), core::MessageDirection::incoming, 1765000000, 0.9F));
+    request.excerpts.push_back(excerpt(9, text_of(3000, 'y'), core::MessageDirection::outgoing, 1765100000, 0.8F));
+    request.excerpts.push_back(excerpt(8, text_of(3000, 'x'), core::MessageDirection::incoming, 1765000000, 0.9F));
     for (std::size_t index = 0; index < brain::PromptBudget::facts_limit; ++index) {
         request.facts.push_back(stored_fact(fmt::format("k{}", index), text_of(100, 'v')));
     }
@@ -356,7 +351,7 @@ TEST_CASE("brain: the facts section is filled after the window and the excerpts"
     const auto result = builder.build(request);
     REQUIRE(result.messages.size() == 6); /* persona, excerpts, facts, the two window turns, current */
     REQUIRE(result.record.facts_truncated);
-    REQUIRE(result.record.facts_included == 10);
+    REQUIRE(result.record.facts_included == 9);
     REQUIRE(brain::detail::estimate_tokens(result.messages.at(2).content) <= brain::PromptBudget::facts_tokens);
 }
 
@@ -381,7 +376,7 @@ TEST_CASE("brain: the approved profile's persona and examples are the prompt's s
     request.system_prompt = "ты — одобренный голос";
     request.history.push_back(stored(20, "in the window", core::MessageDirection::incoming));
     request.current.push_back(incoming(21, "now"));
-    request.excerpts.push_back(hit(9, "older memory", core::MessageDirection::incoming, 1765100000, 0.8F));
+    request.excerpts.push_back(excerpt(9, "older memory", core::MessageDirection::incoming, 1765100000, 0.8F));
     request.facts.push_back(stored_fact("occupation", "инженер"));
     request.style_examples.push_back({.text = "Пример раз.", .mood = {}});
     request.style_examples.push_back({.text = "Пример два.", .mood = {}});
@@ -469,12 +464,12 @@ TEST_CASE("brain: the personality section is dropped when the earlier sections s
     request.history.push_back(stored(2, text_of(3000, 'b'), core::MessageDirection::incoming));
     request.history.push_back(stored(1, text_of(3000, 'a'), core::MessageDirection::incoming));
     request.current.push_back(incoming(21, "now"));
-    request.excerpts.push_back(hit(9, text_of(3000, 'y'), core::MessageDirection::outgoing, 1765100000, 0.8F));
-    request.excerpts.push_back(hit(8, text_of(3000, 'x'), core::MessageDirection::incoming, 1765000000, 0.9F));
+    request.excerpts.push_back(excerpt(9, text_of(3000, 'y'), core::MessageDirection::outgoing, 1765100000, 0.8F));
+    request.excerpts.push_back(excerpt(8, text_of(3000, 'x'), core::MessageDirection::incoming, 1765000000, 0.9F));
     for (std::size_t index = 0; index < brain::PromptBudget::facts_limit; ++index) {
         request.facts.push_back(stored_fact(fmt::format("k{}", index), text_of(100, 'v')));
     }
-    request.style_examples.push_back({.text = "Пример.", .mood = {}});
+    request.style_examples.push_back({.text = text_of(300), .mood = {}});
 
     const auto result = builder.build(request);
     REQUIRE(result.messages.size() == 6); /* persona, excerpts, facts, the two window turns, current */

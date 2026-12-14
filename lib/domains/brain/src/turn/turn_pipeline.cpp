@@ -318,7 +318,7 @@ aw::tpl::threading::tasks::Task<void> TurnPipeline::run(TurnInput input, aw::tpl
     /* Recall: the query is embedded first, then the chat's newest embedded messages are ranked against it. Both are
        best-effort — a failure is one Warn and one counter and the reply simply goes out without older context. The
        embedding is kept: the Web section below searches by the same vector, so the embedding server is asked once. */
-    std::vector<core::SearchHit> excerpts;
+    std::vector<PromptExcerpt> excerpts;
     std::string excerpt_model;
     std::optional<core::llm::EmbeddingResponse> query_embedding;
     if (recall_worthwhile && history && !history->empty()) {
@@ -339,8 +339,8 @@ aw::tpl::threading::tasks::Task<void> TurnPipeline::run(TurnInput input, aw::tpl
                         const auto best = std::ranges::max_element(*hits, {}, &core::SearchHit::score);
                         telemetry_->observe_memory_search_top_score(static_cast<double>(best->score));
                     }
-                    excerpts = std::move(*hits);
                     excerpt_model = embedding->model;
+                    excerpts = co_await expand_recall(trace, chat_id, std::move(*hits));
                 } else {
                     tel::Warn("brain: recall search failed trace={} chat={} code={} — answering without it", trace,
                               chat_id, hits.error().code_name());
@@ -451,10 +451,11 @@ aw::tpl::threading::tasks::Task<void> TurnPipeline::run(TurnInput input, aw::tpl
     if (prompt.record.fenced_blocks > 0) {
         tel::Debug("brain: prompt fenced trace={} blocks={}", trace, prompt.record.fenced_blocks);
     }
-    if (!prompt.record.excerpt_message_ids.empty() || prompt.record.excerpts_truncated) {
-        tel::Debug("brain: recall trace={} selected={} model='{}' scores=[{}] cut={}", trace,
-                   prompt.record.excerpt_message_ids.size(), prompt.record.excerpt_model,
-                   fmt::join(prompt.record.excerpt_scores, ", "), prompt.record.excerpts_truncated);
+    if (prompt.record.excerpt_frames_included > 0 || prompt.record.excerpts_truncated) {
+        tel::Debug("brain: recall trace={} frames={} selected={} model='{}' scores=[{}] cut={}", trace,
+                   prompt.record.excerpt_frames_included, prompt.record.excerpt_message_ids.size(),
+                   prompt.record.excerpt_model, fmt::join(prompt.record.excerpt_scores, ", "),
+                   prompt.record.excerpts_truncated);
     }
     /* Counted after the cuts: the metric is what the model was actually told, not what the store offered. The record
        stays a number — the store's own Debug line is what names a key. */

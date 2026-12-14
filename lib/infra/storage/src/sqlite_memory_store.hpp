@@ -43,6 +43,9 @@ public:
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::vector<core::SearchHit>, core::Error>>
     similar_messages(core::TraceId trace_id, core::ChatId chat_id, std::string model, std::vector<float> query,
                      std::size_t limit) override;
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::vector<core::MemoryMessage>, core::Error>>
+    context_around(core::TraceId trace_id, core::ChatId chat_id, core::MessageId message_id, std::size_t before,
+                   std::size_t after) override;
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::size_t, core::Error>>
     remove_older_than(core::TraceId trace_id, core::Timestamp cutoff) override;
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<void, core::Error>>
@@ -98,6 +101,10 @@ private:
                                                                         core::ChatId chat_id, const std::string& model,
                                                                         const std::vector<float>& query,
                                                                         std::size_t limit);
+    std::expected<std::vector<core::MemoryMessage>, core::Error> context_now(const core::TraceId& trace_id,
+                                                                             core::ChatId chat_id,
+                                                                             core::MessageId message_id,
+                                                                             std::size_t before, std::size_t after);
     std::expected<std::size_t, core::Error> remove_now(const core::TraceId& trace_id, core::Timestamp cutoff);
     std::expected<void, core::Error> upsert_fact_now(const core::TraceId& trace_id, const core::UserFact& fact);
     std::expected<std::vector<core::UserFact>, core::Error>
@@ -140,6 +147,10 @@ private:
                                                                                      const std::string& model,
                                                                                      const std::vector<float>& query,
                                                                                      std::size_t limit);
+
+    /* One message row from the common projection (chat, id, sender, direction, text, date, source, kind). */
+    [[nodiscard]] std::expected<core::MemoryMessage, core::Error>
+    message_from_row(sqlite3_stmt* stmt, const core::TraceId& trace_id, std::string_view what);
 
     /* The one place a SQLite failure becomes a `core::Error`: it classifies the code, logs the line and counts
        `sqlite_errors_total`. The caller still reports the operation's own outcome. */

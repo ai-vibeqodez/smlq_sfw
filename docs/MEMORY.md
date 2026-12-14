@@ -22,7 +22,8 @@ the conversation in clear text, and a 0700 directory is what keeps it private on
 configured once: WAL (a reader never blocks the writer), foreign keys, `busy_timeout=5000`, and one statement at a
 time behind a mutex, so the same thread never runs two statements at once. The read surface is
 `IMemoryStore::recent` (newest first), `IMemoryStore::similar_messages` (the semantic search),
-`IMemoryStore::facts_for` (the facts at or above a confidence floor, newest first),
+`IMemoryStore::context_around` (one recalled anchor with its same-chat neighbouring turns), `IMemoryStore::facts_for`
+(the facts at or above a confidence floor, newest first),
 `IMemoryStore::current_personality` (the newest approved profile with its examples),
 `IMemoryStore::mood_state` (one chat's mood, or none), `IMemoryStore::attitude` (one contact's standing, or none),
 `IMemoryStore::notes_matching` (a chat's notes by keyword,
@@ -577,8 +578,9 @@ The reply prompt is the **persona**, the **semantic excerpts** the store recalle
 **approved style examples**, the **newest stored window** of the chat and the **current message**, built by
 `brain::BudgetPromptBuilder` behind `brain::IPromptBuilder`. The persona is the loaded profile's `system_prompt`, or
 `llm.system_prompt` while no version was approved; the fixed system cap pays it, so a long approved text is cut at
-1,200 tokens like the setting was. The handler reads the store and hands the builder the window, the hits, the facts,
-the examples, the mood label and the burst, so the builder is pure: no I/O, one deterministic answer. The window is
+1,200 tokens like the setting was. The handler reads the store and hands the builder the window, the recall frames
+(each hit's dialogue window), the facts, the examples, the mood label and the burst, so the builder is pure: no I/O, one
+deterministic answer. The window is
 the newest 24 messages (`recent_message_limit`) and is cut **oldest first, by whole messages**; a message that does not
 fit is dropped whole, never cut mid-sentence, and the drop is recorded in the prompt record along with the ids that
 were selected and the token estimate. A stored media message is rendered with its provenance — `[voice note] `,
@@ -606,8 +608,11 @@ words, instead of a generation over nothing: no reply is retried, both tails are
 and the sentence is rendered like every reply. Neither the transcript, nor the description, nor the bytes, nor
 Telegram's file handle ever reaches a log or a metric label
 ([Event flow § A message, end to end](EVENT_FLOW.md#a-message-end-to-end)). The excerpt section is one `system` message after the persona,
-`Ранее в этом разговоре:` followed by one `- [YYYY-MM-DD] user|assistant: text` line per excerpt, chronological; it
-is cut the same way and its ids, scores, model and cut flag are recorded too ([§ Recall](#recall)). The facts section
+`Ранее в этом разговоре:` followed by the selected frames as chronological `- [YYYY-MM-DD] user|assistant: text` lines.
+A frame is the anchor and its neighbouring turns; overlapping frames of one chat merge, and messages already in the
+recent window or burst are not repeated (a frame left with none is skipped). Selection is by the best anchor's score,
+best first, and a frame is kept whole under the 2,200 tokens; the record carries the frame count, message ids, anchor
+scores, model and cut flag ([§ Recall](#recall)). The facts section
 follows it — `Что я знаю о собеседнике:` and one `key: value` line per fact, in the store's newest-updated-first order,
 cut by whole facts with the count that reached the prompt and the cut flag in the record ([§ Facts](#facts)). Web's
 section follows the facts, priority 5 — `Из интернета по теме разговора:` and one entry per page, `- {source address}`
@@ -756,14 +761,22 @@ chats' material cannot meet in one prompt ([RULE-ACCESS-09](DOMAIN_RULES.md)); t
 shared knowledge and are the one section outside that scope. The embedding has a 2 s connect and a 10 s
 total deadline, and its own worker pool, so a stalled embedding server never takes a reply thread.
 
-The excerpt section is capped at 2,200 tokens inside the shared budget and cut oldest-first by whole messages. A hit
-already in the recent window or the burst is not repeated. A searched turn whose search returned at least one hit
-observes the best hit's cosine in `memory_search_top_score`; a failed or empty search reports none.
+After the search, each hit is read with its dialogue window through `IMemoryStore::context_around`: the anchor and
+at most two turns before and after it in the same chat, chronological by `(created_at, message_id)`, and the top 8 hits
+at most are expanded. Overlapping windows of one chat merge into one frame; a failed window read is one `Warn` and
+keeps the bare hit, and an anchor retention removed contributes no frame. The frames are selected whole by their best
+anchor's score — best first, because the score is why the search ran — rendered chronologically, and capped at 2,200
+tokens inside the shared budget. A message already in the recent window or burst is not repeated, and a frame left
+with none is skipped. The prompt record carries the frame count, message ids, anchor scores, model and cut flag. A
+searched turn whose search returned at least one hit observes the best hit's cosine in `memory_search_top_score`; a
+failed or empty search reports none.
 
 ### Recall failures
 
 - An embedding or search failure is one `Warn` and one `embedding_requests_total` increment; the reply goes out
   without the section.
+- A failed window read after a hit is one `Warn` naming the trace, chat, anchor id and code; the bare hit stays and
+  the reply goes out with that frame.
 - `embedding_dimension_mismatch` (304) is the server answering a vector of another size; the metric label is
   `dimension_mismatch`, because that is the failure an operator fixes in config.
 - A stored vector from another model or dimension, a BLOB of the wrong length or a non-finite component is skipped in
@@ -938,7 +951,7 @@ tables are the channel's own — it asks `core::IAuditStore` and never `IMemoryS
 
 `lib/infra/storage/tests/storage_test.cpp` pins the migration and its rollback/down round trip, dedupe, newest window,
 retention, the date text, the bounded semantic search (ranking, chat scope, the 32-row window, model and dimension
-skips) and the facts store (the `(chat_id, key)` upsert, the higher-confidence rule, the read's floor and order, and
+skips), the recall window (chronology, both boundaries, chat scope and a missing anchor) and the facts store (the `(chat_id, key)` upsert, the higher-confidence rule, the read's floor and order, and
 the confidence bounds); `notes_store_test.cpp` the notes' own migration and its `down`, save and read, the
 keyword escaping and the ASCII case rule, the semantic ranking and its skips, chat scope, the 500-note ceiling, the
 text bound and the vector cascade; `web_store_test.cpp` the two web migrations and their `down`, the dedup insert and
@@ -960,8 +973,9 @@ fractional return toward it, the clamps at every bound, one write per update, th
 persisted row across an engine reload, the Warn for a row this build cannot use and the two counters;
 `lib/domains/brain/tests/test_mood_delta.cpp` the proposal's request (schema, bound, output reserve, the burst), a
 delta that moves the state, the clamp, every refused answer, the failed, cancelled and unstored calls, and the tail's
-order behind the facts; `lib/domains/brain/tests/test_prompt.cpp` the budget, the estimator, every cut, the excerpt
-section and the facts and personality sections' caps, priorities and whole-item cuts; `test_prompt_media.cpp` the
+order behind the facts; `lib/domains/brain/tests/test_prompt.cpp` the budget, the estimator, every cut, the recall
+frames' merge, formatting, score selection, whole-frame cap and record, and the facts and personality sections' caps,
+priorities and whole-item cuts; `test_prompt_media.cpp` the
 provenance prefix in the window and the recall frame, the typed message it leaves untouched, the message being answered
 from its description behind its image's word, a description that paints no message without an image, and the cut behind
 the provenance line and inside the frame; `test_prompt_fence.cpp` the sanitizing (the control tokens, the escaping
@@ -979,7 +993,8 @@ reply when both reads fail;
 section's label, its three-instruction bound, the style-only rule, the neutral label adding nothing and the priority-7
 drop; `test_llm.cpp` the one reply per burst, the read-failure
 path, the recall gate (an ack, emoji, punctuation or a three-character message skips; four letters or digits search),
-the recall query, the failed-embedding/search path and the window and facts a skipped turn still carries;
+the recall query, the expanded dialogue and merge, the eight-read bound, a failed window keeping the bare hit, the
+failed-embedding/search path and the window and facts a skipped turn still carries;
 `test_hearing.cpp` the note's transcript reaching the
 prompt behind its provenance, the download asked by Telegram's handle and the `audio/ogg` the transcriber is given, the
 one `MediaTextEvent` a success publishes (and the none a failure does), the fallback sentence instead of a generation,
