@@ -112,6 +112,10 @@ public:
     /* One TDLib flood wait the channel honoured: the server named a delay and the operation was not sent again before
        it ended. The delay's length is the server's and is never a label. */
     virtual void flood_wait() {}
+    /* The confirmation nonces the store swept because they lapsed unused — the count is its answer to the open that
+       swept them. A nonce nobody repeats is never consumed, so the sweep is the one moment its expiry is visible at
+       all; no nonce, operation or target is a label. */
+    virtual void confirmation_expired(std::size_t /*swept*/) {}
     /* One image-generation request, by what became of it: a picture, a failed job, an output not taken or a job past
        its deadline. The counter is how an unavailable image service or a refused template is noticed at all. */
     virtual void image_generation(ImageGenerationStatus /*status*/) {}

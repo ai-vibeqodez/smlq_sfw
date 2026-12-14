@@ -19,6 +19,7 @@
 
 #include <aw/tpl/threading/tasks/task.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <optional>
@@ -89,8 +90,9 @@ public:
     IAuditStore& operator=(const IAuditStore&) = delete;
 
     /* Stores one confirmation, sweeping the expired rows already there first, so an abandoned nonce lives no longer
-       than its expiry plus one second step. */
-    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<void, Error>>
+       than its expiry plus one second step. The answer is how many expired rows that sweep removed — 0 in the ordinary
+       case — because a nonce nobody repeats is never consumed: the sweep is the one moment its lapse is observable. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<std::size_t, Error>>
     open(PendingConfirmation confirmation) = 0;
 
     /* Consumes the nonce once, and only for the step it was issued for: `true` when it was open, names this operation

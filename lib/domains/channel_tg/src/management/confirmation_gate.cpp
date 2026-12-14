@@ -31,7 +31,8 @@ core::ManagementResponse refused(core::ErrorCode code, std::optional<core::Confi
 }
 
 /* The command's own shape, before the store is asked anything: a field a later phase could leave unset, a key that is
-   not the bounded token, and a target with no id are all `invalid_operation` — nothing is audited, consumed or sent. */
+   not the bounded token, a target with no id and a message operation naming a chat the owner did not type the command in
+   are all `invalid_operation` — nothing is audited, consumed or sent. */
 std::optional<core::ErrorCode> malformed(const core::ManagementCommand& call) {
     if (call.actor <= 0 || !core::is_trace_id(call.trace_id)) return core::ErrorCode::invalid_operation;
     if (call.idempotency_key.empty() || call.idempotency_key.size() > kMaxIdempotencyKey) {
@@ -43,6 +44,18 @@ std::optional<core::ErrorCode> malformed(const core::ManagementCommand& call) {
         /* A bulk import is the one operation whose target is the list itself, before Telegram resolves anyone in it;
            every other operation names its user. */
         return core::ErrorCode::invalid_operation;
+    }
+    if (core::is_message_op(call.op)) {
+        /* A message operation acts inside the chat the owner's command came from, and nowhere else: `target` is that
+           chat for every operation but a forward, whose messages are read from the trigger chat and land in `target`.
+           Another chat named as the one it acts in is refused here, before a nonce is opened or a row claimed, so an
+           owner command can neither read nor change a chat it was not typed in. */
+        if (call.trigger_chat_id <= 0 || call.target.kind != core::ManagementTarget::Kind::chat) {
+            return core::ErrorCode::invalid_operation;
+        }
+        if (call.op != core::ManagementOp::forward_messages && call.target.id != call.trigger_chat_id) {
+            return core::ErrorCode::invalid_operation;
+        }
     }
     return std::nullopt;
 }
@@ -112,9 +125,11 @@ aw::tpl::threading::tasks::Task<core::ManagementResponse> ConfirmationGate::run(
                                               .expires_at = at + core::kConfirmationTtl,
                                               .created_at = at};
             const core::Confirmation issued{.nonce = pending.nonce, .expires_at = pending.expires_at};
-            if (auto opened = co_await store_->open(std::move(pending)); !opened) {
-                co_return unresolved(call, opened.error());
-            }
+            auto opened = co_await store_->open(std::move(pending));
+            if (!opened) co_return unresolved(call, opened.error());
+            /* The store swept the nonces that went stale since the last one was opened: the only moment an unused
+               confirmation's lapse is visible, since nobody consumes what nobody repeats. */
+            if (*opened > 0) telemetry_->confirmation_expired(*opened);
             telemetry_->management_op(call.op, core::ManagementStatus::refused);
             tel::Info("channel: management confirmation opened trace_id={} op={} target={}:{} ttl_seconds={} — "
                       "nothing runs until the owner repeats the command",

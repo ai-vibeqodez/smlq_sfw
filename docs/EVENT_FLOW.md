@@ -428,7 +428,10 @@ call carrying it consumes it once and proceeds. An expired, already consumed or 
 the operation runs, its outcome is written into the claimed row (`applied`, or `failed` with the operation's own code),
 and the answer is the same status. A store that cannot claim, consume or finish answers the operation `failed` with the
 store's code — a destructive call never looks applied past an audit it could not write. The operation's own time is
-`management_latency_seconds{op}`, its answer is `management_ops_total{op,status}`, and a replay moves neither.
+`management_latency_seconds{op}`, its answer is `management_ops_total{op,status}` — or `message_ops_total{op,status}` for
+one of the five message operations, which the same gate answers — and a replay moves neither. A confirmation nobody
+repeats is never consumed, so its lapse is counted where it becomes visible: `confirmation_expiry_total` moves by the
+rows the next confirmation's opening swept.
 
 The seam's reads — `get_user`, `get_chat` and `get_contacts` — take no gate step, because nothing changes: each is one
 bounded answer as a `core::ContactInfo` or `core::channel::ChatInfo`, at most `kMaxContacts` of them, with no row and no
@@ -444,6 +447,23 @@ row. The photo is the bounded transfer a photo send makes — one local file und
 TDLib's one request with `is_public` false — so a profile change is one operation with one answer, never an upload a
 caller then points something at. The row and the log carry the operation, the `profile:0` target and the result; the
 username, the bio and the file's path and bytes are in neither.
+
+A chat's messages are five more operations of the same path: `pin_message`, `delete_messages`, `edit_message_text`,
+`forward_messages` and `send_message`, one `pinChatMessage`, `deleteMessages`, `editMessageText`, `forwardMessages` or
+`sendMessage` request each. Each acts inside the chat the owner's command came from — carried as the command's
+`trigger_chat_id` — and the gate refuses a command naming another chat as the one it acts in with `invalid_operation`
+before a nonce is opened or a row claimed, so an owner command can neither read nor change a chat it was not typed in. A
+forward is the one operation whose target is a different chat: its messages are read from the trigger chat and land in
+the chat the command names, which is the chat its row records. A confirmation is bound to the operation and the chat the
+row names, not to the ids — the repeated command carries those again, as it carries a contact's phone number — so the
+confirmed step is "this operation on this chat", the granularity the confirmation row's own columns have.
+
+Deleting, rewriting and forwarding are destructive and so confirmed; pinning and sending are the owner's own reversible
+writes and run on the one command. The ids and the text are checked before anything is built — one to `kMaxMessageIds`
+real message ids, a non-empty text inside Telegram's own 4096-character bound counted in code points — and a value it
+would refuse is `invalid_operation`, one `Warn` naming the field and never the words, recorded `failed` in the
+operation's row. A delete is Telegram's delete-for-everyone, and the row and the log carry the chat and the operation; a
+message's text, its sender and its content are in neither, and the send's text exists only in its request.
 
 ## A web document
 

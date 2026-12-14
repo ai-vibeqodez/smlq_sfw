@@ -7,6 +7,7 @@
 
 #include "core/storage/audit_store.hpp"
 
+#include <cstddef>
 #include <expected>
 #include <optional>
 #include <string>
@@ -27,14 +28,14 @@ public:
     std::vector<core::AuditRecord> rows;
     Step fail = Step::none;
 
-    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<void, core::Error>>
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::size_t, core::Error>>
     open(core::PendingConfirmation confirmation) override {
         if (fail == Step::open) co_return std::unexpected(failure("open", confirmation.trace_id));
-        std::erase_if(confirmations, [&confirmation](const core::PendingConfirmation& row) {
+        const auto swept = std::erase_if(confirmations, [&confirmation](const core::PendingConfirmation& row) {
             return row.expires_at <= confirmation.created_at;
         });
         confirmations.push_back(std::move(confirmation));
-        co_return std::expected<void, core::Error>{};
+        co_return swept;
     }
 
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<bool, core::Error>>

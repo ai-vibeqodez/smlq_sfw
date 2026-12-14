@@ -41,6 +41,11 @@ enum class ManagementOp : std::uint8_t {
     set_username,
     set_bio,
     set_profile_photo,
+    pin_message,
+    delete_messages,
+    edit_message_text,
+    forward_messages,
+    send_message,
 };
 
 /* The one spelling of each operation, shared by the metric label, the audit row and a log line. */
@@ -62,18 +67,54 @@ enum class ManagementOp : std::uint8_t {
         return "set_bio";
     case ManagementOp::set_profile_photo:
         return "set_profile_photo";
+    case ManagementOp::pin_message:
+        return "pin_message";
+    case ManagementOp::delete_messages:
+        return "delete_messages";
+    case ManagementOp::edit_message_text:
+        return "edit_message_text";
+    case ManagementOp::forward_messages:
+        return "forward_messages";
+    case ManagementOp::send_message:
+        return "send_message";
     }
     return "unknown";
 }
 
+/* Whether an operation acts on a chat's messages rather than on the account's own lists and profile. The five are the
+   Messages phase's, and the difference is a contract's: each names messages and the chat the owner's command came from,
+   while the account's own operations name a user or the profile and no chat at all. */
+[[nodiscard]] constexpr bool is_message_op(ManagementOp op) noexcept {
+    switch (op) {
+    case ManagementOp::pin_message:
+    case ManagementOp::delete_messages:
+    case ManagementOp::edit_message_text:
+    case ManagementOp::forward_messages:
+    case ManagementOp::send_message:
+        return true;
+    case ManagementOp::add_contact:
+    case ManagementOp::delete_contacts:
+    case ManagementOp::import_contacts:
+    case ManagementOp::block:
+    case ManagementOp::unblock:
+    case ManagementOp::set_username:
+    case ManagementOp::set_bio:
+    case ManagementOp::set_profile_photo:
+        return false;
+    }
+    return false;
+}
+
 /* Whether an operation needs the second explicit confirmation: the destructive ones — a contact list's removal, an
-   import that writes a whole list — and the privileged ones — the account's block list and its own profile. Adding a
-   contact is neither: it is the owner's own reversible write, so the owner command alone is the confirmation. The
-   default is the refusing one, so an operation a later phase adds without deciding here is confirmed rather than
-   executed on one word. */
+   import that writes a whole list, a chat's message deleted, rewritten or forwarded elsewhere — and the privileged ones
+   — the account's block list and its own profile. Adding a contact, pinning a message and sending one are neither: each
+   is the owner's own reversible write, so the owner command alone is the confirmation. The default is the refusing one,
+   so an operation a later phase adds without deciding here is confirmed rather than executed on one word. */
 [[nodiscard]] constexpr bool requires_confirmation(ManagementOp op) noexcept {
     switch (op) {
     case ManagementOp::add_contact:
+    case ManagementOp::pin_message:
+    case ManagementOp::send_message:
         return false;
     case ManagementOp::delete_contacts:
     case ManagementOp::import_contacts:
@@ -82,6 +123,9 @@ enum class ManagementOp : std::uint8_t {
     case ManagementOp::set_username:
     case ManagementOp::set_bio:
     case ManagementOp::set_profile_photo:
+    case ManagementOp::delete_messages:
+    case ManagementOp::edit_message_text:
+    case ManagementOp::forward_messages:
         return true;
     }
     return true;
@@ -152,12 +196,16 @@ struct Confirmation {
    typed and bounded, and `idempotency_key` identifies one command from the owner: an at-least-once retry carrying the
    same key returns the recorded outcome instead of running the operation again. `confirmation_nonce` is empty on the
    first call of a destructive or privileged operation and carries the nonce that call answered with on the second; a
-   call that needs none ignores it. */
+   call that needs none ignores it. `trigger_chat_id` is the chat the owner's command came from: a message operation may
+   act inside that chat only (a forward, whose `target` is the chat its messages land in, reads them from there), and a
+   command naming another chat as the one it acts in is `invalid_operation` before the store is asked anything. It is 0
+   for every operation that is not about a chat's messages. */
 struct ManagementCommand {
     TraceId trace_id;
     UserId actor{};
     ManagementOp op = ManagementOp::add_contact;
     ManagementTarget target;
+    ChatId trigger_chat_id = 0;
     std::string idempotency_key;
     std::string confirmation_nonce;
 };
@@ -205,6 +253,11 @@ inline constexpr std::size_t kMaxUsernameLength = 32;
    empty bio is valid — it clears the one the account has. */
 inline constexpr std::size_t kMaxBioLength = 70;
 
+/* How many of a chat's messages one command may name — a batch delete or a forward, never the whole history — and the
+   length Telegram accepts for a message's text, counted in code points like every other cap of this build. */
+inline constexpr std::size_t kMaxMessageIds = 100;
+inline constexpr std::size_t kMaxMessageTextLength = 4096;
+
 /* Adding names the user the owner already knows (`command.target`, a resolved user id) and the record Telegram files for
    them; the operation's own fields are the command's, and the method that owns it sets its operation. */
 struct AddContactCommand {
@@ -239,6 +292,47 @@ struct SetBioCommand {
 struct SetProfilePhotoCommand {
     ManagementCommand command;
     std::string path;
+};
+
+/* The chat's messages: each operation acts inside the chat the command came from (`command.trigger_chat_id`), never
+   across chats, and names messages of it rather than people. Nothing here holds a message's text, its sender or its
+   content — `id` is what a row and a line may carry — except an edit's or a send's new text, which is the command's own
+   argument and is in neither. */
+
+/* Pins one message of the trigger chat. Reversible — the next pin replaces it — so the owner command alone confirms it. */
+struct PinMessageCommand {
+    ManagementCommand command;
+    MessageId message_id = 0;
+};
+
+/* A batch of the trigger chat's messages, deleted together for everyone: destructive, so the second confirmation. */
+struct DeleteMessagesCommand {
+    ManagementCommand command;
+    std::vector<MessageId> message_ids;
+};
+
+/* One message's text of the trigger chat, rewritten: destructive, so the second confirmation, and the new text is the
+   command's own words — never the row's and never a log line's. */
+struct EditMessageTextCommand {
+    ManagementCommand command;
+    MessageId message_id = 0;
+    std::string text;
+};
+
+/* The trigger chat's messages sent to another chat — the one divergence from "the trigger chat only": the messages are
+   read from `command.trigger_chat_id` and land in `command.target`, whose kind is a chat and whose id is that
+   destination. Destructive, because a forward puts the account's words into a chat the owner did not type in. */
+struct ForwardMessagesCommand {
+    ManagementCommand command;
+    std::vector<MessageId> message_ids;
+};
+
+/* A message the account writes into the trigger chat, replying to `reply_to_message_id` when it names one (0 for none).
+   Not destructive: sending is the account's own reversible write, so the owner command alone confirms it. */
+struct SendMessageCommand {
+    ManagementCommand command;
+    std::string text;
+    MessageId reply_to_message_id = 0;
 };
 
 /* The contract every management operation obeys, and the seam the owner's command handler and a tool hold. One method
@@ -305,6 +399,29 @@ public:
        points something at. */
     [[nodiscard]] virtual aw::tpl::threading::tasks::Task<ManagementResponse>
     set_profile_photo(SetProfilePhotoCommand call) = 0;
+
+    /* ----- the chat's messages: the same path, acting inside the chat the command came from ----- */
+
+    /* Pins one message of the trigger chat. Reversible, so the owner command alone confirms it. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<ManagementResponse> pin_message(PinMessageCommand call) = 0;
+
+    /* Deletes the trigger chat's messages for everyone. Destructive: it needs the second confirmation. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<ManagementResponse>
+    delete_messages(DeleteMessagesCommand call) = 0;
+
+    /* Rewrites one message's text in the trigger chat. Destructive: it needs the second confirmation, and the text is
+       never the row's. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<ManagementResponse>
+    edit_message_text(EditMessageTextCommand call) = 0;
+
+    /* Forwards the trigger chat's messages to the chat the command names. Destructive for the same reason a delete is:
+       the account's words would appear in another chat. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<ManagementResponse>
+    forward_messages(ForwardMessagesCommand call) = 0;
+
+    /* Writes a text into the trigger chat, replying to one of its messages when the command names one. Not destructive:
+       the owner command alone confirms it. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<ManagementResponse> send_message(SendMessageCommand call) = 0;
 };
 
 } // namespace aw::smlq_sfw::core

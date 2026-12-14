@@ -70,6 +70,14 @@ enum class RequestKind : std::uint8_t {
     set_username,      /* setUsername */
     set_bio,           /* setBio */
     set_profile_photo, /* setProfilePhoto with a local file */
+    /* The message operations' five, likewise coroutine-answered: the chat and the message ids are the row's, a text is
+       the request's alone. `management_send` is the owner's own send, apart from the reply path's `send_message` — it
+       answers the coroutine that asked, where a reply is fire-and-forget and tracked by `inflight_sends_`. */
+    pin_message,       /* pinChatMessage */
+    delete_messages,   /* deleteMessages */
+    edit_message_text, /* editMessageText */
+    forward_messages,  /* forwardMessages */
+    management_send,   /* sendMessage, awaited by its operation */
 };
 
 struct PendingRequest {
@@ -159,6 +167,16 @@ struct PendingRequest {
         return "setBio";
     case RequestKind::set_profile_photo:
         return "setProfilePhoto";
+    case RequestKind::pin_message:
+        return "pinChatMessage";
+    case RequestKind::delete_messages:
+        return "deleteMessages";
+    case RequestKind::edit_message_text:
+        return "editMessageText";
+    case RequestKind::forward_messages:
+        return "forwardMessages";
+    case RequestKind::management_send:
+        return "sendMessage";
     }
     return "unknown";
 }
@@ -230,6 +248,11 @@ struct PendingRequest {
     case RequestKind::set_username:
     case RequestKind::set_bio:
     case RequestKind::set_profile_photo:
+    case RequestKind::pin_message:
+    case RequestKind::delete_messages:
+    case RequestKind::edit_message_text:
+    case RequestKind::forward_messages:
+    case RequestKind::management_send:
         return core::ErrorCode::channel_send_fail;
     case RequestKind::parameters:
     case RequestKind::qr_code:

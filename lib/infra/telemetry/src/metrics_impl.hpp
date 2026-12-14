@@ -130,12 +130,15 @@ struct Telemetry::Impl {
     std::array<prometheus::Counter*, kToolNames.size()> tool_scope_refused{};
     /* The retrieval metatool's own family: one series per ranking outcome. */
     std::array<prometheus::Counter*, kToolLookupStatuses.size()> tool_lookups{};
-    /* The management path: one operation by its bounded label and outcome, the operation's own time, and the two
-       counters that have no label — the owner check's refusals and the flood waits honoured. */
-    std::array<std::array<prometheus::Counter*, kManagementStatuses.size()>, kManagementOps.size()> management_ops{};
-    std::array<prometheus::Histogram*, kManagementOps.size()> management_latency{};
+    /* The management path: two counter families by an operation's bounded label and outcome — the account's own
+       operations and a chat's messages — the operation's own time, and the counters with no label: the owner check's
+       refusals, the flood waits honoured and the confirmations that lapsed unused. */
+    std::array<std::array<prometheus::Counter*, kManagementStatuses.size()>, kOperations.size()> management_ops{};
+    std::array<std::array<prometheus::Counter*, kManagementStatuses.size()>, kOperations.size()> message_ops{};
+    std::array<prometheus::Histogram*, kOperations.size()> management_latency{};
     prometheus::Counter* permission_denied = nullptr;
     prometheus::Counter* flood_wait = nullptr;
+    prometheus::Counter* confirmation_expiry = nullptr;
     /* Declared last: the HTTP server stops first, before anything it reads is destroyed. */
     std::unique_ptr<prometheus::Exposer> exposer;
 };

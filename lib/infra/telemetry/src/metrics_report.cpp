@@ -146,7 +146,9 @@ void Telemetry::tool_lookup(core::ToolLookupStatus status) {
 }
 
 void Telemetry::management_op(core::ManagementOp op, core::ManagementStatus status) {
-    impl_->management_ops.at(static_cast<std::size_t>(op)).at(static_cast<std::size_t>(status))->Increment();
+    /* One series per family: a message operation is counted where its own dashboard reads it, never in both. */
+    auto& family = core::is_message_op(op) ? impl_->message_ops : impl_->management_ops;
+    family.at(static_cast<std::size_t>(op)).at(static_cast<std::size_t>(status))->Increment();
 }
 
 void Telemetry::observe_management_op(core::ManagementOp op, std::chrono::duration<double> elapsed) {
@@ -159,6 +161,10 @@ void Telemetry::permission_denied() {
 
 void Telemetry::flood_wait() {
     impl_->flood_wait->Increment();
+}
+
+void Telemetry::confirmation_expired(std::size_t swept) {
+    impl_->confirmation_expiry->Increment(static_cast<double>(swept));
 }
 
 void Telemetry::set_waiting_chats(std::size_t chats) {

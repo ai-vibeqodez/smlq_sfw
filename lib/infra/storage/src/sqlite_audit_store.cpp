@@ -89,7 +89,7 @@ SqliteAuditStore::~SqliteAuditStore() {
     if (db_ != nullptr) sqlite3_close(db_);
 }
 
-aw::tpl::threading::tasks::Task<std::expected<void, core::Error>>
+aw::tpl::threading::tasks::Task<std::expected<std::size_t, core::Error>>
 SqliteAuditStore::open(core::PendingConfirmation confirmation) {
     co_return open_now(confirmation);
 }
@@ -116,7 +116,7 @@ SqliteAuditStore::finish(core::TraceId trace_id, std::string_view idempotency_ke
     co_return finish_now(trace_id, idempotency_key, status, code);
 }
 
-std::expected<void, core::Error> SqliteAuditStore::open_now(const core::PendingConfirmation& confirmation) {
+std::expected<std::size_t, core::Error> SqliteAuditStore::open_now(const core::PendingConfirmation& confirmation) {
     std::scoped_lock lock(mutex_);
     /* The sweep runs first, so an abandoned nonce lives no longer than its expiry plus one second step; both
        statements are this one call's, under this one lock. */
@@ -126,6 +126,7 @@ std::expected<void, core::Error> SqliteAuditStore::open_now(const core::PendingC
     int rc = bind_text(sweep.get(), 1, format_timestamp(confirmation.created_at));
     if (rc == SQLITE_OK) rc = sqlite3_step(sweep.get());
     if (rc != SQLITE_DONE) return std::unexpected(failure(rc, "confirmation sweep", confirmation.trace_id));
+    const auto swept = static_cast<std::size_t>(sqlite3_changes(db_));
 
     Statement stmt(db_, kInsertConfirmation);
     if (stmt.rc() != SQLITE_OK) return std::unexpected(failure(stmt.rc(), "confirmation open", confirmation.trace_id));
@@ -140,7 +141,7 @@ std::expected<void, core::Error> SqliteAuditStore::open_now(const core::PendingC
     if (rc != SQLITE_OK) return std::unexpected(failure(rc, "confirmation open", confirmation.trace_id));
     rc = sqlite3_step(stmt.get());
     if (rc != SQLITE_DONE) return std::unexpected(failure(rc, "confirmation open", confirmation.trace_id));
-    return {};
+    return swept;
 }
 
 /* One statement deletes the row only while it is still open, so a nonce is consumed once even when two callers race:

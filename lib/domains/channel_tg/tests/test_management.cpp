@@ -89,6 +89,22 @@ core::ManagementCommand command(std::string key, std::string nonce = {},
         .confirmation_nonce = std::move(nonce)};
 }
 
+/* A message operation's command: the chat it acts in and the chat the owner's command came from. The ids themselves
+   are the typed command's, not the gate's, so a scope case needs only the two chat ids. */
+constexpr core::ChatId kChat = 500;
+constexpr core::ChatId kOtherChat = 501;
+
+core::ManagementCommand message_command(std::string key, core::ManagementOp op = core::ManagementOp::delete_messages) {
+    return core::ManagementCommand{.trace_id = trace(),
+                                   .actor = kOwner,
+                                   .op = op,
+                                   .target =
+                                       core::ManagementTarget{.kind = core::ManagementTarget::Kind::chat, .id = kChat},
+                                   .trigger_chat_id = kChat,
+                                   .idempotency_key = std::move(key),
+                                   .confirmation_nonce = {}};
+}
+
 /* The operation refusing: the channel's own failure, audited as a failed operation. */
 tg::management_action failing() {
     return FailingOperation{};
@@ -388,4 +404,64 @@ TEST_CASE("channel_tg: a management call with a malformed key or target is refus
         harness.gate().run(command("cmd:2", "", core::ManagementOp::set_bio), harness.remove_contact()).result();
     REQUIRE(profile.status == core::ManagementStatus::refused);
     REQUIRE(profile.code == "confirmation_required");
+}
+
+/* A message operation acts inside the chat the owner's command came from and nowhere else: the gate refuses another
+   chat by its own shape check, before a nonce, a row or a request — and a forward, the one operation whose target may
+   differ, still needs its trigger chat. */
+TEST_CASE("channel_tg: a message operation naming another chat is refused before the store",
+          "[channel_tg][management][RULE-ACCESS-08]") {
+    testing::LogCapture log;
+    Harness harness;
+
+    auto elsewhere = message_command("cmd:1");
+    elsewhere.target.id = kOtherChat;
+    const auto answer = harness.gate().run(elsewhere, harness.remove_contact()).result();
+    REQUIRE(answer.status == core::ManagementStatus::refused);
+    REQUIRE(answer.code == "invalid_operation");
+    REQUIRE_FALSE(answer.confirmation.has_value());
+    REQUIRE(harness.store().confirmations.empty());
+    REQUIRE(harness.store().rows.empty());
+    REQUIRE(harness.runs() == 0);
+    REQUIRE(harness.client().sent_function_ids().empty());
+    const auto events = harness.telemetry().management();
+    REQUIRE(events.size() == 1);
+    REQUIRE(events.at(0).second == core::ManagementStatus::refused);
+
+    /* A forward from the trigger chat to another is the one that may name a different chat: its messages are read from
+       the trigger chat and land in `target`, so it opens its confirmation like any destructive operation. */
+    auto forward = message_command("cmd:2", core::ManagementOp::forward_messages);
+    forward.target.id = kOtherChat;
+    const auto landing = harness.gate().run(forward, harness.remove_contact()).result();
+    REQUIRE(landing.status == core::ManagementStatus::refused);
+    REQUIRE(landing.code == "confirmation_required");
+    REQUIRE(harness.store().confirmations.size() == 1);
+    REQUIRE(harness.store().confirmations.at(0).target.id == kOtherChat);
+
+    /* With no trigger chat there is no scope to act inside, so not even a forward passes. */
+    auto no_scope = message_command("cmd:3", core::ManagementOp::forward_messages);
+    no_scope.target.id = kOtherChat;
+    no_scope.trigger_chat_id = 0;
+    const auto refused = harness.gate().run(no_scope, harness.remove_contact()).result();
+    REQUIRE(refused.status == core::ManagementStatus::refused);
+    REQUIRE(refused.code == "invalid_operation");
+    REQUIRE(harness.runs() == 0);
+    REQUIRE_FALSE(log.line_containing(spdlog::level::warn, "not a usable operation").empty());
+}
+
+/* A nonce nobody repeats is never consumed, so the sweep the next confirmation's open performs is the one moment its
+   lapse is visible — and it is counted once, with no nonce and no target as a label. */
+TEST_CASE("channel_tg: a confirmation that lapsed unused is swept by the next one and counted",
+          "[channel_tg][management][RULE-ACCESS-08]") {
+    Harness harness;
+
+    const auto opened = harness.gate().run(command("cmd:1"), harness.remove_contact()).result();
+    REQUIRE(opened.code == "confirmation_required");
+    REQUIRE(harness.telemetry().confirmation_expiries() == 0);
+
+    harness.advance(core::kConfirmationTtl.count() + 1);
+    const auto next = harness.gate().run(command("cmd:2"), harness.remove_contact()).result();
+    REQUIRE(next.code == "confirmation_required");
+    REQUIRE(harness.store().confirmations.size() == 1);
+    REQUIRE(harness.telemetry().confirmation_expiries() == 1);
 }

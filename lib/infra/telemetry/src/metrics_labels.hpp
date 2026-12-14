@@ -76,12 +76,19 @@ inline constexpr std::array<core::ToolStatus, 3> kToolStatuses{core::ToolStatus:
 /* What a `find_tools` lookup ranked: the metatool's own family, with the two fallbacks it can end in. */
 inline constexpr std::array<core::ToolLookupStatus, 3> kToolLookupStatuses{
     core::ToolLookupStatus::ok, core::ToolLookupStatus::empty, core::ToolLookupStatus::fallback};
-/* The management op's two dimensions: every operation the contract names and every answer the gate gives. A target's
-   id and a command's arguments are never labels, and the series exist before the first owner command. */
-inline constexpr std::array<core::ManagementOp, 8> kManagementOps{
-    core::ManagementOp::add_contact, core::ManagementOp::delete_contacts,  core::ManagementOp::import_contacts,
-    core::ManagementOp::block,       core::ManagementOp::unblock,          core::ManagementOp::set_username,
-    core::ManagementOp::set_bio,     core::ManagementOp::set_profile_photo};
+/* The management path's two dimensions: every operation the contract names and every answer the gate gives. A target's
+   id and a command's arguments are never labels, and the series exist before the first owner command. The account's own
+   operations and a chat's messages are two counter families — `management_ops_total` and `message_ops_total` — while one
+   latency histogram spans both, because it is one path and one TDLib request per operation. */
+inline constexpr std::array<core::ManagementOp, 13> kOperations{
+    core::ManagementOp::add_contact,     core::ManagementOp::delete_contacts,   core::ManagementOp::import_contacts,
+    core::ManagementOp::block,           core::ManagementOp::unblock,           core::ManagementOp::set_username,
+    core::ManagementOp::set_bio,         core::ManagementOp::set_profile_photo, core::ManagementOp::pin_message,
+    core::ManagementOp::delete_messages, core::ManagementOp::edit_message_text, core::ManagementOp::forward_messages,
+    core::ManagementOp::send_message};
+inline constexpr std::array<core::ManagementOp, 5> kMessageOps{
+    core::ManagementOp::pin_message, core::ManagementOp::delete_messages, core::ManagementOp::edit_message_text,
+    core::ManagementOp::forward_messages, core::ManagementOp::send_message};
 inline constexpr std::array<core::ManagementStatus, 4> kManagementStatuses{
     core::ManagementStatus::applied, core::ManagementStatus::refused, core::ManagementStatus::denied,
     core::ManagementStatus::failed};

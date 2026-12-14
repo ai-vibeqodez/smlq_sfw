@@ -1,5 +1,5 @@
-/** @file channel_management.hpp ChannelManagement — the contacts, the block list and the profile over the session's
-    requests */
+/** @file channel_management.hpp ChannelManagement — the contacts, the block list, the profile and a chat's messages over
+    the session's requests */
 
 /* Private to channel_tg. The guard is hand-written: llvm-header-guard derives guards from include/ paths, which a
    header outside include/ does not have. */
@@ -27,15 +27,19 @@
 namespace aw::smlq_sfw::channel_tg {
 
 /* The owner-command path's implementer (RULE-ACCESS-08, docs/DOMAIN_BOUNDARIES.md): the contacts, the account's block
-   list and its own profile. Each method is one coroutine that sends one bounded TDLib request through the session's send
-   seam, waits for its answer in the session's slot table, and turns it into a core DTO. The writes go through the
-   ConfirmationGate — owner, idempotency key, second confirmation, one audit row — and the reads do not, because nothing
-   changes. Nothing here names the channel: the send seam is a function the channel fills in, so a test drives this code
-   over the fake client, and a phone number, a username, a bio, a file path or a TDLib object never leaves the class: an
-   answer is a core DTO or a code.
+   list, its own profile and a chat's messages. Each method is one coroutine that sends one bounded TDLib request through
+   the session's send seam, waits for its answer in the session's slot table, and turns it into a core DTO. The writes go
+   through the ConfirmationGate — owner, chat scope, idempotency key, second confirmation, one audit row — and the reads do
+   not, because nothing changes. Nothing here names the channel: the send seam is a function the channel fills in, so a
+   test drives this code over the fake client, and a phone number, a username, a bio, a text, a file path or a TDLib
+   object never leaves the class: an answer is a core DTO or a code.
    The block list is the account's own (`setMessageSenderBlockList`), never a list this build keeps; a contact's phone
-   number goes into one request and into no log line and no audit row, and the profile's values are refused here first
-   — outside Telegram's bounds, or a photo the media cap rejects — so a value it would not take never leaves either. */
+   number goes into one request and into no log line and no audit row, and the profile's and a message's values are
+   refused here first — outside Telegram's bounds, or a photo the media cap rejects — so a value it would not take never
+   leaves either. A message operation acts inside the chat the command came from, which the gate checks before the nonce,
+   and its text is in the request alone. The operations themselves live in two translation units — channel_management.cpp
+   for the account's own, channel_management_messages.cpp for a chat's messages — over the checks both share
+   (management/value_checks.hpp). */
 class ChannelManagement final : public core::IChannelManagement {
 public:
     /* Registers `request` under `slot` and sends it; false when the session cannot send it, which the read answers without
@@ -85,6 +89,21 @@ public:
     [[nodiscard]] aw::tpl::threading::tasks::Task<core::ManagementResponse>
     set_profile_photo(core::SetProfilePhotoCommand call) override;
 
+    [[nodiscard]] aw::tpl::threading::tasks::Task<core::ManagementResponse>
+    pin_message(core::PinMessageCommand call) override;
+
+    [[nodiscard]] aw::tpl::threading::tasks::Task<core::ManagementResponse>
+    delete_messages(core::DeleteMessagesCommand call) override;
+
+    [[nodiscard]] aw::tpl::threading::tasks::Task<core::ManagementResponse>
+    edit_message_text(core::EditMessageTextCommand call) override;
+
+    [[nodiscard]] aw::tpl::threading::tasks::Task<core::ManagementResponse>
+    forward_messages(core::ForwardMessagesCommand call) override;
+
+    [[nodiscard]] aw::tpl::threading::tasks::Task<core::ManagementResponse>
+    send_message(core::SendMessageCommand call) override;
+
     /* The session is gone — stopped, or destroyed without a stop: no further request is sent by this half. Its waiting
        slots are the channel's to fail, because both halves wait in the same table. Idempotent. */
     void close();
@@ -126,6 +145,25 @@ private:
 
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<void, core::Error>> upload_photo(core::TraceId trace_id,
                                                                                                  std::string path);
+
+    /* The chat's messages: each checks its ids and its text first — a positive id, one to kMaxMessageIds of them, a
+       non-empty text inside Telegram's bound — and refuses with `invalid_operation` before one TDLib object is built.
+       The chat scope itself was the gate's, before the nonce. */
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<void, core::Error>>
+    pin(core::TraceId trace_id, core::ChatId chat_id, core::MessageId message_id);
+
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<void, core::Error>>
+    remove_messages(core::TraceId trace_id, core::ChatId chat_id, std::vector<core::MessageId> ids);
+
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<void, core::Error>>
+    rewrite(core::TraceId trace_id, core::ChatId chat_id, core::MessageId message_id, std::string text);
+
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<void, core::Error>>
+    forward(core::TraceId trace_id, core::ChatId from_chat_id, core::ChatId to_chat_id,
+            std::vector<core::MessageId> ids);
+
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<void, core::Error>>
+    write(core::TraceId trace_id, core::ChatId chat_id, std::string text, core::MessageId reply_to_message_id);
 
     std::shared_ptr<ConfirmationGate> gate_;
     std::shared_ptr<PendingQueries> slots_;

@@ -807,14 +807,16 @@ tables are the channel's own — it asks `core::IAuditStore` and never `IMemoryS
   rather than repeated. A refused or denied call claims nothing, so the owner's corrected attempt with the same key
   still runs.
 - **The second step.** A destructive or privileged operation — deleting contacts, an import, the block list, a profile
-  change — is requested first: the call without a nonce stores one in `pending_confirmations` and answers
-  `confirmation_required` (107) with it. The nonce is 16 hexadecimal characters from the channel's trace-id source,
+  change, and a message of a chat deleted, rewritten or forwarded — is requested first: the call without a nonce stores
+  one in `pending_confirmations` and answers `confirmation_required` (107) with it. The nonce is 16 hexadecimal characters from the channel's trace-id source,
   lives `kConfirmationTtl` = 300 s from `created_at`, and is deleted by the call that consumes it, so the same command
   cannot execute twice. The deletion is one predicate over the nonce, the operation and the target the row was opened
   for: a nonce confirms the step it described and no other, so one leaked from a call cannot run a different
   destructive call. A nonce that is expired, already consumed, issued for another operation or target, or never issued
-  is `confirmation_expired` (108), and the next confirmation opened sweeps the expired rows away. The message repeated
-  with the nonce *is* the confirmation — no chat dialogue resumes a pending operation ([ROADMAP](ROADMAP.md)).
+  is `confirmation_expired` (108), and the next confirmation opened sweeps the expired rows away — the one moment an
+  unused nonce's lapse is observable, so the count it removes is `confirmation_expiry_total`
+  ([Runtime § Health endpoint](RUNTIME.md#health-endpoint)). The message repeated with the nonce *is* the confirmation —
+  no chat dialogue resumes a pending operation ([ROADMAP](ROADMAP.md)).
 - **Redaction is the schema.** The columns are the ids, the operation's and the statuses' bounded names, the nonce and
   the trace: no phone number, name or message text has a column to be written to, and the store's test pins the column
   set so a phase that adds one adds its redaction in the same commit.

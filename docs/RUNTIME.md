@@ -153,7 +153,7 @@ The service exposes HTTP on `metrics_bind`.
 |---|---|
 | `/health` | `tg_health_authorized`, `tg_health_connected`, `tg_health_uptime_seconds`, `tg_health_last_received_timestamp_seconds`, `tg_health_last_sent_timestamp_seconds`, and `llm_health_last_ok_timestamp_seconds` |
 | `/metrics` | Health gauges, the received and sent counters, the `tg_message_processing_seconds`, `llm_generation_latency_seconds` and `llm_tool_rounds` histograms, `llm_requests_total` by outcome, the brain lane's `brain_waiting_chats` gauge and `brain_messages_dropped_total` counter, the conversation store's `memory_save_total` / `memory_read_total` / `memory_delete_total` counters with `sqlite_errors_total{kind}`, Recall's `embedding_requests_total` counter with the `memory_search_latency_seconds` and `memory_search_hits` histograms, the facts' `facts_written_total`, `facts_rejected_total` and `facts_used_total` counters, History import's `history_import_records_total{status}` and `history_import_batches_total` counters, the personality's `personality_profile_load_total{version}` and `personality_redaction_total` counters with the `personality_version`, `personality_examples` and `personality_approved_timestamp_seconds` gauges, the reload's `config_reload_total{result}` counter with `config_watch_ready`, `config_watch_changes_total` and `config_watch_last_change_timestamp_seconds`, the mood's `mood_updates_total{label}` and `mood_proposals_total{outcome}` counters with `mood_state_load_total` and the `mood_valence` / `mood_arousal` / `mood_energy` / `mood_label{mood}` gauges, a contact's `attitude_updates_total{label}` and `attitude_proposals_total{outcome}` counters, the tools' `tool_calls_total{tool,status}` counter and `tool_latency_seconds{tool}` histogram with the scope guard's `tool_scope_refused_total{tool}` counter and the retrieval metatool's `tool_lookup_total{status}` counter, the streamed reply's
-`llm_first_token_seconds` histogram, `reply_stream_failures_total` counter and `reply_chunks_total{status}` counter, the media's `media_received_total{kind,status}` counter with hearing's `transcription_requests_total{status}` counter and `transcription_latency_seconds` histogram seeing's `vision_requests_total{status}` counter and `vision_latency_seconds` histogram, speech's `tts_requests_total{status}` counter and `tts_latency_seconds` histogram with the speech cache's `tts_cache_hits_total` counter and `tts_cache_bytes` gauge, the web's `web_fetch_total{status}` and `web_items_total{status}` counters, `web_fetch_latency_seconds` histogram and `web_bytes` counter with the turn's `web_search_latency_seconds` and `web_search_hits` histograms, the management path's `management_ops_total{op,status}` counter with `management_latency_seconds{op}` histogram, `permission_denied_total` and `flood_wait_total`, and Initiative's `proactive_attempts_total`, `proactive_sent_total` and `proactive_suppressed_total{reason}` counters |
+`llm_first_token_seconds` histogram, `reply_stream_failures_total` counter and `reply_chunks_total{status}` counter, the media's `media_received_total{kind,status}` counter with hearing's `transcription_requests_total{status}` counter and `transcription_latency_seconds` histogram seeing's `vision_requests_total{status}` counter and `vision_latency_seconds` histogram, speech's `tts_requests_total{status}` counter and `tts_latency_seconds` histogram with the speech cache's `tts_cache_hits_total` counter and `tts_cache_bytes` gauge, the web's `web_fetch_total{status}` and `web_items_total{status}` counters, `web_fetch_latency_seconds` histogram and `web_bytes` counter with the turn's `web_search_latency_seconds` and `web_search_hits` histograms, the management path's `management_ops_total{op,status}` and `message_ops_total{op,status}` counters with `management_latency_seconds{op}` histogram, `permission_denied_total`, `flood_wait_total` and `confirmation_expiry_total`, and Initiative's `proactive_attempts_total`, `proactive_sent_total` and `proactive_suppressed_total{reason}` counters |
 
 The histograms run to the bound each path has: `tg_message_processing_seconds` to 60 s, `llm_generation_latency_seconds`
 to the 45 s deadline, `tool_latency_seconds` to the 10 s per-call deadline, `transcription_latency_seconds` to the 20
@@ -178,8 +178,11 @@ Every label value is a fixed enum:
 - `tool_lookup_total{status="ok|empty|fallback"}` — one retrieval lookup by what its ranking produced; the intent, the
   mood and the query text never become a label;
 - `management_ops_total{op="add_contact|delete_contacts|import_contacts|block|unblock|set_username|set_bio|set_profile_photo",status="applied|refused|denied|failed"}`
-  and `management_latency_seconds{op}` — one management operation by its bounded label and answer; its target's id and
-  the command's arguments never become a label, and `permission_denied_total` and `flood_wait_total` carry none at all;
+  and `message_ops_total{op="pin_message|delete_messages|edit_message_text|forward_messages|send_message",status="applied|refused|denied|failed"}`
+  with `management_latency_seconds{op}` spanning both — the one owner-command path, its account operations and a chat's
+  messages as two families, by the operation's bounded label and answer; its target's id and the command's arguments
+  never become a label, and `permission_denied_total`, `flood_wait_total` and `confirmation_expiry_total` carry none at
+  all;
 - `brain_messages_dropped_total{reason="lane_full|inflight"}`;
 - `mood_proposals_total{outcome="applied|unanswered|invalid|unstored|cancelled"}` and
   `activity_state_total{state="sleeping|idle|chatting"}`;
@@ -388,13 +391,18 @@ read or a delete). `deferred_turns_pending` is how many messages still wait, rea
 with its trace, its chat and its due time, a resumed turn one `Info` naming the same three, and the message's text never
 reaches either ([Event flow § The deferred turn](EVENT_FLOW.md#the-deferred-turn)).
 
-`management_ops_total{op,status}` counts the owner-command path's answers: `applied` (the operation ran and Telegram
-took it), `refused` (the confirmation, the channel's throttle or the command's own fields stopped it before anything
-ran), `denied` (the sender is not the owner) and `failed` (the operation or its audit row failed). `management_latency_seconds{op}` is the
-operation's own time, from the audit claim to its answer, and a refused, denied or replayed call reports nothing there.
-A replay of a recorded idempotency key moves neither counter: the operation ran once, and its answer is the row's.
-`permission_denied_total` counts the denials and `flood_wait_total` the server's flood waits the channel honoured —
-neither carries an id, a text or the delay. The claim, the confirmation's 300 s expiry and the audit row's columns are
+`management_ops_total{op,status}` and `message_ops_total{op,status}` count the owner-command path's answers, split by
+operation family: the account's own — contacts, the block list, the profile — and a chat's messages, so a dashboard reads
+how many deletes without a filter over operations that cannot delete anything. The statuses are the same four:
+`applied` (the operation ran and Telegram took it), `refused` (the confirmation, the channel's throttle, the command's
+chat scope or its own fields stopped it before anything ran), `denied` (the sender is not the owner) and `failed` (the
+operation or its audit row failed). `management_latency_seconds{op}` spans both families: the operation's own time,
+from the audit claim to its answer, and a refused, denied or replayed call reports nothing there. A replay of a recorded
+idempotency key moves no counter: the operation ran once, and its answer is the row's. `permission_denied_total` counts
+the denials, `flood_wait_total` the server's flood waits the channel honoured and `confirmation_expiry_total` the nonces
+that lapsed unused — none carries an id, a text or a delay. A confirmation nobody repeats is never consumed, so an
+expiry is counted when the next confirmation's opening sweeps the row, which is the moment it is observable at all. The
+claim, the confirmation's 300 s expiry and the audit row's columns are
 [Memory § The management audit](MEMORY.md#the-management-audit).
 
 `brain_waiting_chats` is how many batches wait for Brain's one attention lane — one per `(chat_id, trigger)`, so a burst

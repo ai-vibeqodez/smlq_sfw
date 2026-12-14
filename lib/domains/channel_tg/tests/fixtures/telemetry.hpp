@@ -59,6 +59,10 @@ struct RecordingTelemetry final : aw::smlq_sfw::core::ITelemetry {
         std::scoped_lock lock(m_);
         ++flood_waits_;
     }
+    void confirmation_expired(std::size_t swept) override {
+        std::scoped_lock lock(m_);
+        confirmation_expiries_ += swept;
+    }
     [[nodiscard]] std::vector<bool> auth() const {
         std::scoped_lock lock(m_);
         return auth_;
@@ -101,6 +105,10 @@ struct RecordingTelemetry final : aw::smlq_sfw::core::ITelemetry {
         std::scoped_lock lock(m_);
         return flood_waits_;
     }
+    [[nodiscard]] std::size_t confirmation_expiries() const {
+        std::scoped_lock lock(m_);
+        return confirmation_expiries_;
+    }
 
 private:
     mutable std::mutex m_;
@@ -114,6 +122,7 @@ private:
     std::vector<std::pair<aw::smlq_sfw::core::ManagementOp, std::chrono::duration<double>>> management_latency_;
     std::size_t permission_denied_ = 0;
     std::size_t flood_waits_ = 0;
+    std::size_t confirmation_expiries_ = 0;
 };
 
 } // namespace channel_tg_test

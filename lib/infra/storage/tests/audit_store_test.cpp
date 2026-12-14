@@ -155,7 +155,10 @@ TEST_CASE("storage: a confirmation is open until its expiry, for its own step, a
     auto store = storage::create_audit_store(scratch.path(), telemetry);
     REQUIRE(store);
 
-    REQUIRE((*store)->open(confirmation("aaaaaaaaaaaaaaa1", 1765000000)).result());
+    auto first = (*store)->open(confirmation("aaaaaaaaaaaaaaa1", 1765000000)).result();
+    REQUIRE(first);
+    /* A sweep with nothing stale answers zero: the ordinary opening's count. */
+    REQUIRE(*first == 0);
     /* A nonce confirms the step it was opened for: the same nonce with another target, or for another operation, is
        refused and leaves the row open for the call it does describe. */
     auto foreign = (*store)
@@ -202,7 +205,10 @@ TEST_CASE("storage: a confirmation is open until its expiry, for its own step, a
     REQUIRE(outside);
     REQUIRE_FALSE(*outside);
 
-    REQUIRE((*store)->open(confirmation("aaaaaaaaaaaaaaa4", 1765000300)).result());
+    /* The sweep's answer is what it removed: the nonce nobody repeated is the one counted, and it is gone. */
+    auto swept = (*store)->open(confirmation("aaaaaaaaaaaaaaa4", 1765000300)).result();
+    REQUIRE(swept);
+    REQUIRE(*swept == 1);
     sqlite3* raw = testing::open_raw(scratch.path());
     REQUIRE(row_count(raw, "pending_confirmations") == 1);
     sqlite3_close(raw);

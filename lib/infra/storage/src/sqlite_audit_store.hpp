@@ -8,6 +8,7 @@
 
 #include <sqlite3.h>
 
+#include <cstddef>
 #include <expected>
 #include <memory>
 #include <mutex>
@@ -28,7 +29,7 @@ public:
     SqliteAuditStore(const SqliteAuditStore&) = delete;
     SqliteAuditStore& operator=(const SqliteAuditStore&) = delete;
 
-    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<void, core::Error>>
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::size_t, core::Error>>
     open(core::PendingConfirmation confirmation) override;
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<bool, core::Error>>
     consume(core::TraceId trace_id, std::string_view nonce, core::ManagementOp op, core::ManagementTarget target,
@@ -42,7 +43,7 @@ public:
            std::string code) override;
 
 private:
-    std::expected<void, core::Error> open_now(const core::PendingConfirmation& confirmation);
+    std::expected<std::size_t, core::Error> open_now(const core::PendingConfirmation& confirmation);
     std::expected<bool, core::Error> consume_now(const core::TraceId& trace_id, std::string_view nonce,
                                                  core::ManagementOp op, core::ManagementTarget target,
                                                  core::Timestamp now);

@@ -1,6 +1,6 @@
-/** @file metrics_management.cpp The management path's four families — one operation by its bounded label and outcome,
-    the operation's own time, the owner check's refusals and the flood waits honoured — built into the registry
-    metrics.cpp creates */
+/** @file metrics_management.cpp The management path's families — each operation by its bounded label and outcome, the
+    operation's own time, and the counters with no label: the owner check's refusals, the flood waits honoured and the
+    confirmations that lapsed unused — built into the registry metrics.cpp creates */
 
 /* Split from metrics.cpp by the 500-line ceiling, as metrics_tools.cpp, metrics_image.cpp and metrics_web.cpp were:
    the families one feature reports are one responsibility, apart from the exposer and from the calls a domain
@@ -20,32 +20,49 @@
 namespace aw::smlq_sfw::telemetry {
 
 void Telemetry::build_management_families(Impl& impl) {
-    /* Every operation the contract names, by every answer the gate gives: a target's id and a command's arguments are
-       never a label, and the series exist before the first owner command. */
-    auto& ops = prometheus::BuildCounter()
-                    .Name("management_ops_total")
-                    .Help("Management operations by operation and outcome: applied, refused, denied or failed")
-                    .Register(*impl.registry);
-    for (const auto op : kManagementOps) {
+    /* Every operation the contract names, by every answer the gate gives, split into the two families the path has: the
+       account's own operations and a chat's messages. A target's id and a command's arguments are never a label, and the
+       series exist before the first owner command. */
+    auto& ops =
+        prometheus::BuildCounter()
+            .Name("management_ops_total")
+            .Help("The account's own management operations by operation and outcome: applied, refused, denied or "
+                  "failed")
+            .Register(*impl.registry);
+    auto& messages = prometheus::BuildCounter()
+                         .Name("message_ops_total")
+                         .Help("Message operations by operation and outcome: applied, refused, denied or failed")
+                         .Register(*impl.registry);
+    for (const auto op : kOperations) {
+        const auto index = static_cast<std::size_t>(op);
+        if (core::is_message_op(op)) {
+            for (const auto status : kManagementStatuses) {
+                impl.message_ops.at(index).at(static_cast<std::size_t>(status)) =
+                    &messages.Add({{"op", label(op)}, {"status", label(status)}});
+            }
+            continue;
+        }
         for (const auto status : kManagementStatuses) {
-            impl.management_ops.at(static_cast<std::size_t>(op)).at(static_cast<std::size_t>(status)) =
+            impl.management_ops.at(index).at(static_cast<std::size_t>(status)) =
                 &ops.Add({{"op", label(op)}, {"status", label(status)}});
         }
     }
 
     /* The operation's own time: one TDLib request with the channel's deadline, so the tool call's range is this
-       one's too. A refused, denied or replayed call reports nothing here. */
+       one's too, and a message operation's time is measured by the same histogram. A refused, denied or replayed call
+       reports nothing here. */
     auto& latency = prometheus::BuildHistogram()
                         .Name("management_latency_seconds")
                         .Help("Time of one management operation, from the audit claim to its answer")
                         .Register(*impl.registry);
-    for (const auto op : kManagementOps) {
+    for (const auto op : kOperations) {
         impl.management_latency.at(static_cast<std::size_t>(op)) =
             &latency.Add({{"op", label(op)}}, std::vector<double>(kToolCallBuckets.begin(), kToolCallBuckets.end()));
     }
 
-    /* The two label-free counters: how often somebody but the owner tried, and how often the server made the channel
-       wait. Neither carries an id, a text or a delay — the count is the whole statement. */
+    /* The three label-free counters: how often somebody but the owner tried, how often the server made the channel
+       wait, and how often a confirmation lapsed unused. Neither carries an id, a text or a delay — the count is the
+       whole statement. */
     auto& denied = prometheus::BuildCounter()
                        .Name("permission_denied_total")
                        .Help("Management calls refused because the sender was not the owner")
@@ -57,6 +74,11 @@ void Telemetry::build_management_families(Impl& impl) {
                             "again before it ended")
                       .Register(*impl.registry);
     impl.flood_wait = &waits.Add({});
+    auto& lapsed = prometheus::BuildCounter()
+                       .Name("confirmation_expiry_total")
+                       .Help("Confirmation nonces that lapsed unused and were swept when the next confirmation opened")
+                       .Register(*impl.registry);
+    impl.confirmation_expiry = &lapsed.Add({});
 }
 
 } // namespace aw::smlq_sfw::telemetry

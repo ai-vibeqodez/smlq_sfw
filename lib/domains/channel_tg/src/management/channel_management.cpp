@@ -3,6 +3,8 @@
 
 #include "management/channel_management.hpp"
 
+#include "management/value_checks.hpp"
+
 #include "outbound/outbound_photo.hpp"
 #include "queries/chat_meta.hpp"
 
@@ -12,10 +14,7 @@
 #include <fmt/core.h>
 
 #include <algorithm>
-#include <cctype>
 #include <expected>
-#include <optional>
-#include <string_view>
 #include <utility>
 
 namespace tel = aw::smlq_sfw::telemetry;
@@ -80,46 +79,6 @@ template <typename Result>
    record copies them, so nothing here needs a moved-from command field. */
 [[nodiscard]] td_api::object_ptr<td_api::importedContact> imported_contact_of(const core::ContactDraft& draft) {
     return td_api::make_object<td_api::importedContact>(draft.phone_number, draft.first_name, draft.last_name, nullptr);
-}
-
-/* A profile value Telegram would refuse, refused here first: `invalid_operation` before one TDLib object is built, and
-   one Warn that names the field — the operator's one question is which of the three values was wrong. The value itself
-   is never in that line, in the answer or in the row. */
-[[nodiscard]] std::unexpected<core::Error> value_refused(std::string_view field, std::string reason,
-                                                         const core::TraceId& trace_id) {
-    tel::Warn("channel_tg: management value refused trace_id={} field={} code={} — {}", trace_id, field,
-              core::Error{core::ErrorCode::invalid_operation, ""}.code_name(), reason);
-    return std::unexpected(
-        core::Error{core::ErrorCode::invalid_operation, fmt::format("{} — {}", field, reason), trace_id});
-}
-
-/* Telegram's own rule for a username, checked before anything is sent: 5 to 32 ASCII letters, digits or underscores,
-   and the first character is not a digit. The refusal says what the rule is and never what the value was. */
-[[nodiscard]] std::optional<std::string> username_problem(const std::string& username) {
-    if (username.size() < core::kMinUsernameLength || username.size() > core::kMaxUsernameLength) {
-        return fmt::format("Telegram wants {} to {} characters", core::kMinUsernameLength, core::kMaxUsernameLength);
-    }
-    const auto usable = [](char c) {
-        const auto byte = static_cast<unsigned char>(c);
-        return std::isalnum(byte) != 0 || byte == '_';
-    };
-    if (!std::ranges::all_of(username, usable)) return std::string{"only letters, digits and _ are allowed"};
-    if (std::isdigit(static_cast<unsigned char>(username.front())) != 0) {
-        return std::string{"it cannot start with a digit"};
-    }
-    return std::nullopt;
-}
-
-/* A bio's length as Telegram counts it — code points, the way every cap of this build counts characters, so a Russian
-   bio is not refused for being two bytes a character — and its one shape rule, no line feed. */
-[[nodiscard]] std::optional<std::string> bio_problem(const std::string& bio) {
-    const auto points = static_cast<std::size_t>(
-        std::ranges::count_if(bio, [](char c) { return (static_cast<unsigned char>(c) & 0xC0) != 0x80; }));
-    if (points > core::kMaxBioLength) {
-        return fmt::format("Telegram wants at most {} characters", core::kMaxBioLength);
-    }
-    if (bio.find_first_of("\r\n") != std::string::npos) return std::string{"a bio carries no line feed"};
-    return std::nullopt;
 }
 
 /* The profile's target is the account's own, id 0, and the method fixes it with its operation: the operation writes the
