@@ -36,6 +36,8 @@ inline constexpr std::array<core::RecallGateStatus, 2> kRecallGateStatuses{core:
                                                                            core::RecallGateStatus::skipped};
 inline constexpr std::array<core::QueryRewriteStatus, 3> kQueryRewriteStatuses{
     core::QueryRewriteStatus::ok, core::QueryRewriteStatus::fallback, core::QueryRewriteStatus::skipped};
+inline constexpr std::array<core::RerankStatus, 3> kRerankStatuses{core::RerankStatus::ok, core::RerankStatus::disabled,
+                                                                   core::RerankStatus::error};
 inline constexpr std::array<core::HistoryImportStatus, 3> kHistoryImportStatuses{
     core::HistoryImportStatus::imported, core::HistoryImportStatus::skipped, core::HistoryImportStatus::quarantined};
 inline constexpr std::array<core::ReloadResult, 4> kReloadResults{
@@ -149,8 +151,10 @@ inline constexpr std::array<double, 13> kFirstTokenBuckets{0.05, 0.1, 0.25, 0.5,
 /* A local SQLite search over 32 rows is sub-millisecond; the top bucket still resolves a stalled disk. */
 inline constexpr std::array<double, 13> kSearchBuckets{0.0001, 0.00025, 0.0005, 0.001, 0.0025, 0.005, 0.01,
                                                        0.025,  0.05,    0.1,    0.25,  0.5,    1.0};
-/* The candidate window is 32 and the answer is at most 8, so 8 is the top bucket. */
-inline constexpr std::array<double, 5> kSearchHitBuckets{0.0, 1.0, 2.0, 4.0, 8.0};
+/* The candidate window is 32 and the rerank reads at most 16, so 16 is the top bucket. */
+inline constexpr std::array<double, 6> kSearchHitBuckets{0.0, 1.0, 2.0, 4.0, 8.0, 16.0};
+/* A rerank is bounded by its ten-second total deadline, so the top bucket is that bound. */
+inline constexpr std::array<double, 11> kRerankBuckets{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0};
 /* Cosine similarity runs from -1 to 1, and 1 is an identical direction: the top bucket is the whole score range. */
 inline constexpr std::array<double, 12> kSearchScoreBuckets{-1.0, 0.0, 0.1, 0.2, 0.3, 0.4,
                                                             0.5,  0.6, 0.7, 0.8, 0.9, 1.0};
@@ -259,6 +263,18 @@ inline const char* label(core::QueryRewriteStatus status) {
         return "skipped";
     }
     return "fallback";
+}
+
+inline const char* label(core::RerankStatus status) {
+    switch (status) {
+    case core::RerankStatus::ok:
+        return "ok";
+    case core::RerankStatus::disabled:
+        return "disabled";
+    case core::RerankStatus::error:
+        return "error";
+    }
+    return "error";
 }
 
 inline const char* label(core::HistoryImportStatus status) {

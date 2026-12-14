@@ -24,8 +24,9 @@ The inner loop, the commit gate and the toolchains: [Development](DEVELOPMENT.md
 ## The ways to run it
 
 The servers and the dashboards are one graph; the two variables pick the servers and the third the dashboards:
-`COMPOSE_LLM_BRAIN=<cpu|gpu>` and `COMPOSE_LLM_EMBED=<cpu|gpu>` choose each server's device (both `cpu` by default),
-`COMPOSE_LLM_OBS=<1|0>` adds Prometheus + Grafana (on by default). ComfyUI comes up beside the two servers in every
+`COMPOSE_LLM_BRAIN=<cpu|gpu>` and `COMPOSE_LLM_EMBED=<cpu|gpu>` choose each server's device (both `cpu` by default; the
+reranker follows the embedding server), `COMPOSE_LLM_OBS=<1|0>` adds Prometheus + Grafana (on by default). ComfyUI comes
+up beside the three model servers in every
 run but the double's, because the image generator calls it; its workflow templates are read from
 `./ComfyUI-Shared/workflows/` as the host-run template's `image.workflow_dir` names them
 ([Docker Compose](DOCKER.md#profiles)). The GGUFs go into the models volume once per host:
@@ -37,11 +38,11 @@ make local COMPOSE_LLM_BRAIN=gpu COMPOSE_LLM_EMBED=gpu        # each server on t
 make local COMPOSE_LLM_OBS=0                                  # no dashboards
 ```
 
-`make local` starts the reply server, the embedding server and the dashboards, then builds and runs the host binary —
+`make local` starts the reply, embedding and reranking servers and the dashboards, then builds and runs the host binary —
 the same `local-run` as above, so Ctrl+C stops the bot and `make local-down` the containers. The model loads for a
 while after the servers start; until `http://127.0.0.1:6969/health` answers, the first replies are the fallback text.
 Grafana opens on <http://127.0.0.1:3000/>. `app/config.local.json` carries the loopback endpoints
-(`http://127.0.0.1:6969` and `http://127.0.0.1:6970`), and `metrics_bind` can stay on the default `127.0.0.1:9090`
+(`http://127.0.0.1:6969`, `http://127.0.0.1:6970` and `http://127.0.0.1:6971`), and `metrics_bind` can stay on the default `127.0.0.1:9090`
 under Docker Desktop.
 
 ## The development container
@@ -58,8 +59,8 @@ make local-docker COMPOSE_LLM_BRAIN=gpu COMPOSE_LLM_EMBED=gpu  # or `cpu`, the d
 
 Ctrl+C stops the bot, `make local-down` the containers. The target passes `app/config.local-docker.json` as `--config` (a
 command-line `SMLQ_CONFIG_PATH=<path inside the mounted tree>` picks another file). Inside the container the bot must
-read the Compose service endpoints — `http://llama-server-cpu:6969` and `http://llama-embed-cpu:6969` in the
-template, the `-gpu` names when those are the servers started — and `"metrics_bind": "0.0.0.0:9090"` ([Observability
+read the Compose service endpoints — `http://llama-server-cpu:6969`, `http://llama-embed-cpu:6969` and
+`http://llama-rerank-cpu:6969` in the template, the `-gpu` names when those are the servers started — and `"metrics_bind": "0.0.0.0:9090"` ([Observability
 profile](DOCKER.md#observability-profile)), both already in the template. The first build inside the container
 compiles the Conan dependencies for its preset (`gcc-15-debug`); they live in the container's writable layer, so they
 survive `docker compose stop` but not `make local-down`. The mounted `build/` keeps its stamps across that `down`, so
@@ -80,7 +81,7 @@ and the host bot with `app/config.local-wiremock.json`, the second the developme
 `app/config.local-docker-wiremock.json` (copy both templates first). Both set `llm.use_mock` to `true`; the host bot
 reaches the double on `http://127.0.0.1:8080`, the container one as `http://http-mock:8080` (the base default), and
 `llm.endpoint` keeps naming the real server, so going back to a model is one boolean. The double answers both the
-completion and the embedding call. The two files differ only in that endpoint because the host and the container
+completion and the embedding call; the reranker stays off while `llm.use_mock` is on. The two files differ only in that endpoint because the host and the container
 reach the double by different names.
 
 ```bash

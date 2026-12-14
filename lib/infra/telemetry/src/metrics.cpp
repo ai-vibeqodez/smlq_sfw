@@ -473,6 +473,7 @@ std::expected<std::unique_ptr<Telemetry>, core::Error> Telemetry::create(std::st
     build_management_families(*impl);
     build_image_families(*impl);
     build_web_families(*impl);
+    build_rerank_families(*impl);
     build_mcp_families(*impl);
     build_release_families(*impl);
 

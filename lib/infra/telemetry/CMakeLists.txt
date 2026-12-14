@@ -9,6 +9,7 @@ aw_smlq_sfw__add_domain(telemetry
         src/metrics_management.cpp
         src/metrics_mcp.cpp
         src/metrics_web.cpp
+        src/metrics_rerank.cpp
         src/metrics_release.cpp
     TEST_SOURCES
         tests/telemetry_test.cpp

@@ -79,6 +79,37 @@ TEST_CASE("config: the embedding settings are rejected by name", "[core][config]
     }
 }
 
+/* The third server is optional: an empty endpoint is its off switch, and a URL that is written follows the same rule
+   as the other two; an endpoint with no model is a request the service cannot answer. */
+TEST_CASE("config: llm has an optional reranker endpoint and its model", "[core][config]") {
+    auto parsed = parse_config(
+        config_json("llm", R"("rerank_endpoint":"http://127.0.0.1:6971","rerank_model":"bge-reranker-v2-m3")"));
+    REQUIRE(parsed);
+    CHECK(parsed->llm.rerank_endpoint == "http://127.0.0.1:6971");
+    CHECK(parsed->llm.rerank_model == "bge-reranker-v2-m3");
+
+    auto off = parse_config(config_json("llm", R"("rerank_endpoint":"")"));
+    REQUIRE(off);
+    CHECK(off->llm.rerank_endpoint.empty());
+    CHECK(off->llm.rerank_model == "bge-reranker-v2-m3"); /* a model with no endpoint is never sent */
+
+    auto missing = parse_config(config_json("llm", R"("rerank_model":"")"));
+    REQUIRE(!missing);
+    CHECK(missing.error().code == ErrorCode::config_invalid);
+    CHECK(missing.error().message == "llm.rerank_model must be non-empty");
+
+    const std::string rule =
+        "must be an HTTP(S) base URL without userinfo, query, fragment, whitespace, control bytes, or trailing slash";
+    for (const char* url : {"llama-rerank:6969", "http://rerank/", "http://user:secret@rerank:6969"}) {
+        INFO(url);
+        auto bad = parse_config(config_json("llm", fmt::format(R"("rerank_endpoint":"{}")", url)));
+        REQUIRE(!bad);
+        CHECK(bad.error().code == ErrorCode::config_invalid);
+        CHECK(bad.error().message == fmt::format("llm.rerank_endpoint {}", rule));
+        CHECK(!bad.error().message.contains("secret"));
+    }
+}
+
 /* The switch behind the `integration` profile: use_mock routes the reply pipeline to the double and leaves `endpoint`
    naming the real server, so switching back is one boolean instead of a URL to remember. */
 TEST_CASE("config: llm.use_mock is a boolean switch, off by default", "[core][config]") {

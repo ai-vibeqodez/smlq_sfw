@@ -2,7 +2,8 @@
     "extends": "config.base.json",
     "llm": {
         "endpoint": "http://127.0.0.1:6969",
-        "embedding_endpoint": "http://127.0.0.1:6970"
+        "embedding_endpoint": "http://127.0.0.1:6970",
+        "rerank_endpoint": "http://127.0.0.1:6971"
     },
     "http_mock": {
         "endpoint": "http://127.0.0.1:8080"

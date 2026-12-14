@@ -15,8 +15,8 @@ namespace aw::smlq_sfw::brain {
 
 /* Wraps the one model client: every `generate` — and every `generate_streaming`, as a `model_turn` step with no
    token counts — becomes one `TurnStep` — its schema's node, the call's latency, the prompt/completion counts and
-   its outcome — recorded through the injected writer. `embed` is forwarded untouched: an
-   embedding is recall's enrichment, not a turn step. The step carries no prompt or reply text, and a writer that
+   its outcome — recorded through the injected writer. `embed` and `rerank` are forwarded untouched: both are
+   recall's enrichment, not turn steps. The step carries no prompt or reply text, and a writer that
    cannot record costs the journal a row and never the generation. The clock is injected so a test fixes the latency. */
 [[nodiscard]] std::shared_ptr<core::llm::ILLMClient>
 trace_llm_client(std::shared_ptr<core::llm::ILLMClient> inner, std::shared_ptr<core::ITurnTraceWriter> writer,

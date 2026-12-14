@@ -35,6 +35,14 @@ x-embed-command: &embed-command
    "--model", "/models/nomic-embed-text-v1.5.Q8_0.gguf",
    "--alias", "nomic-embed-text-v1.5"]
 
+# The reranker: a third llama.cpp instance on recall's candidates. Its own GGUF, `--reranking` for /rerank, and a
+# batch sized for one query against a candidate; `--alias` is the name llm.rerank_model sends.
+x-rerank-command: &rerank-command
+  ["--host", "0.0.0.0", "--port", "6969", "--ctx-size", "8192", "-b", "8192", "-ub", "8192",
+   "--reranking",
+   "--model", "/models/bge-reranker-v2-m3-Q8_0.gguf",
+   "--alias", "bge-reranker-v2-m3"]
+
 services:
   smlq_sfw:
     # The release that VERSION names; bump both in the release commit.
@@ -138,6 +146,43 @@ services:
               count: all
               capabilities: [gpu]
     command: *embed-command
+    expose:
+      - "6969"
+    volumes:
+      - models:/models:ro
+    networks:
+      - smlq-net
+    healthcheck: *llama-healthcheck
+
+  # The reranker of each device, its own profile for the same reason as the reply and embedding servers.
+  llama-rerank-cpu:
+    image: ghcr.io/ggml-org/llama.cpp:server@sha256:41988e510b6fe0a0b5b9be00a9dbf91d9f0fa691da173d7b06d97d370329fe84
+    profiles: ["rerank-cpu"]
+    container_name: llama-rerank-cpu
+    command: *rerank-command
+    expose:
+      - "6969"
+    volumes:
+      - models:/models:ro
+    networks:
+      - smlq-net
+    healthcheck: *llama-healthcheck
+
+  llama-rerank-gpu:
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda@sha256:6bbf1bd33f7f5e12bbeb6d6f08c1df30367bb03727521bc222e286ee083eb5e3
+    profiles: ["rerank-gpu"]
+    container_name: llama-rerank-gpu
+    runtime: nvidia
+    environment:
+      NVIDIA_VISIBLE_DEVICES: ${NVIDIA_VISIBLE_DEVICES:-all}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    command: *rerank-command
     expose:
       - "6969"
     volumes:

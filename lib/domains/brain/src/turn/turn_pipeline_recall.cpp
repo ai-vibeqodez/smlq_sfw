@@ -194,6 +194,64 @@ TurnPipeline::rewrite_recall_query(core::TraceId trace, core::ChatId chat_id, st
     co_return std::move(*rewritten);
 }
 
+aw::tpl::threading::tasks::Task<std::vector<core::SearchHit>>
+TurnPipeline::rerank_recall(core::TraceId trace, core::ChatId chat_id, std::string_view query,
+                            std::vector<core::SearchHit> hits) {
+    /* One candidate is already the answer, and no endpoint is a stage that did no work: neither asks a server. The
+       disabled series says why cosine order stands — the switch is off or there was nothing to order. */
+    if (!rerank_enabled_ || hits.size() < 2) {
+        telemetry_->rerank_request(core::RerankStatus::disabled);
+        co_return hits;
+    }
+    const auto count = std::min(hits.size(), kRerankCandidates);
+    std::vector<std::string> texts;
+    texts.reserve(count);
+    for (std::size_t index = 0; index < count; ++index)
+        texts.push_back(hits.at(index).message.text);
+    const auto started = now();
+    auto scores = co_await llm_->rerank(
+        core::llm::RerankRequest{.trace_id = trace, .query = std::string{query}, .texts = std::move(texts)});
+    telemetry_->observe_rerank_latency(now() - started);
+    if (!scores) {
+        tel::Warn("brain: recall rerank failed trace={} chat={} code={} — keeping cosine order", trace, chat_id,
+                  scores.error().code_name());
+        telemetry_->rerank_request(core::RerankStatus::error);
+        co_return hits;
+    }
+    if (scores->size() != count) {
+        tel::Warn("brain: recall rerank failed trace={} chat={} code={} — keeping cosine order", trace, chat_id,
+                  core::Error{core::ErrorCode::llm_invalid_response, ""}.code_name());
+        telemetry_->rerank_request(core::RerankStatus::error);
+        co_return hits;
+    }
+    /* `scores` is aligned to the cosine order. The server's own ordering is not used: ties stay in the caller's
+       cosine and message order, so the rerank reorders only what it actually scored. */
+    std::vector<std::size_t> order;
+    order.reserve(count);
+    for (std::size_t index = 0; index < count; ++index)
+        order.push_back(index);
+    std::ranges::sort(order, [&](std::size_t left, std::size_t right) {
+        if (scores->at(left) != scores->at(right)) return scores->at(left) > scores->at(right);
+        if (hits.at(left).score != hits.at(right).score) return hits.at(left).score > hits.at(right).score;
+        if (hits.at(left).message.message_id != hits.at(right).message.message_id)
+            return hits.at(left).message.message_id < hits.at(right).message.message_id;
+        return left < right;
+    });
+    std::vector<core::SearchHit> ordered;
+    ordered.reserve(hits.size());
+    for (const auto index : order) {
+        auto hit = std::move(hits.at(index));
+        hit.score = scores->at(index);
+        ordered.push_back(std::move(hit));
+    }
+    /* Any candidate beyond the reranked window is not part of the final eight: it follows the scored ones, in the
+       cosine order the store returned it in. */
+    for (std::size_t index = count; index < hits.size(); ++index)
+        ordered.push_back(std::move(hits.at(index)));
+    telemetry_->rerank_request(core::RerankStatus::ok);
+    co_return ordered;
+}
+
 aw::tpl::threading::tasks::Task<std::vector<PromptExcerpt>>
 TurnPipeline::expand_recall(core::TraceId trace, core::ChatId chat_id, std::vector<core::SearchHit> hits) {
     std::vector<PromptExcerpt> excerpts;

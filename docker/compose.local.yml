@@ -40,7 +40,8 @@ services:
   # container through host.docker.internal; inside Compose the bot still uses the service name. The GGUFs stay on
   # the named `models` volume — a bind of ./data/llm would be resolved by the daemon, which cannot see a checkout
   # on a network share — which `make local-models` fills through the API (LOCAL, Local Compose helpers).
-  # Both servers map the same host port: start one at a time.
+  # The reply servers map the same host port: start one at a time. So do the embedding and reranker pair, each on its
+  # own port.
   llama-server-cpu:
     ports:
       - "127.0.0.1:6969:6969"
@@ -57,6 +58,15 @@ services:
   llama-embed-gpu:
     ports:
       - "127.0.0.1:6970:6969"
+
+  # The reranker on its own loopback port, beside the other two: 6971.
+  llama-rerank-cpu:
+    ports:
+      - "127.0.0.1:6971:6969"
+
+  llama-rerank-gpu:
+    ports:
+      - "127.0.0.1:6971:6969"
 
   comfyui:
     volumes:

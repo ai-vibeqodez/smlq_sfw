@@ -127,9 +127,10 @@ then, for a burst whose last message has at most six words, rewrite the last thr
 one bounded call on the reply client (a fixed Russian instruction, 5 s, no retry) and embed the accepted rewrite; an
 empty, over-long or multi-line answer or a failed call is one `Warn` and falls back to the raw query, which is then
 embedded — ask `core::IMemoryStore::similar_messages` for the chat's older
-similar messages, expand each hit through `core::IMemoryStore::context_around` into the anchor and the two turns
-before and after it of the same chat (at most the top 8 hits, overlapping windows merged), read the chat's facts at or
-above `facts.min_confidence` (`core::IMemoryStore::facts_for`, at most 20), refresh the approved profile
+similar messages (the top 16), rerank those candidates against the rewritten query when `llm.rerank_endpoint` is set,
+then expand each of the best 8 through `core::IMemoryStore::context_around` into the anchor and the two turns before
+and after it of the same chat (at most the top 8 hits, overlapping windows merged), read the chat's facts at or above
+`facts.min_confidence` (`core::IMemoryStore::facts_for`, at most 20), refresh the approved profile
 (`brain::IPersonalityEngine::refresh`: one store read per reply, so an approval reaches the next one) and read the
 chat's mood (`brain::IMoodEngine::state`: once per reply, for the label the style examples are chosen by and the
 guidance section names) and, for a contact's chat, the contact's standing (`brain::IAttitudeEngine::state`: once per
@@ -140,7 +141,10 @@ section that failed ([MEMORY.md § Recall](MEMORY.md#recall), [§ Facts](MEMORY.
 `recall_gate_total{status}` counts the gate's decision once per burst, and a searched turn's best cosine is one
 `memory_search_top_score` observation when the search returned a hit; a skipped turn leaves the window and the facts
 untouched. `query_rewrite_total{status}` counts the rewrite's `ok`, `fallback` or `skipped` outcome once per turn, and
-neither the query, the rewrite nor the answer becomes a log field or a label.
+neither the query, the rewrite nor the answer becomes a log field or a label. `rerank_requests_total{status}` counts
+the rerank stage — `ok`, `disabled` (the endpoint is unset or fewer than two candidates) or `error` (one `Warn`, with
+cosine order kept) — `rerank_latency_seconds` times the call, and neither the query, the candidates nor their scores
+becomes a log field or a label.
 
 **The prompt.** Build the bounded prompt with `brain::IPromptBuilder`: the persona (the approved profile's text, else
 `llm.system_prompt`), then the one fixed line that says who is speaking — `Кто говорит: твой муж.` in the husband's

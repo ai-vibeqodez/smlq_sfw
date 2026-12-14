@@ -15,6 +15,7 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace aw::smlq_sfw::brain {
 namespace {
@@ -91,6 +92,12 @@ public:
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<core::llm::EmbeddingResponse, core::Error>>
     embed(core::llm::EmbeddingRequest request) override {
         co_return co_await inner_->embed(std::move(request));
+    }
+
+    /* Like an embedding, a rerank is recall's enrichment and not a turn step: forwarded without a journal row. */
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::vector<float>, core::Error>>
+    rerank(core::llm::RerankRequest request) override {
+        co_return co_await inner_->rerank(std::move(request));
     }
 
 private:

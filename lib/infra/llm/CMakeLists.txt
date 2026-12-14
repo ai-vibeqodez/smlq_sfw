@@ -5,6 +5,7 @@ aw_smlq_sfw__add_domain(llm
         src/llama_client.cpp
         src/llama_describer.cpp
         src/llama_embedding.cpp
+        src/llama_rerank.cpp
         src/llama_request.cpp
         src/response_validator.cpp
     TEST_SOURCES
@@ -14,6 +15,7 @@ aw_smlq_sfw__add_domain(llm
         tests/facts_schema_test.cpp
         tests/llm_test.cpp
         tests/photo_schema_test.cpp
+        tests/rerank_test.cpp
         tests/stream_test.cpp
         tests/validator_test.cpp
     DEPS

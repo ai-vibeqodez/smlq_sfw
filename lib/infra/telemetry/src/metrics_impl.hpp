@@ -106,6 +106,9 @@ struct Telemetry::Impl {
     prometheus::Histogram* memory_search_hits = nullptr;
     std::array<prometheus::Counter*, kRecallGateStatuses.size()> recall_gates{};
     std::array<prometheus::Counter*, kQueryRewriteStatuses.size()> query_rewrites{};
+    /* The recall reranker's two: the stage outcome and the call's own time. */
+    std::array<prometheus::Counter*, kRerankStatuses.size()> reranks{};
+    prometheus::Histogram* rerank_latency = nullptr;
     prometheus::Histogram* memory_search_top_score = nullptr;
     /* The web search's two: its time and the hits one successful search returned, over recall's own query. */
     prometheus::Histogram* web_search = nullptr;

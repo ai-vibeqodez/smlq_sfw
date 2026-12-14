@@ -7,6 +7,8 @@
         "embedding_endpoint": "http://llama-embed-cpu:6969",
         "embedding_model": "nomic-embed-text-v1.5",
         "embedding_dimension": 768,
+        "rerank_endpoint": "http://llama-rerank-cpu:6969",
+        "rerank_model": "bge-reranker-v2-m3",
         "tools": {
             "max_rounds": 4
         }

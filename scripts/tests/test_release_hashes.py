@@ -104,6 +104,7 @@ class ReleaseHashesTests(unittest.TestCase):
             {"gemma-3-12b-it-abliterated.q4_k_m.gguf",
              "mmproj-mlabonne_gemma-3-12b-it-abliterated-f16.gguf",
              "nomic-embed-text-v1.5.Q8_0.gguf",
+             "bge-reranker-v2-m3-Q8_0.gguf",
              "gemma-chat-template.jinja"},
         )
 

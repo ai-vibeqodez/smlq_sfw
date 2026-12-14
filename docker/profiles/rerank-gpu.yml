@@ -1,0 +1,6 @@
+# Applied by scripts/compose.py for the embedding server's device choice: the bot waits for the reranker's health.
+services:
+  smlq_sfw:
+    depends_on:
+      llama-rerank-gpu:
+        condition: service_healthy

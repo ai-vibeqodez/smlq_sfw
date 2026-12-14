@@ -48,6 +48,7 @@ struct ScriptedLlm final : cllm::ILLMClient {
     std::optional<core::ErrorCode> fail_with;
     cllm::ResponseSchema last_schema = cllm::ResponseSchema::reply;
     int streams = 0;
+    int reranks = 0;
 
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<cllm::GenerateResponse, core::Error>>
     generate(cllm::GenerateRequest request, aw::tpl::threading::CancellationToken) override {
@@ -71,6 +72,12 @@ struct ScriptedLlm final : cllm::ILLMClient {
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<cllm::EmbeddingResponse, core::Error>>
     embed(cllm::EmbeddingRequest) override {
         co_return cllm::EmbeddingResponse{.model = "scripted-embed", .vector = {1.0F, 0.0F}};
+    }
+
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::vector<float>, core::Error>>
+    rerank(cllm::RerankRequest) override {
+        ++reranks;
+        co_return std::vector<float>{0.25F, 0.75F};
     }
 };
 
@@ -114,6 +121,14 @@ TEST_CASE("brain: a traced generation records its counts and never its text", "[
     /* An embedding is recall's enrichment, not a turn step. */
     const auto embedding = traced->embed(cllm::EmbeddingRequest{.trace_id = trace, .input = "hello"}).result();
     REQUIRE(embedding.has_value());
+    REQUIRE(writer->steps.size() == 1);
+
+    /* A rerank is forwarded the same way and records no step either. */
+    const auto scores =
+        traced->rerank(cllm::RerankRequest{.trace_id = trace, .query = "q", .texts = {"a", "b"}}).result();
+    REQUIRE(scores.has_value());
+    CHECK(*scores == std::vector<float>{0.25F, 0.75F});
+    CHECK(inner->reranks == 1);
     REQUIRE(writer->steps.size() == 1);
 }
 

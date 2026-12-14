@@ -737,7 +737,23 @@ server loads Gemma 3 plus its vision projector and does not serve embeddings, so
 | `llm.embedding_dimension` | `768` | The size every answer must have; a different one is `embedding_dimension_mismatch`, a skip. |
 
 `llm.use_mock: true` routes embeddings to the WireMock double with the completions; the double answers the
-deterministic 768-dimension vector ([LOCAL](LOCAL.md#test-double-for-http-services)).
+deterministic 768-dimension vector ([LOCAL](LOCAL.md#test-double-for-http-services)), and the reranker stays off.
+
+### The reranker
+
+A third llama.cpp instance — `llama-rerank-cpu` / `llama-rerank-gpu` in Compose, following the embedding server's
+device — on its own GGUF (`bge-reranker-v2-m3-Q8_0.gguf`, 8,192-token context, `--reranking`). It sees a query and a
+candidate together and reorders the recall candidates without changing the prompt budget ([DOCKER § Profiles](DOCKER.md#profiles)).
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `llm.rerank_endpoint` | `http://llama-rerank-cpu:6969` | The reranker's base URL. Under the `gpu` profile set `http://llama-rerank-gpu:6969`; a bot run on the host uses `http://127.0.0.1:6971`. Empty is the off switch. |
+| `llm.rerank_model` | `bge-reranker-v2-m3` | Sent as `model` to `/rerank`; non-empty when the endpoint is set. |
+
+The call runs on its own two-thread worker with a 2 s connect and a 10 s total deadline and no retry — the embedding
+shape, for the same reason: a stalled reranker never holds a reply thread. Its response must carry exactly one finite
+score per candidate; a failure maps to the existing LLM error codes and leaves cosine order
+([LLM § Reranking](LLM.md#reranking)).
 
 ### Generation and search
 
@@ -766,17 +782,23 @@ reaches a log or a label. The embedding request's input is the accepted rewrite;
 the prompt are unchanged.
 
 A reply burst embeds the last three turns of the conversation (the burst and the stored window, deduplicated) as one
-string, then asks the store for the best hits of that chat: at most the top 8 of the newest 32 embedded messages whose
-model and dimension match the query, ranked by cosine similarity in `lib/infra/storage`. Another chat is never
-searched, so one person's conversation cannot colour another's reply. The chat is the turn's own and it is what every
-chat-scoped read is given — the window, the recall query, `facts_for` and the mood and standing rows alike — so two
-chats' material cannot meet in one prompt ([RULE-ACCESS-09](DOMAIN_RULES.md)); the web chunks are the operator's
-shared knowledge and are the one section outside that scope. The embedding has a 2 s connect and a 10 s
-total deadline, and its own worker pool, so a stalled embedding server never takes a reply thread.
+string, then asks the store for the top 16 of the newest 32 embedded messages whose model and dimension match the
+query, ranked by cosine similarity in `lib/infra/storage`. When `llm.rerank_endpoint` is set, that top 16 is reranked
+against the same rewritten query — the cross-encoder's score orders the candidates, with ties by cosine then message
+id — and at most the top 8 reranked candidates are read with their windows. An empty endpoint, a failed call or fewer
+than two candidates leaves the cosine order; `rerank_requests_total{status="ok|disabled|error"}` counts the stage,
+`rerank_latency_seconds` times the call, a failed call is one `Warn`, and no query, candidate or score reaches a log
+or a label. `memory_search_latency_seconds` and `memory_search_top_score` stay the cosine search and its best cosine,
+both before the rerank. Another chat is never searched, so one person's conversation cannot colour another's reply. The
+chat is the turn's own and it is what every chat-scoped read is given — the window, the recall query, `facts_for` and
+the mood and standing rows alike — so two chats' material cannot meet in one prompt ([RULE-ACCESS-09](DOMAIN_RULES.md));
+the web chunks are the operator's shared knowledge and are the one section outside that scope. The embedding has a
+2 s connect and a 10 s total deadline, and its own worker pool, so a stalled embedding server never takes a reply
+thread.
 
-After the search, each hit is read with its dialogue window through `IMemoryStore::context_around`: the anchor and
-at most two turns before and after it in the same chat, chronological by `(created_at, message_id)`, and the top 8 hits
-at most are expanded. Overlapping windows of one chat merge into one frame; a failed window read is one `Warn` and
+After the rerank, each hit is read with its dialogue window through `IMemoryStore::context_around`: the anchor and
+at most two turns before and after it in the same chat, chronological by `(created_at, message_id)`. Overlapping
+windows of one chat merge into one frame; a failed window read is one `Warn` and
 keeps the bare hit, and an anchor retention removed contributes no frame. The frames are selected whole by their best
 anchor's score — best first, because the score is why the search ran — rendered chronologically, and capped at 2,200
 tokens inside the shared budget. A message already in the recent window or burst is not repeated, and a frame left
@@ -788,6 +810,8 @@ failed or empty search reports none.
 
 - An embedding or search failure is one `Warn` and one `embedding_requests_total` increment; the reply goes out
   without the section.
+- A rerank failure is one `Warn` and `rerank_requests_total{status="error"}`; the top 16 keep cosine order. A disabled
+  endpoint or fewer than two candidates records `disabled` with no call.
 - A failed window read after a hit is one `Warn` naming the trace, chat, anchor id and code; the bare hit stays and
   the reply goes out with that frame.
 - `embedding_dimension_mismatch` (304) is the server answering a vector of another size; the metric label is
@@ -929,10 +953,14 @@ tables are the channel's own — it asks `core::IAuditStore` and never `IMemoryS
 - `embedding_requests_total{status="ok|error|dimension_mismatch"}` — one per embedding call, the reply path's query
   and the writer's stored message alike.
 - `memory_search_latency_seconds` — the semantic search alone (the query embedding excluded), and
-  `memory_search_hits` — hits one successful search returned, a histogram because zero is a real answer. The web chunk
-  search has the same pair, `web_search_latency_seconds` and `web_search_hits`: its query embedding is Recall's, so it
-  reports none of its own, and zero hits is the turn that falls back to the newest documents. The poll's chunk
-  embeddings are counted by `embedding_requests_total` like every other call.
+  `memory_search_hits` — candidates one successful search returned, a histogram whose last bucket is the 16-candidate
+  window and where zero is a real answer. The web chunk search has the same pair, `web_search_latency_seconds` and
+  `web_search_hits`: its query embedding is Recall's, so it reports none of its own, and zero hits is the turn that
+  falls back to the newest documents. The poll's chunk embeddings are counted by `embedding_requests_total` like every
+  other call.
+- `rerank_requests_total{status="ok|disabled|error"}` counts one recall rerank stage — a successful reorder, no call
+  because the endpoint is unset or fewer than two candidates, or a failed call — and `rerank_latency_seconds` times
+  the call alone; the query, the candidates and their scores never become a label or a log line.
 - `recall_gate_total{status="searched|skipped"}` counts one burst's decision, and `memory_search_top_score` is the best
   hit's cosine on a successful search with at least one hit. The skipped branch runs no embedding or search, so
   `embedding_requests_total` and both search histograms stay still; the message and its chat never become a label.
@@ -1017,8 +1045,9 @@ reply when both reads fail;
 section's label, its three-instruction bound, the style-only rule, the neutral label adding nothing and the priority-7
 drop; `test_llm.cpp` the one reply per burst, the read-failure
 path, the short follow-up's one bounded rewrite and its accepted query, the failed, empty, over-long and multi-line
-answers falling back to the raw query, the long message and the gate's skip running no rewrite, and the cancelled
-rewrite stopping before the embedding; `test_recall.cpp` the recall gate (an ack, emoji, punctuation or a
+answers falling back to the raw query, the long message and the gate's skip running no rewrite, the cancelled
+rewrite stopping before the embedding, the rerank's reorder, ties, fail-open, disabled and single-candidate paths,
+and the window anchors after it; `test_recall.cpp` the recall gate (an ack, emoji, punctuation or a
 three-character message skips; four letters or digits search), the recall query, the expanded dialogue and merge,
 the eight-read bound, a failed window keeping the bare hit, the failed-embedding/search path and the window and facts
 a skipped turn still carries;
@@ -1037,6 +1066,8 @@ exclusion, every refused answer, the refused store write and the cancelled tail;
 store is asked with, the below-floor fact that stays out of the prompt, and the failed facts read;
 `lib/infra/llm/tests/facts_schema_test.cpp` the facts request and the one-JSON-object answer;
 `lib/infra/llm/tests/embedding_test.cpp` the embedding request, the dimension pin and every rejection;
+`lib/infra/llm/tests/rerank_test.cpp` the rerank request shape, the one finite score per text, the deadline and the
+no-retry rule;
 `lib/infra/storage/tests/history_import_test.cpp` the export's digest, its UTC instant and direction, the batch and
 its cursor, the idempotent rerun, the resume, the quarantine, an exported forward's kind and the embedding hook;
 `app/tests/test_import_history.cpp` `--import-history`'s summary record and the no-channel-start-on-failure

@@ -107,7 +107,8 @@ create_orchestrator(std::shared_ptr<aw::tobus::IEventBus> bus, std::shared_ptr<c
                     core::PresenceConfig presence, core::LlmToolsConfig llm_tools,
                     std::shared_ptr<core::channel::IChannelQueries> channel_queries,
                     std::shared_ptr<core::media::ITranscriber> transcriber,
-                    std::shared_ptr<core::media::IImageDescriber> describer, const OrchestratorDeps& deps) {
+                    std::shared_ptr<core::media::IImageDescriber> describer, const OrchestratorDeps& deps,
+                    bool rerank_enabled) {
     /* The production set, and the only place that knows the turn's policy, sleeper, prompt shape and randomness:
        NaturalEchoDelay, the real async_sleep, the two real clocks, the budgeted builder, the profile reader and the
        mood engine over the same store, and the typo pass with its one generator. Every default here is the production
@@ -164,7 +165,7 @@ create_orchestrator(std::shared_ptr<aw::tobus::IEventBus> bus, std::shared_ptr<c
         /* `brain.live_reply`: whether the reply is read as it is written and sent as consecutive messages; the
            retrieval index a catalog over the exposure bound is offered through; and the nonce every frame of a turn's
            prompt is tagged with, the operating system's own draw. */
-        brain.live_reply, std::move(tool_index), detail::make_random_nonce_fn());
+        brain.live_reply, std::move(tool_index), detail::make_random_nonce_fn(), rerank_enabled);
     auto orchestrator = std::make_unique<Orchestrator>(bus, telemetry);
     /* The one lane, for every trigger: the batch is keyed by `(chat_id, trigger)`, so an inbound burst and a proactive
        turn of one chat are two batches and never one reply, and the husband's batch leaves before any other's — a

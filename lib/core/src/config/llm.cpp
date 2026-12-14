@@ -21,14 +21,15 @@ namespace aw::smlq_sfw::core {
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(LlmToolsConfig, max_rounds)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(LlmConfig, endpoint, model, system_prompt, use_mock, embedding_endpoint,
-                                                embedding_model, embedding_dimension, tools)
+                                                embedding_model, embedding_dimension, rerank_endpoint, rerank_model,
+                                                tools)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(HttpMockConfig, endpoint)
 
 namespace {
 
-constexpr auto kLlmKeys =
-    std::to_array<std::string_view>({"endpoint", "model", "system_prompt", "use_mock", "embedding_endpoint",
-                                     "embedding_model", "embedding_dimension", "tools"});
+constexpr auto kLlmKeys = std::to_array<std::string_view>(
+    {"endpoint", "model", "system_prompt", "use_mock", "embedding_endpoint", "embedding_model", "embedding_dimension",
+     "rerank_endpoint", "rerank_model", "tools"});
 constexpr auto kLlmToolKeys = std::to_array<std::string_view>({"max_rounds"});
 constexpr auto kHttpMockKeys = std::to_array<std::string_view>({"endpoint"});
 constexpr auto kLlmIntegers = std::to_array<config_detail::IntegralField>(
@@ -64,6 +65,12 @@ std::expected<LlmConfig, std::string> parse_llm(const nlohmann::json& doc) {
         if (auto bad = first_bad_endpoint(*section, "/embedding_endpoint", "llm.embedding_endpoint"); !bad.empty()) {
             return std::unexpected(std::move(bad));
         }
+        if (const auto* endpoint = config_detail::value_at(*section, "/rerank_endpoint");
+            endpoint != nullptr && endpoint->is_string() && !endpoint->get<std::string>().empty()) {
+            if (auto parsed = Endpoint::parse(endpoint->get<std::string>()); !parsed) {
+                return std::unexpected(fmt::format("llm.rerank_endpoint {}", parsed.error()));
+            }
+        }
         if (const auto* tools = config_detail::value_at(*section, "/tools"); tools != nullptr && tools->is_object()) {
             if (auto unknown = first_unknown_key(*tools, "llm.tools.", kLlmToolKeys); !unknown.empty()) {
                 return std::unexpected(fmt::format("unknown key '{}'", unknown));
@@ -96,6 +103,12 @@ std::string validate_llm(const LlmConfig& cfg) {
      * cannot give. Whitespace is not second-guessed: an operator who wants a minimal prompt may write one. */
     if (cfg.system_prompt.empty()) return "llm.system_prompt must be non-empty";
     if (cfg.embedding_model.empty()) return "llm.embedding_model must be non-empty";
+    if (!cfg.rerank_endpoint.empty()) {
+        if (auto parsed = Endpoint::parse(cfg.rerank_endpoint); !parsed) {
+            return fmt::format("llm.rerank_endpoint {}", parsed.error());
+        }
+        if (cfg.rerank_model.empty()) return "llm.rerank_model must be non-empty";
+    }
     /* The integral bound is checked while the DOM is still JSON (parse_llm); this is the same rule for a Config
        built in code, which the tests and a future host may do. */
     if (cfg.embedding_dimension <= 0) return "llm.embedding_dimension must be > 0";

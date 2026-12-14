@@ -57,6 +57,10 @@ struct CountingTelemetry final : core::ITelemetry {
     std::atomic<int> rewrite_ok{0};
     std::atomic<int> rewrite_fallback{0};
     std::atomic<int> rewrite_skipped{0};
+    std::atomic<int> rerank_ok{0};
+    std::atomic<int> rerank_disabled{0};
+    std::atomic<int> rerank_errors{0};
+    std::atomic<int> rerank_latencies{0};
     std::atomic<int> top_scores{0};
     std::atomic<float> top_score{-2.0F};
     /* Meaningful only next to the call count: the value is what proves the handler reported. */
@@ -98,6 +102,20 @@ struct CountingTelemetry final : core::ITelemetry {
             break;
         }
     }
+    void rerank_request(core::RerankStatus status) override {
+        switch (status) {
+        case core::RerankStatus::ok:
+            ++rerank_ok;
+            break;
+        case core::RerankStatus::disabled:
+            ++rerank_disabled;
+            break;
+        case core::RerankStatus::error:
+            ++rerank_errors;
+            break;
+        }
+    }
+    void observe_rerank_latency(std::chrono::duration<double>) override { ++rerank_latencies; }
     void observe_memory_search_top_score(double score) override {
         ++top_scores;
         top_score = static_cast<float>(score);
@@ -119,6 +137,7 @@ struct FakeMemoryStore final : NullMemoryStore {
     std::atomic<int> reads{0};
     std::atomic<int> searches{0};
     std::atomic<int> contexts{0};
+    std::atomic<std::size_t> last_search_limit{0};
 
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::vector<core::MemoryMessage>, core::Error>>
     recent(core::TraceId trace_id, core::ChatId, std::size_t) override {
@@ -129,8 +148,10 @@ struct FakeMemoryStore final : NullMemoryStore {
         co_return history;
     }
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::vector<core::SearchHit>, core::Error>>
-    similar_messages(core::TraceId trace_id, core::ChatId, std::string, std::vector<float>, std::size_t) override {
+    similar_messages(core::TraceId trace_id, core::ChatId, std::string, std::vector<float>,
+                     std::size_t limit) override {
         ++searches;
+        last_search_limit = limit;
         if (search_fail) {
             co_return std::unexpected(core::Error{core::ErrorCode::storage_query_fail, "scripted", trace_id});
         }
@@ -168,6 +189,7 @@ struct ScriptedLlm final : cllm::ILLMClient {
     std::atomic<int> mood_calls{0};
     std::atomic<int> rewrite_calls{0};
     std::atomic<int> embed_calls{0};
+    std::atomic<int> rerank_calls{0};
     std::vector<cllm::ChatMessage> last_messages;
     std::vector<std::string> embedded;
     std::string last_trace;
@@ -175,9 +197,13 @@ struct ScriptedLlm final : cllm::ILLMClient {
     std::optional<core::ErrorCode> fail_with;
     std::optional<core::ErrorCode> embed_fail_with;
     std::optional<core::ErrorCode> rewrite_fail_with;
+    std::optional<core::ErrorCode> rerank_fail_with;
     std::string rewrite_answer;
     std::optional<cllm::GenerateRequest> last_rewrite_request;
     std::function<void()> on_rewrite;
+    std::string last_rerank_query;
+    std::vector<std::string> last_rerank_texts;
+    std::vector<float> rerank_scores;
 
     aw::tpl::threading::tasks::Task<std::expected<cllm::GenerateResponse, core::Error>>
     generate(cllm::GenerateRequest request, aw::tpl::threading::CancellationToken cancel) override {
@@ -228,6 +254,21 @@ struct ScriptedLlm final : cllm::ILLMClient {
         }
         co_return cllm::EmbeddingResponse{.model = "scripted-embed", .vector = {1.0F, 0.0F}};
     }
+    aw::tpl::threading::tasks::Task<std::expected<std::vector<float>, core::Error>>
+    rerank(cllm::RerankRequest request) override {
+        ++rerank_calls;
+        std::vector<float> answer;
+        std::optional<core::ErrorCode> failure;
+        {
+            std::scoped_lock lock(mu);
+            last_rerank_query = request.query;
+            last_rerank_texts = request.texts;
+            answer = rerank_scores;
+            failure = rerank_fail_with;
+        }
+        if (failure) co_return std::unexpected(core::Error{*failure, "scripted rerank failure", request.trace_id});
+        co_return answer;
+    }
 };
 
 struct Capture {
@@ -246,6 +287,7 @@ struct Rig {
     std::shared_ptr<TestPromptSource> prompt_source = std::make_shared<TestPromptSource>("companion");
     core::FactsConfig facts_config{.enabled = false};
     RecordingSleep sleep;
+    bool rerank_enabled = false;
     aw::tobus::Subscription sub_msg;
     aw::tobus::Subscription sub_typing;
 
@@ -275,7 +317,11 @@ struct Rig {
             create_personality_engine(memory, telemetry), make_mood_engine(memory, telemetry),
             make_attitude_engine(memory, telemetry), make_activity_engine(telemetry), prompt_source,
             ReplyStyle{false, {}}, std::make_shared<FixedDelay>(delay), sleep, facts_config, core::UserId{},
-            FakeClock{}, FixedWallClock{}));
+            FakeClock{}, FixedWallClock{}, std::shared_ptr<core::IDeferredTurnStore>{}, core::PresenceConfig{},
+            next_quiet_end_fn{}, std::shared_ptr<core::IToolExecutor>{}, core::LlmToolsConfig{},
+            std::shared_ptr<core::channel::IChannelQueries>{}, std::shared_ptr<core::media::ITranscriber>{},
+            std::shared_ptr<core::media::IImageDescriber>{}, true, std::shared_ptr<ToolIndex>{}, nonce_fn{},
+            rerank_enabled));
     }
 
     [[nodiscard]] std::unique_ptr<Orchestrator> make_brain(std::chrono::milliseconds delay = {}) const {

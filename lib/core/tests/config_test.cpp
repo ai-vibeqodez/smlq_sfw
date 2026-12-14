@@ -105,6 +105,8 @@ TEST_CASE("config: omitted keys keep the documented defaults", "[core][config]")
     REQUIRE(cfg->llm.embedding_endpoint == "http://llama-embed-cpu:6969");
     REQUIRE(cfg->llm.embedding_model == "nomic-embed-text-v1.5");
     REQUIRE(cfg->llm.embedding_dimension == 768);
+    REQUIRE(cfg->llm.rerank_endpoint == "http://llama-rerank-cpu:6969");
+    REQUIRE(cfg->llm.rerank_model == "bge-reranker-v2-m3");
     /* The product's persona: the first and last lines as literals, and the full text against the constant the
        example is checked below to carry — so the C++ default, the example and this document cannot drift apart. */
     REQUIRE(cfg->llm.system_prompt.starts_with(
@@ -257,6 +259,8 @@ TEST_CASE("config: config.base.json carries the defaults", "[core][config]") {
     CHECK(cfg->llm.embedding_endpoint == filled.llm.embedding_endpoint);
     CHECK(cfg->llm.embedding_model == filled.llm.embedding_model);
     CHECK(cfg->llm.embedding_dimension == filled.llm.embedding_dimension);
+    CHECK(cfg->llm.rerank_endpoint == filled.llm.rerank_endpoint);
+    CHECK(cfg->llm.rerank_model == filled.llm.rerank_model);
     /* The example carries the persona as one JSON string with \n escapes; parsed, it must be the default byte for
        byte — a typo in either copy fails here rather than silently changing the character. */
     CHECK(cfg->llm.system_prompt == filled.llm.system_prompt);

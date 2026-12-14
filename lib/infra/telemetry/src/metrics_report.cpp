@@ -230,6 +230,14 @@ void Telemetry::query_rewrite(core::QueryRewriteStatus status) {
     impl_->query_rewrites.at(static_cast<std::size_t>(status))->Increment();
 }
 
+void Telemetry::rerank_request(core::RerankStatus status) {
+    impl_->reranks.at(static_cast<std::size_t>(status))->Increment();
+}
+
+void Telemetry::observe_rerank_latency(std::chrono::duration<double> elapsed) {
+    impl_->rerank_latency->Observe(elapsed.count());
+}
+
 void Telemetry::observe_memory_search_top_score(double score) {
     impl_->memory_search_top_score->Observe(score);
 }

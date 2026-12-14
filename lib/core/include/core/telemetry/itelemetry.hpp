@@ -165,6 +165,13 @@ public:
        failed or its answer was refused and the raw query is embedded, `skipped` when no rewrite ran. No query text or
        answer becomes a label. */
     virtual void query_rewrite(QueryRewriteStatus /*status*/) {}
+    /* One recall rerank stage, by its outcome: ok when the candidates were reordered, disabled when no call ran (the
+       endpoint is unset or fewer than two candidates), error when the call failed or its answer was refused. The
+       query, candidates and scores never become labels. */
+    virtual void rerank_request(RerankStatus /*status*/) {}
+    /* The rerank call alone: the query embedding and the cosine search excluded, and no observation for a disabled
+       stage or fewer than two candidates. */
+    virtual void observe_rerank_latency(std::chrono::duration<double> /*elapsed*/) {}
     /* The best hit's cosine similarity on a successful recall search with at least one hit; no hit reports none. */
     virtual void observe_memory_search_top_score(double /*score*/) {}
     /* The web chunk search itself, the query embedding excluded — it reuses the recall query's, so no embedding is

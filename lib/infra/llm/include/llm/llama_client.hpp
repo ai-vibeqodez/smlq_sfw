@@ -24,6 +24,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace aw::smlq_sfw::infra::llm {
 
@@ -53,6 +54,13 @@ struct LlamaClientOptions {
     std::int32_t embedding_dimension = 768;
     std::chrono::milliseconds embedding_connect_timeout{2000};
     std::chrono::milliseconds embedding_total_timeout{10000};
+
+    /* The reranker is a third llama.cpp instance, on the same candidates, with the embedding call's short deadlines
+       and no retry. An empty endpoint is the documented off switch; the caller then never asks. */
+    std::string rerank_endpoint; /* base URL, no trailing slash: "http://llama-rerank-cpu:6969" */
+    std::string rerank_model;
+    std::chrono::milliseconds rerank_connect_timeout{2000};
+    std::chrono::milliseconds rerank_total_timeout{10000};
 };
 
 class LlamaClient final : public core::llm::ILLMClient {
@@ -74,12 +82,15 @@ public:
                        core::llm::delta_fn on_delta) override;
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<core::llm::EmbeddingResponse, core::Error>>
     embed(core::llm::EmbeddingRequest request) override;
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::vector<float>, core::Error>>
+    rerank(core::llm::RerankRequest request) override;
 
 private:
     std::shared_ptr<http::IHttpTransport> transport_;
     LlamaClientOptions options_;
     http::HttpWorker worker_;
     http::HttpWorker embedding_worker_;
+    http::HttpWorker rerank_worker_;
 };
 
 /* The request body of one chat completion, as the server receives it. Separate from the client so the schema

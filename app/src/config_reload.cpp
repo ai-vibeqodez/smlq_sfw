@@ -70,6 +70,8 @@ std::vector<std::string> changed_keys(const core::Config& was, const core::Confi
     note("llm.embedding_endpoint", was.llm.embedding_endpoint, now.llm.embedding_endpoint);
     note("llm.embedding_model", was.llm.embedding_model, now.llm.embedding_model);
     note("llm.embedding_dimension", was.llm.embedding_dimension, now.llm.embedding_dimension);
+    note("llm.rerank_endpoint", was.llm.rerank_endpoint, now.llm.rerank_endpoint);
+    note("llm.rerank_model", was.llm.rerank_model, now.llm.rerank_model);
     note("llm.use_mock", was.llm.use_mock, now.llm.use_mock);
 
     note("http_mock.endpoint", was.http_mock.endpoint, now.http_mock.endpoint);

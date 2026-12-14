@@ -44,7 +44,8 @@ LlamaClient::LlamaClient(std::shared_ptr<http::IHttpTransport> transport, LlamaC
     : transport_(std::move(transport)),
       options_(std::move(options)),
       worker_(concurrency),
-      embedding_worker_(concurrency) {}
+      embedding_worker_(concurrency),
+      rerank_worker_(2) {}
 
 /* One attempt, and the whole of it on a reply worker: the body arrives on that thread and each text delta reaches
    the caller from it, while this coroutine stays suspended at the one await — so the stream is touched from one

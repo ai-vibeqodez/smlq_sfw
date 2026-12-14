@@ -138,6 +138,8 @@ public:
     void memory_search_hits(std::size_t hits) override;
     void recall_gate(core::RecallGateStatus status) override;
     void query_rewrite(core::QueryRewriteStatus status) override;
+    void rerank_request(core::RerankStatus status) override;
+    void observe_rerank_latency(std::chrono::duration<double> elapsed) override;
     void observe_memory_search_top_score(double score) override;
     void observe_web_search(std::chrono::duration<double> elapsed) override;
     void web_search_hits(std::size_t hits) override;
@@ -185,6 +187,8 @@ private:
     static void build_image_families(Impl& impl);
     /* The web's families, likewise split into metrics_web.cpp: what one fetch and one polled document report. */
     static void build_web_families(Impl& impl);
+    /* Recall's reranker, split into metrics_rerank.cpp: the stage outcome and the call's time. */
+    static void build_rerank_families(Impl& impl);
     /* The MCP's families, split into metrics_mcp.cpp: the servers by state, the tools in the catalog, the rejected
        ones, one call's outcome and its time. */
     static void build_mcp_families(Impl& impl);

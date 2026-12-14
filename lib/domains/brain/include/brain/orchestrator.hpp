@@ -151,7 +151,8 @@ create_orchestrator(std::shared_ptr<aw::tobus::IEventBus> bus, std::shared_ptr<c
                     core::PresenceConfig presence, core::LlmToolsConfig llm_tools,
                     std::shared_ptr<core::channel::IChannelQueries> channel_queries = {},
                     std::shared_ptr<core::media::ITranscriber> transcriber = {},
-                    std::shared_ptr<core::media::IImageDescriber> describer = {}, const OrchestratorDeps& deps = {});
+                    std::shared_ptr<core::media::IImageDescriber> describer = {}, const OrchestratorDeps& deps = {},
+                    bool rerank_enabled = false);
 
 } // namespace aw::smlq_sfw::brain
 

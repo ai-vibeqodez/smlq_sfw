@@ -141,6 +141,11 @@ std::expected<std::unique_ptr<Graph>, int> build_graph(const core::Config& confi
     llm_options.model = config.llm.model;
     llm_options.embedding_model = config.llm.embedding_model;
     llm_options.embedding_dimension = config.llm.embedding_dimension;
+    /* The reranker is off under the double: the WireMock profile answers completions and embeddings, and a rerank is
+       fail-open anyway, so a mock run simply keeps cosine order without spending a call on a 404. */
+    llm_options.rerank_endpoint = config.llm.use_mock ? std::string{} : config.llm.rerank_endpoint;
+    llm_options.rerank_model = config.llm.rerank_model;
+    const bool rerank_enabled = !llm_options.rerank_endpoint.empty();
     /* The describer talks to the same server, under the same mock switch: kept before the options move. */
     const auto reply_endpoint = llm_options.endpoint;
     auto llm_client = std::make_shared<infra::llm::LlamaClient>(std::move(transport), std::move(llm_options));
@@ -320,7 +325,7 @@ std::expected<std::unique_ptr<Graph>, int> build_graph(const core::Config& confi
                                                  above — empty when the feature is off. */
                                               parts.queries, std::move(transcriber),
                                               /* Seeing's client, empty when vision is off. */
-                                              std::move(describer));
+                                              std::move(describer), /*deps*/ {}, rerank_enabled);
     graph->orchestrator = std::move(created.orchestrator);
     graph->proactive = std::move(created.proactive);
     /* The intake subscribes before anything publishes: the channel's messages and the engine's intents are translated

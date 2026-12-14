@@ -12,7 +12,6 @@
 #include <aw/tpl/operation_canceled_exception.hpp>
 
 #include <fmt/core.h>
-#include <fmt/ranges.h>
 
 #include <algorithm>
 #include <array>
@@ -299,14 +298,13 @@ aw::tpl::threading::tasks::Task<void> TurnPipeline::run(TurnInput input, aw::tpl
                 co_return;
             }
             if (cancel.is_cancellation_requested()) co_return;
-            auto embedding =
-                co_await llm_->embed(core::llm::EmbeddingRequest{.trace_id = trace, .input = std::move(query_text)});
+            auto embedding = co_await llm_->embed(core::llm::EmbeddingRequest{.trace_id = trace, .input = query_text});
             telemetry_->embedding_request(embedding ? core::EmbeddingStatus::ok
                                                     : core::embedding_status(embedding.error().code));
             if (embedding) {
                 const auto search_started = now();
                 auto hits = co_await memory_->similar_messages(trace, chat_id, embedding->model, embedding->vector,
-                                                               core::kSearchHits);
+                                                               kRerankCandidates);
                 telemetry_->observe_memory_search(now() - search_started);
                 if (hits) {
                     telemetry_->memory_search_hits(hits->size());
@@ -315,7 +313,8 @@ aw::tpl::threading::tasks::Task<void> TurnPipeline::run(TurnInput input, aw::tpl
                         telemetry_->observe_memory_search_top_score(static_cast<double>(best->score));
                     }
                     excerpt_model = embedding->model;
-                    excerpts = co_await expand_recall(trace, chat_id, std::move(*hits));
+                    auto ordered = co_await rerank_recall(trace, chat_id, query_text, std::move(*hits));
+                    excerpts = co_await expand_recall(trace, chat_id, std::move(ordered));
                 } else {
                     tel::Warn("brain: recall search failed trace={} chat={} code={} — answering without it", trace,
                               chat_id, hits.error().code_name());
@@ -429,10 +428,9 @@ aw::tpl::threading::tasks::Task<void> TurnPipeline::run(TurnInput input, aw::tpl
         tel::Debug("brain: prompt fenced trace={} blocks={}", trace, prompt.record.fenced_blocks);
     }
     if (prompt.record.excerpt_frames_included > 0 || prompt.record.excerpts_truncated) {
-        tel::Debug("brain: recall trace={} frames={} selected={} model='{}' scores=[{}] cut={}", trace,
+        tel::Debug("brain: recall trace={} frames={} selected={} model='{}' cut={}", trace,
                    prompt.record.excerpt_frames_included, prompt.record.excerpt_message_ids.size(),
-                   prompt.record.excerpt_model, fmt::join(prompt.record.excerpt_scores, ", "),
-                   prompt.record.excerpts_truncated);
+                   prompt.record.excerpt_model, prompt.record.excerpts_truncated);
     }
     /* Counted after the cuts: the metric is what the model was actually told, not what the store offered. The record
        stays a number — the store's own Debug line is what names a key. */

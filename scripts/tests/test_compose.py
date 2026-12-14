@@ -37,6 +37,8 @@ PINNED = {
     "http-mock": "wiremock/wiremock:3.13.2",
     "llama-embed-cpu": "ghcr.io/ggml-org/llama.cpp:server-v1.1.1",
     "llama-embed-gpu": "ghcr.io/ggml-org/llama.cpp:server-cuda-v1.1.1",
+    "llama-rerank-cpu": "ghcr.io/ggml-org/llama.cpp:server-v1.1.1",
+    "llama-rerank-gpu": "ghcr.io/ggml-org/llama.cpp:server-cuda-v1.1.1",
 }
 ROOT_ARG = f"--project-directory={compose.ROOT}"
 
@@ -77,18 +79,18 @@ class ArgvTests(unittest.TestCase):
 
     def test_the_server_choices_add_their_fragments_one_file_and_one_profile_per_service(self) -> None:
         """The fragments come after every scenario file: a later -f merges into an earlier one, so the bot's
-        depends_on is exactly the servers the variables name — the two model servers, ComfyUI, which the image
+        depends_on is exactly the servers the variables name — the three model servers, ComfyUI, which the image
         generator calls wherever they run, and Piper, which the speech client calls — whatever the scenario put
         under it."""
         self.assertEqual(compose.compose_argv("prod", "cpu", "gpu", False, profiles_all=False, rest=["config"]),
                          ["docker", "compose", ROOT_ARG,
                           *files("compose.yml", "compose.prod.yml", "profiles/brain-cpu.yml", "profiles/embed-gpu.yml",
-                                 "profiles/comfy.yml", "profiles/tts.yml"),
-                          "--profile", "brain-cpu", "--profile", "embed-gpu", "--profile", "comfyui", "--profile", "tts",
-                          "config"])
+                                 "profiles/rerank-gpu.yml", "profiles/comfy.yml", "profiles/tts.yml"),
+                          "--profile", "brain-cpu", "--profile", "embed-gpu", "--profile", "rerank-gpu",
+                          "--profile", "comfyui", "--profile", "tts", "config"])
         argv = compose.compose_argv("local", "gpu", "cpu", False, profiles_all=False, rest=["up", "-d"])
-        self.assertEqual(argv[-10:], ["--profile", "brain-gpu", "--profile", "embed-cpu", "--profile", "comfyui",
-                                      "--profile", "tts", "up", "-d"])
+        self.assertEqual(argv[-12:], ["--profile", "brain-gpu", "--profile", "embed-cpu", "--profile", "rerank-cpu",
+                                      "--profile", "comfyui", "--profile", "tts", "up", "-d"])
 
     def test_mock_is_bound_to_the_local_scenario(self) -> None:
         """--mock selects the local-wiremock files; base and prod refuse it before docker is called, so the double
@@ -120,9 +122,9 @@ class ArgvTests(unittest.TestCase):
         twice would start nothing new while the flag for the other group is missing."""
         self.assertEqual(compose.compose_argv("prod", "", "", False, profiles_all=False, rest=["up", "-d"], obs=True)[-4:],
                          ["--profile", "observability", "up", "-d"])
-        self.assertEqual(compose.compose_argv("prod", "cpu", "gpu", False, profiles_all=False, rest=["up", "-d"], obs=True)[-12:],
-                         ["--profile", "brain-cpu", "--profile", "embed-gpu", "--profile", "comfyui", "--profile", "tts",
-                          "--profile", "observability", "up", "-d"])
+        self.assertEqual(compose.compose_argv("prod", "cpu", "gpu", False, profiles_all=False, rest=["up", "-d"], obs=True)[-14:],
+                         ["--profile", "brain-cpu", "--profile", "embed-gpu", "--profile", "rerank-gpu",
+                          "--profile", "comfyui", "--profile", "tts", "--profile", "observability", "up", "-d"])
         # '*' already covers the observability services; a second flag would be redundant.
         self.assertEqual(compose.compose_argv("prod", "", "", False, profiles_all=True, rest=["down"], obs=True)[-3:],
                          ["--profile", "*", "down"])
@@ -167,8 +169,8 @@ class RunTests(unittest.TestCase):
                                ["logs", "-f"])
         self.assertEqual(code, 3)
         self.assertEqual(recorded[0][2], ROOT_ARG)
-        self.assertEqual(recorded[0][-10:], ["--profile", "brain-gpu", "--profile", "embed-gpu", "--profile", "comfyui",
-                                             "--profile", "tts", "logs", "-f"])
+        self.assertEqual(recorded[0][-12:], ["--profile", "brain-gpu", "--profile", "embed-gpu", "--profile",
+                                             "rerank-gpu", "--profile", "comfyui", "--profile", "tts", "logs", "-f"])
 
     def test_run_passes_obs_through_as_the_profile_flag(self) -> None:
         recorded: list[list[str]] = []
@@ -183,9 +185,9 @@ class RunTests(unittest.TestCase):
                 patch.object(compose.subprocess, "run", return_value=Namespace(returncode=0)) as run_:
             self.assertEqual(compose.main(), 0)
         exit_.assert_not_called()
-        self.assertEqual(run_.call_args.args[0][-11:],
-                         ["--profile", "brain-cpu", "--profile", "embed-cpu", "--profile", "comfyui", "--profile", "tts",
-                          "up", "-d", "--remove-orphans"])
+        self.assertEqual(run_.call_args.args[0][-13:],
+                         ["--profile", "brain-cpu", "--profile", "embed-cpu", "--profile", "rerank-cpu",
+                          "--profile", "comfyui", "--profile", "tts", "up", "-d", "--remove-orphans"])
 
     def test_main_reads_its_own_flags_before_the_subcommand(self) -> None:
         """The Makefile passes --obs before the subcommand; argparse's REMAINDER keeps it ours, never compose's."""
@@ -229,7 +231,8 @@ class CheckTests(unittest.TestCase):
             dependency = {compose.MOCK: "service_healthy"}
         elif brain and embed:
             dependency = {compose.BRAIN_SERVER[brain]: "service_healthy", compose.EMBED_SERVER[embed]: "service_healthy",
-                          compose.COMFY: "service_healthy", compose.TTS: "service_healthy"}
+                          compose.RERANK_SERVER[embed]: "service_healthy", compose.COMFY: "service_healthy",
+                          compose.TTS: "service_healthy"}
         return 0, model(dependency, include_mock=mock)
 
     def test_a_conforming_graph_passes_and_renders_every_combination(self) -> None:
@@ -265,7 +268,9 @@ class CheckTests(unittest.TestCase):
                 return 0, model({compose.MOCK: "service_started"})
             if brain and embed:
                 return 0, model({compose.BRAIN_SERVER[brain]: "service_started",
-                                 compose.EMBED_SERVER[embed]: "service_healthy", compose.COMFY: "service_healthy"})
+                                 compose.EMBED_SERVER[embed]: "service_healthy",
+                                 compose.RERANK_SERVER[embed]: "service_healthy",
+                                 compose.COMFY: "service_healthy"})
             return 0, model(None)
 
         with patch.object(compose, "render", render), contextlib.redirect_stderr(io.StringIO()) as err:
@@ -436,8 +441,9 @@ class MakeTargetTests(unittest.TestCase):
         argv = self.argv_of("local")
         self.assertIn("--scenario=local", argv)
         self.assertEqual(argv[3:7], ["--scenario=local", "--brain=cpu", "--embed=cpu", "--obs"])
-        self.assertEqual(argv[-8:],
-                         ["up", "-d", "llama-server-cpu", "llama-embed-cpu", "comfyui", "tts", "prometheus", "grafana"])
+        self.assertEqual(argv[-9:],
+                         ["up", "-d", "llama-server-cpu", "llama-embed-cpu", "llama-rerank-cpu", "comfyui", "tts",
+                          "prometheus", "grafana"])
         output = subprocess.run(["make", "--no-print-directory", "-n", "local"], stdout=subprocess.PIPE,
                                 encoding="utf-8", cwd=compose.ROOT, check=True).stdout
         self.assertIn('"make" local-run', output)
@@ -448,14 +454,15 @@ class MakeTargetTests(unittest.TestCase):
         self.assertIn("--embed=cpu", argv)
         self.assertIn("llama-server-gpu", argv)
         self.assertIn("llama-embed-cpu", argv)
-        self.assertIn("comfyui", argv)  # the image server follows the two model servers
+        self.assertIn("llama-rerank-cpu", argv)  # the reranker follows the embedding server
+        self.assertIn("comfyui", argv)  # the image server follows the model servers
         self.assertIn("tts", argv)      # and so does the speech server
 
     def test_local_obs_is_on_by_default_and_switches_off(self) -> None:
         self.assertIn("--obs", self.argv_of("local"))
         self.assertNotIn("--obs", self.argv_of("local", "COMPOSE_LLM_OBS=0"))
-        self.assertEqual(self.argv_of("local", "COMPOSE_LLM_OBS=0")[-4:],
-                         ["llama-server-cpu", "llama-embed-cpu", "comfyui", "tts"])
+        self.assertEqual(self.argv_of("local", "COMPOSE_LLM_OBS=0")[-5:],
+                         ["llama-server-cpu", "llama-embed-cpu", "llama-rerank-cpu", "comfyui", "tts"])
 
     def test_the_double_s_run_selects_no_model_server_and_no_image_or_speech_server(self) -> None:
         """The WireMock scenario has no GPU, no ComfyUI and no Piper: its fragment is the double's alone, so nothing
@@ -466,7 +473,7 @@ class MakeTargetTests(unittest.TestCase):
                     self.assertIn("--mock", argv)
                     self.assertNotIn("--brain=cpu", argv)  # the flags that would add the servers' fragments
                     self.assertNotIn("--embed=cpu", argv)
-                    self.assertNotIn("comfyui", argv)  # the servers the two model servers bring with them
+                    self.assertNotIn("comfyui", argv)  # the servers the model servers bring with them
                     self.assertNotIn("tts", argv)
 
     def test_local_docker_runs_the_bot_inside_the_development_container(self) -> None:

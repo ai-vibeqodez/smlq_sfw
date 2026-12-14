@@ -102,6 +102,15 @@ struct EmbeddingResponse {
     std::vector<float> vector;
 };
 
+/* One recall query against the candidate texts of its cosine search. `texts` carries only the messages the store
+   returned, in its order; the returned scores are aligned with that order, one finite score per text, so a caller
+   never has to match a score by a server-side rank. */
+struct RerankRequest {
+    TraceId trace_id;
+    std::string query;
+    std::vector<std::string> texts;
+};
+
 /* Receives the reply's text as the server writes it: one call per plain-text delta, in order, on the transport's
    thread while the generating coroutine is suspended — so the coroutine never touches what the callback touches. A
    delta is a whole JSON string value, never half a UTF-8 sequence. What it throws is rethrown to the caller once the
@@ -141,6 +150,14 @@ public:
        second attempt. A vector whose size is not the configured dimension is `embedding_dimension_mismatch`. */
     [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<EmbeddingResponse, Error>>
     embed(EmbeddingRequest request) = 0;
+
+    /* One rerank of recall's candidates, without a retry and on its own worker pool. The default is a client that
+       cannot rerank: the caller treats it as the fail-open error path, and a fake that is not about reranking does
+       not have to implement a call it never makes. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<std::vector<float>, Error>>
+    rerank(RerankRequest request) {
+        co_return std::unexpected(Error{ErrorCode::llm_unavailable, "rerank is not supported", request.trace_id});
+    }
 };
 
 } // namespace aw::smlq_sfw::core::llm

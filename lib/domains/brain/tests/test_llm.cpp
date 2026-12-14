@@ -364,4 +364,116 @@ TEST_CASE("brain: a cancelled rewrite stops before the embedding", "[brain][llm]
     REQUIRE(r.cap->msgs.empty());
 }
 
+/* The reranker reorders the top sixteen cosine candidates before the eight windows are read, and the window anchors
+   follow that order. The scores are aligned with the input texts; a frame keeps its rerank score for the builder. */
+TEST_CASE("brain: recall reranks its candidates before the windows", "[brain][llm][RULE-MEMORY-05]") {
+    btesting::LogCapture logs;
+    Rig r;
+    r.rerank_enabled = true;
+    r.memory->history.push_back(stored(20, "the recent message", core::MessageDirection::incoming));
+    r.memory->hits.push_back({stored(1, "one", core::MessageDirection::incoming), 0.9F});
+    r.memory->hits.push_back({stored(2, "two", core::MessageDirection::incoming), 0.8F});
+    r.memory->hits.push_back({stored(3, "three", core::MessageDirection::incoming), 0.7F});
+    r.llm->rewrite_answer = "что было";
+    r.llm->rerank_scores = {0.1F, 0.9F, 0.5F};
+    auto brain = r.make_brain();
+    brain->start();
+    r.publish_and_settle(*brain, event(5, "напомни"));
+
+    REQUIRE(r.memory->last_search_limit.load() == TurnPipeline::kRerankCandidates);
+    REQUIRE(r.llm->rerank_calls.load() == 1);
+    REQUIRE(r.llm->last_rerank_query == "что было");
+    REQUIRE(r.llm->last_rerank_texts == std::vector<std::string>{"one", "two", "three"});
+    REQUIRE(r.memory->anchors == std::vector<core::MessageId>{2, 3, 1});
+    REQUIRE(r.telemetry->rerank_ok.load() == 1);
+    REQUIRE(r.telemetry->rerank_errors.load() == 0);
+    REQUIRE(r.telemetry->rerank_latencies.load() == 1);
+    std::scoped_lock ll(r.llm->mu);
+    REQUIRE(r.llm->last_messages.size() == 4);
+    REQUIRE(r.llm->last_messages.at(1).content.contains("one"));
+    REQUIRE(r.llm->last_messages.at(1).content.find("one") < r.llm->last_messages.at(1).content.find("two"));
+    const auto line = logs.line_containing(spdlog::level::debug, "brain: recall");
+    REQUIRE_FALSE(line.contains("0.9"));
+    REQUIRE_FALSE(line.contains("0.5"));
+    REQUIRE_FALSE(line.contains("scores="));
+}
+
+/* Equal rerank scores fall back to the search's cosine order and then the message id, so the reranker cannot turn a
+   tie into an arbitrary order. */
+TEST_CASE("brain: rerank ties keep the cosine order and message id", "[brain][llm][RULE-MEMORY-05]") {
+    Rig r;
+    r.rerank_enabled = true;
+    r.memory->history.push_back(stored(20, "the recent message", core::MessageDirection::incoming));
+    r.memory->hits.push_back({stored(2, "second", core::MessageDirection::incoming), 0.8F});
+    r.memory->hits.push_back({stored(1, "first", core::MessageDirection::incoming), 0.9F});
+    r.memory->hits.push_back({stored(3, "third", core::MessageDirection::incoming), 0.7F});
+    r.llm->rerank_scores = {0.5F, 0.5F, 0.0F};
+    auto brain = r.make_brain();
+    brain->start();
+    r.publish_and_settle(*brain, ping());
+
+    /* The input order is 2, 1, 3; the tied 1 and 2 keep cosine order, which puts 1 before 2. */
+    REQUIRE(r.memory->anchors == std::vector<core::MessageId>{1, 2, 3});
+}
+
+/* A failed rerank is fail-open: the cosine order stands, one Warn names the code and no query or candidate text
+   reaches the log. */
+TEST_CASE("brain: a failed rerank keeps cosine order", "[brain][llm][RULE-MEMORY-05]") {
+    btesting::LogCapture logs;
+    Rig r;
+    r.rerank_enabled = true;
+    r.memory->history.push_back(stored(20, "the recent message", core::MessageDirection::incoming));
+    r.memory->hits.push_back({stored(1, "first", core::MessageDirection::incoming), 0.9F});
+    r.memory->hits.push_back({stored(2, "second", core::MessageDirection::incoming), 0.8F});
+    r.llm->rerank_fail_with = core::ErrorCode::llm_timeout;
+    auto brain = r.make_brain();
+    brain->start();
+    r.publish_and_settle(*brain, ping());
+
+    REQUIRE(r.memory->anchors == std::vector<core::MessageId>{1, 2});
+    REQUIRE(r.telemetry->rerank_errors.load() == 1);
+    REQUIRE(r.telemetry->rerank_ok.load() == 0);
+    REQUIRE(r.telemetry->rerank_latencies.load() == 1);
+    const auto line = logs.line_containing(spdlog::level::warn, "brain: recall rerank failed");
+    REQUIRE(line.contains("code=llm_timeout"));
+    REQUIRE(line.contains("keeping cosine order"));
+    REQUIRE_FALSE(line.contains("first"));
+    REQUIRE_FALSE(line.contains("second"));
+}
+
+/* The documented off switch is the empty endpoint: no rerank call and no failure, but the disabled series says why
+   cosine order is the one the prompt sees. */
+TEST_CASE("brain: a disabled recall rerank keeps cosine order", "[brain][llm][RULE-MEMORY-05]") {
+    Rig r;
+    r.memory->history.push_back(stored(20, "the recent message", core::MessageDirection::incoming));
+    r.memory->hits.push_back({stored(1, "first", core::MessageDirection::incoming), 0.9F});
+    r.memory->hits.push_back({stored(2, "second", core::MessageDirection::incoming), 0.8F});
+    auto brain = r.make_brain();
+    brain->start();
+    r.publish_and_settle(*brain, ping());
+
+    REQUIRE(r.memory->anchors == std::vector<core::MessageId>{1, 2});
+    REQUIRE(r.llm->rerank_calls.load() == 0);
+    REQUIRE(r.telemetry->rerank_disabled.load() == 1);
+    REQUIRE(r.telemetry->rerank_errors.load() == 0);
+    REQUIRE(r.telemetry->rerank_latencies.load() == 0);
+}
+
+/* Fewer than two candidates is already an order: one hit is not worth a request, and no latency is observed. */
+TEST_CASE("brain: a single recall hit is not reranked", "[brain][llm][RULE-MEMORY-05]") {
+    Rig r;
+    r.rerank_enabled = true;
+    r.memory->history.push_back(stored(20, "the recent message", core::MessageDirection::incoming));
+    r.memory->hits.push_back({stored(1, "only", core::MessageDirection::incoming), 0.9F});
+    auto brain = r.make_brain();
+    brain->start();
+    r.publish_and_settle(*brain, ping());
+
+    REQUIRE(r.memory->anchors == std::vector<core::MessageId>{1});
+    REQUIRE(r.llm->rerank_calls.load() == 0);
+    REQUIRE(r.telemetry->rerank_ok.load() == 0);
+    REQUIRE(r.telemetry->rerank_disabled.load() == 1);
+    REQUIRE(r.telemetry->rerank_errors.load() == 0);
+    REQUIRE(r.telemetry->rerank_latencies.load() == 0);
+}
 } // namespace aw::smlq_sfw::brain

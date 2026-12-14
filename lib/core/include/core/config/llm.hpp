@@ -59,6 +59,10 @@ struct LlmConfig {
     Endpoint embedding_endpoint = Endpoint::parse("http://llama-embed-cpu:6969").value();
     std::string embedding_model = "nomic-embed-text-v1.5";
     std::int32_t embedding_dimension = 768;
+    /* The reranker is a third llama.cpp instance, on the recall candidates. Empty endpoint is its documented off
+       switch; a non-empty one is the same base URL rule as `endpoint`, and it requires a model. */
+    std::string rerank_endpoint = "http://llama-rerank-cpu:6969";
+    std::string rerank_model = "bge-reranker-v2-m3";
     /* Routes every chat completion to the test double at http_mock.endpoint instead of the model server, so
        `endpoint` keeps naming the real server while a profile is switched. The double speaks the llama.cpp protocol,
        so nothing downstream of the composition root knows the difference — the Warn at start is what tells a canned

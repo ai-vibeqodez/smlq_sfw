@@ -3,7 +3,8 @@
 `infra::llm::LlamaClient` answers `core::llm::ILLMClient`, `infra::speech::SpeechTranscriber` answers
 `core::media::ITranscriber` and `infra::comfy::ComfyClient` answers `core::image::IImageGenerator`. All three leave
 the process through `infra/http`; this page is the protocol each speaks and the failures each answers with — and, for
-the reply, the second protocol it can be asked in: read as it is written. `infra::speech::WyomingTtsClient` answers
+the reply, the second protocol it can be asked in: read as it is written; the recall reranker is a third model
+protocol on the same client. `infra::speech::WyomingTtsClient` answers
 `core::media::ITTSClient` and leaves the process through `platform::TcpStream`, since Piper speaks Wyoming over TCP
 and no HTTP at all. `infra::character_spec` answers `core::ICharacterSpec` and leaves the process for nothing: the
 brief it assembles is text the build embedded.
@@ -71,10 +72,11 @@ The transport itself (`infra/http`) has no retry policy and speaks for no one cl
 - `embedding_dimension_mismatch` (304: the embedding server answered a vector of another size than
   `llm.embedding_dimension`).
 
-The process-wide cap is two concurrent requests — `HttpWorker`'s thread count, so a third call waits its turn; a
-streamed reply holds one of the two for as long as it runs. Its
-`stop()` is idempotent, joins the threads, and fails a call that arrives afterwards instead of queueing it for a thread
-that no longer exists. Per-chat order is `HandlerRunner`'s, as for every handler.
+The reply client's cap is two concurrent requests — `HttpWorker`'s thread count, so a third call waits its turn; a
+streamed reply holds one of the two for as long as it runs. The embedding and reranking servers each have their own
+two-thread worker, so a stalled one never holds a reply worker. Each worker's `stop()` is idempotent, joins the
+threads, and fails a call that arrives afterwards instead of queueing it for a thread that no longer exists. Per-chat
+order is `HandlerRunner`'s, as for every handler.
 
 ## Streaming
 
@@ -170,6 +172,17 @@ step in the turn journal; the handler is unchanged and the wrapper's writer is f
 connect and a 10 s total deadline, its own two worker threads, and one answer whose size is pinned against
 `llm.embedding_dimension` — a different size is `embedding_dimension_mismatch`, a counted skip, never a comparison
 ([MEMORY.md § Recall](MEMORY.md#recall)).
+
+## Reranking
+
+`ILLMClient::rerank` is the adapter's third server: `POST <llm.rerank_endpoint>/rerank` with the Jina shape — the
+configured `llm.rerank_model`, the query and the `documents` array of candidate texts. The answer's `results` array
+must carry exactly one finite `relevance_score` for each text and cover every index once; the scores are returned in
+input order, so the caller — `brain::TurnPipeline` — reorders the top sixteen cosine candidates, breaks ties by cosine
+then message id, and expands at most the final eight ([MEMORY § Recall](MEMORY.md#recall)). The call has its own two
+worker threads, a 2 s connect and a 10 s total deadline, and no retry; a failed or refused call maps to the same codes
+as a completion, and the caller keeps cosine order. The query, the candidates and the scores never appear in a log or
+a label. An unset `llm.rerank_endpoint` is the off switch and the caller makes no request.
 
 ## Structured side calls
 

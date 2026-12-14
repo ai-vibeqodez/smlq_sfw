@@ -11,6 +11,7 @@
 #include "core/channel/management.hpp"
 #include "core/channel/message.hpp"
 #include "core/error.hpp"
+#include "core/telemetry/labels_recall.hpp"
 
 #include <cstdint>
 #include <string_view>
@@ -40,21 +41,9 @@ enum class ReplyStatus : std::uint8_t { ok, fallback, cancelled };
 enum class BrainDropReason : std::uint8_t { lane_full, inflight };
 /* The outcome of one memory-store call; `error` is the failure the store logged and counted. */
 enum class MemoryStatus : std::uint8_t { ok, error };
-/* The outcome of one `ILLMClient::embed` call. `dimension_mismatch` is named apart from `error` because it is the
-   one failure an operator fixes in config, and the counter is how it is noticed at all. */
-enum class EmbeddingStatus : std::uint8_t { ok, error, dimension_mismatch };
 /* What SQLite refused, for `sqlite_errors_total`: `busy` = locked/busy past the timeout, `schema` = open, migrate
    or corruption, `query` = any other statement failure. */
 enum class SqliteErrorKind : std::uint8_t { busy, schema, query };
-/* One burst's recall gate, for `recall_gate_total`: `searched` = its last message carried at least
-   `kMinInformationalLetters` letters or digits and recall was allowed, `skipped` = it carried fewer. No text or chat
-   id becomes a label. */
-enum class RecallGateStatus : std::uint8_t { searched, skipped };
-/* One recall query's rewrite decision, for `query_rewrite_total`: `ok` = a standalone query was accepted, `fallback` =
-   the rewrite failed or its answer was refused and the raw query is embedded, `skipped` = no rewrite ran because the
-   gate skipped, the burst's last message was over `kRewriteMaxWords` words or there was no burst. The query, the
-   rewrite and the answer never become a label. */
-enum class QueryRewriteStatus : std::uint8_t { ok, fallback, skipped };
 /* One export record's outcome, for `history_import_records_total`: `imported` = its row is in the store now (a
    re-export colliding on (chat, message) is that same row), `skipped` = it carried nothing to store (a service
    message, a media message with no text, or one before the cursor), `quarantined` = it was malformed, logged with
@@ -409,12 +398,6 @@ enum class WebItemStatus : std::uint8_t { stored, duplicate, error };
         return "cancelled";
     }
     return "invalid";
-}
-
-/* The one mapping both embedding callers report with: the client's code to the metric's bounded label. */
-[[nodiscard]] constexpr EmbeddingStatus embedding_status(ErrorCode code) noexcept {
-    return code == ErrorCode::embedding_dimension_mismatch ? EmbeddingStatus::dimension_mismatch
-                                                           : EmbeddingStatus::error;
 }
 
 /* The one mapping the image generator reports with: the code it answered with to the metric's bounded label. */

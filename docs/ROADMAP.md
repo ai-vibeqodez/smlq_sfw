@@ -185,6 +185,7 @@ owns them, and the table names where each landed.
 | `124` | A recalled message is read with its neighbouring turns | [Memory](MEMORY.md#recall) |
 | `125` | A short follow-up is rewritten into a standalone query before retrieval | [Memory](MEMORY.md#recall) |
 | `126` | The fact extraction sees the keys it already has and reuses them | [Memory](MEMORY.md#facts) |
+| `145` | Recall reranks its top cosine candidates before it expands the dialogue windows | [Memory](MEMORY.md#recall) |
 | `128` | A note is stored and found by keyword or meaning | [Tools](MEMORY.md#notes) |
 | `129` | `remember_note` and `search_notes` | [Tools](MEMORY.md#notes) |
 | `130` | A transcript or description is stored and searchable | Hearing, Seeing |

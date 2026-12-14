@@ -109,8 +109,15 @@ public:
                  std::shared_ptr<core::channel::IChannelQueries> channel_queries = {},
                  std::shared_ptr<core::media::ITranscriber> transcriber = {},
                  std::shared_ptr<core::media::IImageDescriber> describer = {}, bool live_reply = true,
-                 std::shared_ptr<ToolIndex> tool_index = {}, nonce_fn nonce = {})
-        : bus_(std::move(bus)),
+                 std::shared_ptr<ToolIndex> tool_index = {}, nonce_fn nonce = {}, bool rerank_enabled = false)
+        : sleep_(std::move(sleep)),
+          clock_(std::move(clock)),
+          wall_(std::move(wall)),
+          next_quiet_end_(std::move(next_quiet_end)),
+          nonce_(std::move(nonce)),
+          style_(std::move(style)),
+          husband_user_id_(husband_user_id),
+          bus_(std::move(bus)),
           telemetry_(std::move(telemetry)),
           llm_(std::move(llm)),
           memory_(std::move(memory)),
@@ -120,24 +127,18 @@ public:
           attitude_(std::move(attitude)),
           activity_(std::move(activity)),
           prompt_source_(std::move(prompt_source)),
-          style_(std::move(style)),
           delay_policy_(std::move(delay_policy)),
-          sleep_(std::move(sleep)),
           facts_(facts),
-          husband_user_id_(husband_user_id),
-          clock_(std::move(clock)),
-          wall_(std::move(wall)),
           deferred_(std::move(deferred)),
-          presence_(presence),
-          next_quiet_end_(std::move(next_quiet_end)),
           tools_(std::move(tools)),
-          tools_config_(tools_config),
           queries_(std::move(channel_queries)),
           transcriber_(std::move(transcriber)),
           describer_(std::move(describer)),
-          live_reply_(live_reply),
           tool_index_(std::move(tool_index)),
-          nonce_(std::move(nonce)) {}
+          tools_config_(tools_config),
+          presence_(presence),
+          live_reply_(live_reply),
+          rerank_enabled_(rerank_enabled) {}
 
     /* The turn, run to completion: everything the input needs is read here, the reply goes to the bus, and the two
        tails follow it on the same lane. A turn that shutdown cancelled before its publish sends and records nothing;
@@ -152,6 +153,10 @@ public:
        would not give the bytes, or the speech service or the vision projector did not answer: one short sentence that
        asks him to say it again, never silence and never a retry. */
     static constexpr std::string_view kMediaFallbackReply = "не расслышала, повтори?";
+
+    /* How many cosine candidates the reranker may reorder before the final `core::kSearchHits` are read with their
+       dialogue windows; the cross-encoder changes the choice, not the prompt's budget. */
+    static constexpr std::size_t kRerankCandidates = 16;
 
 private:
     [[nodiscard]] std::chrono::steady_clock::time_point now() const { return clock_(); }
@@ -197,6 +202,12 @@ private:
        Warn; a hit retention removed between the search and this read contributes no frame. */
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::vector<PromptExcerpt>>
     expand_recall(core::TraceId trace, core::ChatId chat_id, std::vector<core::SearchHit> hits);
+
+    /* Reorders the top `kRerankCandidates` the cosine search returned by the reranker's score, ties by cosine then
+       message id. An empty endpoint, a failed call or fewer than two candidates leaves the cosine order and records
+       its outcome; no query, candidate or score reaches a log. */
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::vector<core::SearchHit>>
+    rerank_recall(core::TraceId trace, core::ChatId chat_id, std::string_view query, std::vector<core::SearchHit> hits);
 
     /* The text the semantic search embeds: the last few turns of the burst and the stored window, deduplicated by
        message id and joined chronologically. */
@@ -256,6 +267,21 @@ private:
                                                                        std::string_view nonce,
                                                                        aw::tpl::threading::CancellationToken cancel);
 
+    /* Fields are ordered by alignment, not by topic, to keep the object's padding small. */
+    sleep_fn sleep_;
+    steady_clock_fn clock_;
+    /* The wall clock the activity gate measures his newest message against: a message's own timestamp is the store's,
+       so only a wall clock can say how long ago it was. */
+    wall_clock_fn wall_;
+    /* When the night ends, from the shared window and the host's calendar: the due time of everything stored tonight. */
+    next_quiet_end_fn next_quiet_end_;
+    /* The turn's fence nonce, one draw per turn and handed to the builder with the request (`PromptRequest::nonce`).
+       Absent leaves the nonce empty, which is what a rig that never frames a block gets. */
+    /* ponytail: an absent nonce source frames with no nonce — a required parameter, a fixed source in every rig */
+    nonce_fn nonce_;
+    ReplyStyle style_;
+    /* 0 is the documented unset value and matches no sender, so nobody's facts are extracted. */
+    core::UserId husband_user_id_{};
     std::shared_ptr<aw::tobus::IEventBus> bus_;
     std::shared_ptr<core::ITelemetry> telemetry_;
     std::shared_ptr<core::llm::ILLMClient> llm_;
@@ -272,27 +298,14 @@ private:
     std::shared_ptr<IActivityEngine> activity_;
     /* Read on every generation: the persona the config supplies, which a reload replaces in place. */
     std::shared_ptr<IPromptSource> prompt_source_;
-    ReplyStyle style_;
     std::shared_ptr<EchoDelayPolicy> delay_policy_;
-    sleep_fn sleep_;
     core::FactsConfig facts_;
-    /* 0 is the documented unset value and matches no sender, so nobody's facts are extracted. */
-    core::UserId husband_user_id_{};
-    steady_clock_fn clock_;
-    /* The wall clock the activity gate measures his newest message against: a message's own timestamp is the store's,
-       so only a wall clock can say how long ago it was. */
-    wall_clock_fn wall_;
     /* The sleep gate's queue and its two settings; absent means the gate is off, which is what a rig that is not about
        deferral gets. */
     std::shared_ptr<core::IDeferredTurnStore> deferred_;
-    core::PresenceConfig presence_;
-    /* When the night ends, from the shared window and the host's calendar: the due time of everything stored tonight. */
-    next_quiet_end_fn next_quiet_end_;
     /* The one path a tool call takes, injected as `core`'s query so this domain links no executor and no provider:
        absent means the turn has no tools to call, which is what a rig that is not about them gets. */
     std::shared_ptr<core::IToolExecutor> tools_;
-    /* The loop's one tunable — `llm.tools.max_rounds` — while its other bounds are `ToolRunner`'s own constants. */
-    core::LlmToolsConfig tools_config_;
     /* The channel's read side and the speech client, for the one stage that turns a note into words: absent means this
        build hears nothing, which is a channel that dropped the note and a rig that is not about hearing. */
     std::shared_ptr<core::channel::IChannelQueries> queries_;
@@ -302,17 +315,19 @@ private:
        filter admits an image only with vision on (RULE-CHAT-14), and the composition root builds the describer under
        the same restart-only switch. */
     std::shared_ptr<core::media::IImageDescriber> describer_;
-    /* `brain.live_reply`: whether a reply is read as it is written and sent as consecutive messages. Read per turn
-       off a pipeline built once, so an edit of the key is restart-only. */
-    bool live_reply_ = true;
     /* The catalog's retrieval index, built by the composition root and shared by every turn: a lookup pays the
        index's one embedding build, and the turns after it reuse it until the catalog version changes. Absent means a
        lookup falls back to the whole catalog. */
     std::shared_ptr<ToolIndex> tool_index_;
-    /* The turn's fence nonce, one draw per turn and handed to the builder with the request (`PromptRequest::nonce`).
-       Absent leaves the nonce empty, which is what a rig that never frames a block gets. */
-    /* ponytail: an absent nonce source frames with no nonce — a required parameter, a fixed source in every rig */
-    nonce_fn nonce_;
+    /* The loop's one tunable — `llm.tools.max_rounds` — while its other bounds are `ToolRunner`'s own constants. */
+    core::LlmToolsConfig tools_config_;
+    core::PresenceConfig presence_;
+    /* `brain.live_reply`: whether a reply is read as it is written and sent as consecutive messages. Read per turn
+       off a pipeline built once, so an edit of the key is restart-only. */
+    bool live_reply_ = true;
+    /* Whether `llm.rerank_endpoint` is configured: off means no call and the `disabled` series, not an attempted
+       request. Read per turn off a pipeline built once, so the setting is restart-only. */
+    bool rerank_enabled_ = false;
 };
 
 } // namespace aw::smlq_sfw::brain

@@ -40,17 +40,19 @@ int configure_logging(const core::Config& config) {
                config.logging.file, config.logging.max_size_mb, config.logging.max_files, config.telemetry_enabled,
                config.metrics_bind.str());
     tel::Debug("config: llm.endpoint='{}' model='{}' system_prompt_bytes={} use_mock={} http_mock.endpoint='{}' "
-               "embedding_endpoint='{}' embedding_model='{}' embedding_dimension={}",
+               "embedding_endpoint='{}' embedding_model='{}' embedding_dimension={} rerank_endpoint='{}' "
+               "rerank_model='{}'",
                config.llm.endpoint.str(), config.llm.model, config.llm.system_prompt.size(), config.llm.use_mock,
                config.http_mock.endpoint.str(), config.llm.embedding_endpoint.str(), config.llm.embedding_model,
-               config.llm.embedding_dimension);
+               config.llm.embedding_dimension, config.llm.rerank_endpoint, config.llm.rerank_model);
     /* The image generator's three: the server, the templates and where a finished picture is written. The endpoint
        is a checked type, so printing it cannot print a password. */
     tel::Debug("config: image.endpoint='{}' workflow_dir='{}' output_dir='{}'", config.image.endpoint.str(),
                config.image.workflow_dir, config.image.output_dir);
     if (config.llm.use_mock) {
         tel::Warn(
-            "app: llm.use_mock=true — replies and embeddings come from the WireMock double at '{}', not from a model",
+            "app: llm.use_mock=true — replies and embeddings come from the WireMock double at '{}', not from a model; "
+            "the reranker stays off",
             config.http_mock.endpoint.str());
     }
     return kExitOk;
