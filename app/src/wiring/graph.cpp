@@ -13,6 +13,7 @@
 #include "http/http_transport.hpp"
 #include "llm/llama_client.hpp"
 #include "llm/llama_describer.hpp"
+#include "mcp/mcp_client.hpp"
 #include "platform/local_time.hpp"
 #include "speech/speech_transcriber.hpp"
 #include "speech/wyoming_tts_client.hpp"
@@ -31,6 +32,7 @@
 #include <aw/tpl/threading/tasks/task.hpp>
 #include <aw/tobus/transports/in_process_bus.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <exception>
 #include <filesystem>
@@ -254,6 +256,43 @@ std::expected<std::unique_ptr<Graph>, int> build_graph(const core::Config& confi
                 return aw::tpl::threading::tasks::async_sleep(delay, token);
             },
             core::make_random_trace_id_fn());
+    }
+    /* The MCP client, only while `mcp.enabled`: off is the documented "no MCP" — no client is built, so no configured
+       server is ever contacted. It opens no connection and starts no child until a list or a call arrives; the
+       shutdown terminates its children after Brain's lane is joined, so no tool call is in flight then. Only an HTTP
+       server needs a libcurl transport; a stdio-only client holds none. */
+    if (config.mcp.enabled) {
+        infra::mcp::McpClientOptions mcp_options;
+        mcp_options.enabled = true;
+        for (const auto& setting : config.mcp.servers) {
+            core::McpServerConfig server;
+            server.name = setting.name;
+            server.transport = setting.transport == "stdio" ? core::McpTransport::stdio : core::McpTransport::http;
+            server.endpoint = setting.endpoint;
+            server.command = setting.command;
+            server.args = setting.args;
+            server.env = setting.env;
+            server.headers = setting.headers;
+            server.connect_timeout = std::chrono::milliseconds{
+                static_cast<std::chrono::milliseconds::rep>(setting.connect_timeout_sec) * 1000};
+            server.call_timeout =
+                std::chrono::milliseconds{static_cast<std::chrono::milliseconds::rep>(setting.call_timeout_sec) * 1000};
+            mcp_options.servers.push_back(std::move(server));
+        }
+        std::shared_ptr<infra::http::IHttpTransport> mcp_transport;
+        const bool needs_http = std::ranges::any_of(mcp_options.servers, [](const core::McpServerConfig& server) {
+            return server.transport == core::McpTransport::http;
+        });
+        if (needs_http) {
+            mcp_transport = infra::http::make_curl_transport([] { return std::chrono::steady_clock::now(); });
+            if (!mcp_transport) {
+                tel::Critical("app: libcurl could not be initialised for the MCP client");
+                return std::unexpected(kExitConfig);
+            }
+        }
+        graph->mcp =
+            std::make_shared<infra::mcp::McpClient>(std::move(mcp_transport), std::move(mcp_options), graph->telemetry,
+                                                    [] { return std::chrono::steady_clock::now(); });
     }
     /* The tool executor: the domain owns the registry, the validation and the execution, the root only hands it the
      * channel's read side, the bus, the store and the client, and the catalog is the tools that build ships. The raw

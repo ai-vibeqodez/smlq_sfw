@@ -3,6 +3,7 @@
     guaranteed to have, the session directory's owner-only DACL, and the watch's events over a real file. `cmd` is in
     System32 on every Windows; it is started with an argument vector, never through a shell of our own — `cmd` here is
     simply a well-known program whose exit code we control. */
+#include "platform/child_process.hpp"
 #include "platform/file_watch.hpp"
 #include "platform/private_dir.hpp"
 #include "platform/process.hpp"
@@ -39,6 +40,11 @@ TEST_CASE("platform: run_command passes arguments with spaces and quotes through
 TEST_CASE("platform: run_command rejects an empty argument vector and a missing program", "[platform][process]") {
     REQUIRE(plat::run_command({}) < 0);
     REQUIRE(plat::run_command({"smlq_sfw_no_such_program_9f3a"}) < 0);
+}
+
+TEST_CASE("platform: spawn_process is fail-closed on Windows", "[platform][process]") {
+    /* The Win32 half starts nothing: a stdio MCP server is refused by the launch rather than half-started. */
+    REQUIRE(plat::spawn_process({"cmd", "/c", "exit 0"}, {}) == nullptr);
 }
 
 TEST_CASE("platform: run_command fails when an argument is not valid UTF-8", "[platform][process]") {

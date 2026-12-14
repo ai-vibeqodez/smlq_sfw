@@ -4,8 +4,10 @@
 
 #include "mcp/mcp_client.hpp"
 
-#include "http/exchange.hpp"
+#include "http/http_server_transport.hpp"
 #include "json_rpc/codec.hpp"
+#include "stdio/stdio_transport.hpp"
+#include "transport.hpp"
 
 #include "http/http_transport.hpp"
 #include "http/http_worker.hpp"
@@ -73,6 +75,17 @@ struct McpClient::Impl {
           telemetry(std::move(telemetry_in)),
           clock(std::move(clock_in)),
           states(options.servers.size()) {
+        /* One transport per configured server: an HTTP exchange over the shared transport, or a child process of its
+           own. Only an HTTP server needs the shared transport, so a stdio-only client may hold none. */
+        transports.reserve(options.servers.size());
+        for (const auto& server : options.servers) {
+            if (server.transport == core::McpTransport::stdio) {
+                transports.push_back(std::make_unique<StdioTransport>(
+                    server, options.child_factory, options.list_timeout, options.max_body_bytes, clock));
+            } else {
+                transports.push_back(std::make_unique<HttpServerTransport>(server, *transport, options.max_body_bytes));
+            }
+        }
         /* An enabled server has not connected yet, which is `failed` until the first successful initialize; a
            disabled client's servers are `disabled` and nothing will ask them. */
         for (auto& state : states) {
@@ -88,6 +101,7 @@ struct McpClient::Impl {
     mutable std::mutex mutex;
     std::int64_t next_id = 1;
     std::vector<ServerState> states;
+    std::vector<std::unique_ptr<ServerTransport>> transports;
     /* Declared last: its destructor joins the thread, so a request still running finishes before anything it reads
        is destroyed. */
     http::HttpWorker worker{1};
@@ -136,16 +150,13 @@ struct McpClient::Impl {
             std::scoped_lock lock(mutex);
             if (states.at(index).initialized) return {};
         }
-        const auto& server = options.servers.at(index);
         const auto params =
             nlohmann::json{{"protocolVersion", std::string{kProtocolVersion}},
                            {"capabilities", nlohmann::json::object()},
                            {"clientInfo", {{"name", std::string{kClientName}}, {"version", build::kVersion}}}};
-        auto initialized =
-            request(server, *transport, next_id++, "initialize", params, options.list_timeout, options.max_body_bytes);
+        auto initialized = transports.at(index)->request(next_id++, "initialize", params, options.list_timeout);
         if (!initialized) return std::unexpected(list_failure(index, initialized.error()));
-        auto notified =
-            notify(server, *transport, "notifications/initialized", options.list_timeout, options.max_body_bytes);
+        auto notified = transports.at(index)->notify("notifications/initialized", options.list_timeout);
         if (!notified) return std::unexpected(list_failure(index, notified.error()));
         {
             std::scoped_lock lock(mutex);
@@ -169,9 +180,8 @@ struct McpClient::Impl {
                 core::Error{core::ErrorCode::mcp_unavailable, "no configured MCP server has that name"});
         }
         if (auto ready = ensure_initialized(*index); !ready) return std::unexpected(std::move(ready.error()));
-        const auto& server = options.servers.at(*index);
-        auto result = request(server, *transport, next_id++, "tools/list", nlohmann::json::object(),
-                              options.list_timeout, options.max_body_bytes);
+        auto result =
+            transports.at(*index)->request(next_id++, "tools/list", nlohmann::json::object(), options.list_timeout);
         if (!result) return std::unexpected(list_failure(*index, result.error()));
         auto specs = parse_tool_list(*result);
         if (!specs) return std::unexpected(list_failure(*index, specs.error()));
@@ -239,10 +249,17 @@ struct McpClient::Impl {
         const auto& server = options.servers.at(*index);
         const auto params = nlohmann::json{{"name", tool}, {"arguments", arguments}};
         const auto started = clock();
-        auto result =
-            request(server, *transport, next_id++, "tools/call", params, server.call_timeout, options.max_body_bytes);
+        auto result = transports.at(*index)->request(next_id++, "tools/call", params, server.call_timeout);
         const auto elapsed = std::chrono::duration<double>(clock() - started);
         if (!result) {
+            {
+                /* A call the transport could not answer leaves the server failed; the next call re-initializes, so
+                   a stdio child that ended and is started again gets a fresh handshake. */
+                std::scoped_lock lock(mutex);
+                states.at(*index).state = core::McpServerState::failed;
+                states.at(*index).initialized = false;
+                report_states();
+            }
             telemetry->observe_mcp_tool_latency(elapsed);
             const auto status = core::mcp_call_status(result.error().code);
             telemetry->mcp_tool_call(status);
@@ -270,8 +287,16 @@ McpClient::McpClient(std::shared_ptr<http::IHttpTransport> transport, McpClientO
     : impl_(std::make_unique<Impl>(std::move(transport), std::move(options), std::move(telemetry), std::move(clock))) {}
 
 McpClient::~McpClient() {
-    /* The worker joins first: a request still running reads the configured headers that are wiped below. */
+    stop();
+}
+
+void McpClient::stop() {
+    /* The worker joins first: a request still running reads the configured headers or the child that is stopped
+       below. Each transport then terminates and reaps what it owns within its own bound, and the client's copies of
+       every secret are wiped. */
     impl_->worker.stop();
+    for (auto& transport : impl_->transports)
+        transport->stop();
     for (auto& server : impl_->options.servers) {
         for (auto& [name, value] : server.headers)
             platform::wipe_string(value);

@@ -30,6 +30,10 @@
 #include <optional>
 #include <string>
 
+namespace aw::smlq_sfw::infra::mcp {
+class McpClient;
+} // namespace aw::smlq_sfw::infra::mcp
+
 namespace aw::smlq_sfw::app::wiring {
 
 /* What the asynchronous callbacks report. They run on pool threads, and neither the composition root's frame nor its
@@ -45,10 +49,10 @@ struct RunState {
 };
 
 /* The collaborators one run owns, in the order the shutdown disposes of them: the web poll, the deferred tick, the
-   proactive tick and the turn intake are cancelled before the orchestrator stops, the orchestrator stops before the bus
-   drains, the tool executor's photo jobs end next, the writer's subscriptions and the two nightly jobs are finished
-   before the final drain, the channel stops last, and the root's channel-error subscription is cancelled after the
-   final drain. */
+   proactive tick and the turn intake are cancelled before the orchestrator stops, the orchestrator stops before the
+   MCP client's children are terminated, the tool executor's photo jobs end next, the writer's subscriptions and the
+   two nightly jobs are finished before the final drain, the channel stops last, and the root's channel-error
+   subscription is cancelled after the final drain. */
 struct Graph {
     std::shared_ptr<core::ITelemetry> telemetry;
     std::shared_ptr<aw::tobus::IEventBus> bus;
@@ -66,6 +70,10 @@ struct Graph {
        synthesis included, which waits for its note inside the call's deadline; a photo job a `take_photo` call left
        behind is not, and the root calls its `stop()` once the lane has stopped. */
     std::shared_ptr<core::IToolExecutor> tools;
+    /* The MCP client the `mcp` section configures, behind `core`'s query so the root links no transport and Brain no
+       server. It starts no child and opens no connection until a list or a call asks; the shutdown terminates every
+       child after Brain's lane is joined. Null while `mcp.enabled` is false — no client is built. */
+    std::shared_ptr<infra::mcp::McpClient> mcp;
     /* The ComfyUI client the `image` section configures: the generator a picture request asks for, behind `core`'s
        query so the root links no workflow and Brain links no file. Built with the graph because the section is read
        by a feature; it has no shutdown step of its own — its one worker thread finishes the call it was given, and

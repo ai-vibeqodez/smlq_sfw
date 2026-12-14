@@ -4,6 +4,7 @@
 #include "app/runtime.hpp"
 
 #include "config_reload.hpp"
+#include "mcp/mcp_client.hpp"
 #include "platform/signal.hpp"
 #include "telemetry/logger.hpp"
 #include "wiring/graph.hpp"
@@ -137,8 +138,9 @@ int run_configured(const core::Config& config, ChannelFactory channel_factory, S
        before the lane stops; the web poll — the third producer, of stored documents — with it, so Brain can stop
        without a later event going unhandled; the intake then stops translating, so no request is published after its
        handler's subscriptions are gone; Brain's stop() joins its handler and delivers what it published on the way
-       out; the tool executor's stop then ends the photo jobs its turns left behind, the last publisher of a photo
-       command; the drain is the root's own quiescence point, so no command delivery is in flight when the channel
+       out; the MCP client then terminates and reaps its stdio children, so nothing it started outlives the lane that
+       could call it; the tool executor's stop then ends the photo jobs its turns left behind, the last publisher of a
+       photo command; the drain is the root's own quiescence point, so no command delivery is in flight when the channel
        tears down. The channel's stop() then settles pending sends, closes TDLib and destroys the client, each bounded
        and logged. */
     graph->channel->stop_accepting();
@@ -150,6 +152,9 @@ int run_configured(const core::Config& config, ChannelFactory channel_factory, S
     web_tasks.wait();
     graph->turn_intake->stop();
     graph->orchestrator->stop();
+    /* The MCP client's children end here: the turn lane is joined, so no tool call is in flight, and the client
+       terminates and reaps every stdio child before the bus drains. */
+    if (graph->mcp) graph->mcp->stop();
     /* A photo job a turn left running ends here, once the lane that could start one has stopped: the job is cancelled
      * — the generator gives a submitted job up at ComfyUI on its way out — and waited for, so a picture it had just
      * finished is published while the channel still delivers, and nothing of the tool outlives the bus. */

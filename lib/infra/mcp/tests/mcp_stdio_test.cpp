@@ -1,0 +1,272 @@
+/** @file mcp_stdio_test.cpp The stdio transport against the scripted child: the JSON-RPC conversation over its pipes,
+    the line framing, the deadlines, the crash and its one-minute restart window, a command that cannot be started, the
+    disabled client, the telemetry by transport and the shutdown that terminates every child */
+
+#include "stdio_fake.hpp"
+
+#include "telemetry/logger.hpp"
+
+#include <catch2/catch_test_macros.hpp>
+#include <spdlog/spdlog.h>
+
+#include <algorithm>
+#include <chrono>
+#include <map>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace core = aw::smlq_sfw::core;
+namespace mcp = aw::smlq_sfw::infra::mcp;
+namespace testing = aw::smlq_sfw::infra::mcp::testing;
+
+namespace {
+
+/* Every FakeChild the factory made answers like the small well-behaved server. */
+void answer_normally(testing::FakeFactory& factory) {
+    factory.set_setup([](testing::FakeChild& child) {
+        child.set_handler([](std::string_view line) { return testing::standard_answers(nlohmann::json::parse(line)); });
+    });
+}
+
+} // namespace
+
+TEST_CASE("mcp: a stdio server answers initialize, tools/list and tools/call over its pipes", "[mcp][stdio]") {
+    testing::LogCapture logs;
+    testing::StdioRig rig;
+    answer_normally(rig.factory);
+
+    /* Nothing is spawned until a list or a call asks for the server. */
+    REQUIRE(rig.factory.spawns() == 0);
+
+    const auto listed = rig.list();
+    REQUIRE(listed);
+    REQUIRE(listed->size() == 1);
+    REQUIRE(listed->at(0).name == "run");
+    REQUIRE(rig.factory.spawns() == 1);
+
+    /* The child's argument vector is the command and its args verbatim; its environment is the configured map, and
+       PATH is the platform's to add. */
+    REQUIRE(rig.factory.argv(0) == std::vector<std::string>{"fake-server", "--flag", "two words"});
+    REQUIRE(rig.factory.env(0).at("TOKEN") == "env-secret");
+
+    /* The request lines on the child's stdin are the protocol in order: initialize with id 1, the initialized
+       notification with no id, then tools/list with id 2. */
+    const auto written = rig.factory.child(0)->written();
+    REQUIRE(written.size() == 3);
+    const auto handshake = nlohmann::json::parse(written.at(0));
+    REQUIRE(handshake.at("method") == "initialize");
+    REQUIRE(handshake.at("id") == 1);
+    const auto initialized = nlohmann::json::parse(written.at(1));
+    REQUIRE(initialized.at("method") == "notifications/initialized");
+    REQUIRE_FALSE(initialized.contains("id"));
+    const auto list = nlohmann::json::parse(written.at(2));
+    REQUIRE(list.at("method") == "tools/list");
+    REQUIRE(list.at("id") == 2);
+
+    REQUIRE(rig.telemetry->count(core::McpTransport::stdio, core::McpServerState::connected) == 1);
+    REQUIRE(rig.client->servers().at(0).transport == core::McpTransport::stdio);
+    REQUIRE(rig.client->servers().at(0).state == core::McpServerState::connected);
+
+    const auto called = rig.call("local", "run", R"({"key":"secret-argument"})");
+    REQUIRE(called);
+    REQUIRE(called->content == "ok");
+    REQUIRE_FALSE(called->is_error);
+    REQUIRE(rig.telemetry->call_statuses == std::vector<core::McpCallStatus>{core::McpCallStatus::ok});
+    REQUIRE_FALSE(rig.telemetry->call_seconds.empty());
+
+    /* No env value, argument or command reaches a log line. */
+    for (const auto& line : logs.lines()) {
+        REQUIRE_FALSE(line.contains("env-secret"));
+        REQUIRE_FALSE(line.contains("secret-argument"));
+        REQUIRE_FALSE(line.contains("fake-server"));
+    }
+    REQUIRE(rig.factory.child(0)->terminate_calls() == 0);
+
+    rig.client->stop();
+    REQUIRE(rig.factory.child(0)->terminate_calls() == 1);
+}
+
+TEST_CASE("mcp: a stdio answer split across reads and a notification before it are framed", "[mcp][stdio]") {
+    testing::StdioRig rig;
+    rig.factory.set_setup([](testing::FakeChild& child) {
+        /* The reader sees every line a few bytes at a time, so each response is reassembled across reads. */
+        child.keep_responses_in_chunks(7);
+        child.set_handler([](std::string_view line) {
+            auto request = nlohmann::json::parse(line);
+            if (request.value("method", "") == "tools/list") {
+                return testing::Output{
+                    nlohmann::json{{"jsonrpc", "2.0"}, {"method", "notifications/tools/list_changed"}}.dump() + "\r\n",
+                    testing::standard_answers(request).at(0)};
+            }
+            return testing::standard_answers(request);
+        });
+    });
+
+    const auto listed = rig.list();
+    REQUIRE(listed);
+    REQUIRE(listed->size() == 1);
+    REQUIRE(listed->at(0).name == "run");
+    REQUIRE(rig.factory.child(0)->written().size() == 3);
+}
+
+TEST_CASE("mcp: a stdio request past its deadline is timed out and the next one is answered", "[mcp][stdio]") {
+    testing::LogCapture logs;
+    auto server = testing::stdio_server();
+    server.call_timeout = std::chrono::milliseconds{100};
+    testing::StdioRig rig(server, true, std::chrono::milliseconds{100});
+
+    std::string stall = "tools/list";
+    rig.factory.set_setup([&stall](testing::FakeChild& child) {
+        child.set_handler([&stall](std::string_view line) {
+            auto request = nlohmann::json::parse(line);
+            if (request.value("method", "") == stall) {
+                stall.clear();
+                return testing::Output{};
+            }
+            return testing::standard_answers(request);
+        });
+    });
+
+    /* A list that is never answered is mcp_unavailable with one Warn; the child is still there for the next list. */
+    const auto timed_list = rig.list();
+    REQUIRE_FALSE(timed_list);
+    REQUIRE(timed_list.error().code == core::ErrorCode::mcp_unavailable);
+    REQUIRE(timed_list.error().message == "the server did not answer before the deadline");
+    REQUIRE_FALSE(logs.line_containing(spdlog::level::warn, "mcp: server=local code=mcp_unavailable").empty());
+    REQUIRE(rig.factory.spawns() == 1);
+
+    const auto listed = rig.list();
+    REQUIRE(listed);
+    REQUIRE(listed->size() == 1);
+
+    /* A call past its deadline is mcp_timeout and the call metric counts it as a timeout. */
+    stall = "tools/call";
+    const auto timed_call = rig.call();
+    REQUIRE_FALSE(timed_call);
+    REQUIRE(timed_call.error().code == core::ErrorCode::mcp_timeout);
+    REQUIRE_FALSE(
+        logs.line_containing(spdlog::level::warn, "mcp: call server=local tool=run code=mcp_timeout").empty());
+    REQUIRE(std::ranges::find(rig.telemetry->call_statuses, core::McpCallStatus::timeout) !=
+            rig.telemetry->call_statuses.end());
+
+    const auto called = rig.call();
+    REQUIRE(called);
+    REQUIRE(called->content == "ok");
+    /* Two lists (three lines each), one stalled call, then a fresh handshake and the answered call: the failed call
+       leaves the server uninitialized, so its next call initializes again. */
+    REQUIRE(rig.factory.child(0)->written().size() == 10);
+}
+
+TEST_CASE("mcp: a stdio child that ends is mcp_unavailable and restarts at most once a minute", "[mcp][stdio]") {
+    testing::LogCapture logs;
+    testing::StdioRig rig;
+    bool crash_next = true;
+    rig.factory.set_setup([&crash_next](testing::FakeChild& child) {
+        if (!crash_next) {
+            child.set_handler(
+                [](std::string_view line) { return testing::standard_answers(nlohmann::json::parse(line)); });
+            return;
+        }
+        crash_next = false;
+        child.set_handler([&child](std::string_view line) {
+            auto request = nlohmann::json::parse(line);
+            if (request.value("method", "") == "tools/list") {
+                /* The server closes its stdout without answering. */
+                child.close_stdout();
+                return testing::Output{};
+            }
+            return testing::standard_answers(request);
+        });
+    });
+
+    const auto crashed = rig.list();
+    REQUIRE_FALSE(crashed);
+    REQUIRE(crashed.error().code == core::ErrorCode::mcp_unavailable);
+    REQUIRE(rig.factory.spawns() == 1);
+    /* One Warn names the server and the code. */
+    int warnings = 0;
+    for (const auto& line : logs.lines()) {
+        if (line.contains("mcp: server=local code=mcp_unavailable")) ++warnings;
+    }
+    REQUIRE(warnings == 1);
+
+    /* Inside the restart window no second child is started: the failure is mcp_unavailable again. */
+    const auto refused = rig.list();
+    REQUIRE_FALSE(refused);
+    REQUIRE(refused.error().code == core::ErrorCode::mcp_unavailable);
+    REQUIRE(rig.factory.spawns() == 1);
+
+    /* A minute later the server is started again and the list is answered. */
+    rig.clock->advance(std::chrono::minutes{1});
+    const auto listed = rig.list();
+    REQUIRE(listed);
+    REQUIRE(listed->size() == 1);
+    REQUIRE(rig.factory.spawns() == 2);
+    REQUIRE(rig.factory.child(1)->written().size() == 3);
+    REQUIRE(rig.telemetry->count(core::McpTransport::stdio, core::McpServerState::connected) == 1);
+}
+
+TEST_CASE("mcp: a stdio command that cannot be started is mcp_unavailable, not a failed start", "[mcp][stdio]") {
+    testing::LogCapture logs;
+    testing::StdioRig rig;
+    rig.factory.fail_next_spawn();
+
+    const auto listed = rig.list();
+    REQUIRE_FALSE(listed);
+    REQUIRE(listed.error().code == core::ErrorCode::mcp_unavailable);
+    REQUIRE(listed.error().message == "the server's process could not be started");
+    REQUIRE_FALSE(logs.line_containing(spdlog::level::warn, "mcp: server=local code=mcp_unavailable").empty());
+    REQUIRE(rig.factory.spawns() == 1);
+    REQUIRE(rig.client->servers().at(0).state == core::McpServerState::failed);
+
+    /* The failed launch counts as the attempt: a retry inside the window starts nothing. */
+    const auto refused = rig.list();
+    REQUIRE_FALSE(refused);
+    REQUIRE(rig.factory.spawns() == 1);
+
+    /* A disabled client starts no child at all and names its server `disabled`. */
+    testing::StdioRig disabled(testing::stdio_server(), false);
+    const auto off = disabled.list();
+    REQUIRE_FALSE(off);
+    REQUIRE(off.error().code == core::ErrorCode::mcp_unavailable);
+    REQUIRE(off.error().message == "MCP is disabled");
+    REQUIRE(disabled.factory.spawns() == 0);
+    REQUIRE(disabled.client->servers().at(0).state == core::McpServerState::disabled);
+    REQUIRE(disabled.telemetry->count(core::McpTransport::stdio, core::McpServerState::disabled) == 1);
+}
+
+TEST_CASE("mcp: stopping the client terminates and reaps every stdio child", "[mcp][stdio]") {
+    testing::ManualClock clock;
+    testing::FakeFactory factory;
+    factory.set_setup([](testing::FakeChild& child) {
+        child.set_handler([](std::string_view line) { return testing::standard_answers(nlohmann::json::parse(line)); });
+    });
+    auto telemetry = std::make_shared<testing::Recorder>();
+    mcp::McpClientOptions options;
+    options.servers = {testing::stdio_server("a"), testing::stdio_server("b")};
+    options.child_factory = [&factory](std::vector<std::string> argv, std::map<std::string, std::string> env) {
+        return factory(std::move(argv), std::move(env));
+    };
+    auto client = std::make_shared<mcp::McpClient>(nullptr, options, telemetry, [&clock] { return clock(); });
+
+    REQUIRE(client->list_tools("a").result());
+    REQUIRE(client->list_tools("b").result());
+    REQUIRE(factory.spawns() == 2);
+    REQUIRE(factory.child(0)->terminate_calls() == 0);
+    REQUIRE(factory.child(1)->terminate_calls() == 0);
+
+    client->stop();
+    /* Every child was terminated with a positive grace and the reader threads are joined before stop returned. */
+    for (std::size_t index = 0; index < 2; ++index) {
+        REQUIRE(factory.child(index)->terminate_calls() == 1);
+        REQUIRE(factory.child(index)->last_grace() > std::chrono::milliseconds{0});
+        INFO(factory.child(index)->written().size());
+        REQUIRE_FALSE(factory.child(index)->written().empty());
+    }
+    /* Idempotent: a second stop terminates nothing again. */
+    client->stop();
+    REQUIRE(factory.child(0)->terminate_calls() == 1);
+    REQUIRE(factory.child(1)->terminate_calls() == 1);
+}

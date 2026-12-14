@@ -131,7 +131,8 @@ TEST_CASE("config_loader: invalid file fails startup", "[app][config]") {
     REQUIRE(bad.error().code == ErrorCode::config_invalid);
 }
 
-TEST_CASE("config_loader: wiping the config empties the Telegram secrets and MCP header values and nothing else",
+TEST_CASE("config_loader: wiping the config empties the Telegram secrets and MCP header and env values and nothing "
+          "else",
           "[app][config]") {
     Config config;
     config.telegram.api_id = 1;
@@ -145,6 +146,7 @@ TEST_CASE("config_loader: wiping the config empties the Telegram secrets and MCP
     server.endpoint = "https://mcp.example.com/mcp";
     server.headers.emplace("Authorization", "Bearer secret-token");
     server.headers.emplace("X-Api-Key", "another-secret");
+    server.env.emplace("MCP_TOKEN", "env-secret");
     config.mcp.servers = {server};
 
     app::wipe_config_secrets(config);
@@ -153,8 +155,13 @@ TEST_CASE("config_loader: wiping the config empties the Telegram secrets and MCP
     REQUIRE(config.telegram.phone.empty());
     REQUIRE(config.telegram.proxy.empty());
     REQUIRE(config.telegram.tdlib_db_key.empty());
-    /* A configured header's value is a secret and is wiped; the name, the endpoint and the server's name are not. */
+    /* A configured header or env value is a secret and is wiped; the names, the endpoint and the server's name are
+       not. */
     for (const auto& [name, value] : config.mcp.servers.at(0).headers) {
+        INFO(name);
+        REQUIRE(value.empty());
+    }
+    for (const auto& [name, value] : config.mcp.servers.at(0).env) {
         INFO(name);
         REQUIRE(value.empty());
     }

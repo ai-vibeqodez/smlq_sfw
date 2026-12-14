@@ -4,6 +4,7 @@
 #include "wiring/graph.hpp"
 
 #include "comfy/comfy_client.hpp"
+#include "mcp/mcp_client.hpp"
 #include "core/channel/ichannel.hpp"
 #include "core/config.hpp"
 #include "core/image/iimage_generator.hpp"
@@ -115,6 +116,30 @@ TEST_CASE("app: the graph builds with the tool executor, the image generator and
     REQUIRE(reader.has_value());
     REQUIRE(dynamic_cast<const aw::smlq_sfw::infra::web::WebContentSource*>((*reader)->web.get()) != nullptr);
     REQUIRE((*reader)->web_ingest != nullptr);
+
+    /* The MCP client is absent while `mcp.enabled` is off — the default, the documented "no MCP". On, configured
+       from the section, it is infra::mcp's client; it starts no child until a list or a call (the catalog is task
+       140's), so a stdio server here spawns nothing. */
+    REQUIRE((*graph)->mcp == nullptr);
+    core::Config speaking_mcp = config;
+    speaking_mcp.mcp.enabled = true;
+    core::McpServerSettings mcp_server;
+    mcp_server.name = "local";
+    mcp_server.transport = "stdio";
+    mcp_server.command = "fake-server";
+    mcp_server.args = {"--flag", "two words"};
+    mcp_server.env.emplace("TOKEN", "env-secret");
+    speaking_mcp.mcp.servers = {mcp_server};
+    const auto with_mcp = app::wiring::build_graph(
+        speaking_mcp,
+        [](std::shared_ptr<aw::tobus::IEventBus>, const core::TelegramConfig&, std::shared_ptr<core::ITelemetry>,
+           const core::MediaConfig&) {
+            return aw::smlq_sfw::core::channel::ChannelParts{std::make_unique<IdleChannel>(), nullptr, nullptr};
+        },
+        std::make_shared<app::wiring::RunState>(stop));
+    INFO("build_graph exit code " << (with_mcp ? 0 : with_mcp.error()));
+    REQUIRE(with_mcp.has_value());
+    REQUIRE(dynamic_cast<const aw::smlq_sfw::infra::mcp::McpClient*>((*with_mcp)->mcp.get()) != nullptr);
 
     core::Config silent = config;
     silent.voice.enabled = false;

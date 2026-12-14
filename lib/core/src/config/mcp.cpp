@@ -1,5 +1,6 @@
 /** @file mcp.cpp The mcp section: its field map and key table, the per-server unknown-key and integer checks by index,
-    and the rules validate_config() reports for a name, transport, endpoint, headers and the two timeouts */
+    and the rules validate_config() reports for a name, transport, endpoint, command, args, env, headers and the two
+    timeouts */
 
 #include "core/config/mcp.hpp"
 
@@ -17,18 +18,19 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace aw::smlq_sfw::core {
 
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(McpServerSettings, name, transport, endpoint, headers,
-                                                connect_timeout_sec, call_timeout_sec)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(McpServerSettings, name, transport, endpoint, command, args, env,
+                                                headers, connect_timeout_sec, call_timeout_sec)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(McpConfig, enabled, servers)
 
 namespace {
 
 constexpr auto kMcpKeys = std::to_array<std::string_view>({"enabled", "servers"});
 constexpr auto kMcpServerKeys = std::to_array<std::string_view>(
-    {"name", "transport", "endpoint", "headers", "connect_timeout_sec", "call_timeout_sec"});
+    {"name", "transport", "endpoint", "command", "args", "env", "headers", "connect_timeout_sec", "call_timeout_sec"});
 /* The two per-server bounds: a connection window of at most a minute, a tool call of at most ten. */
 constexpr auto kMcpServerIntegers = std::to_array<config_detail::IntegralField>(
     {{.path = "/connect_timeout_sec", .min = 1, .max = 60}, {.path = "/call_timeout_sec", .min = 1, .max = 600}});
@@ -61,6 +63,23 @@ constexpr auto kMcpServerIntegers = std::to_array<config_detail::IntegralField>(
             return false;
         }
         if (name.contains(':') || std::ranges::any_of(name, [](char c) {
+                const auto byte = static_cast<unsigned char>(c);
+                return byte <= 0x20U || byte >= 0x7fU;
+            })) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* An environment entry the child can take: a non-empty name with no `=`, no whitespace or control byte, and a value
+   with no control byte; the value is a secret and its content is never echoed. */
+[[nodiscard]] bool valid_env(const std::map<std::string, std::string>& env) {
+    for (const auto& [name, value] : env) {
+        if (name.empty() || config_detail::has_control_byte(name) || config_detail::has_control_byte(value)) {
+            return false;
+        }
+        if (name.contains('=') || std::ranges::any_of(name, [](char c) {
                 const auto byte = static_cast<unsigned char>(c);
                 return byte <= 0x20U || byte >= 0x7fU;
             })) {
@@ -113,14 +132,37 @@ std::string validate_mcp(const McpConfig& cfg) {
                 return fmt::format("{}.name is not unique", prefix);
             }
         }
-        if (server.transport != "http") return fmt::format("{}.transport must be \"http\"", prefix);
-        if (!valid_endpoint(server.endpoint)) {
-            return fmt::format("{}.endpoint must be an http:// or https:// URL with a host, no userinfo, whitespace "
-                               "or control bytes",
-                               prefix);
+        if (server.transport != "http" && server.transport != "stdio") {
+            return fmt::format(R"({}.transport must be "http" or "stdio")", prefix);
         }
-        if (!valid_headers(server.headers)) {
-            return fmt::format("{}.headers carries an invalid header name or value", prefix);
+        if (server.transport == "http") {
+            if (!valid_endpoint(server.endpoint)) {
+                return fmt::format("{}.endpoint must be an http:// or https:// URL with a host, no userinfo, "
+                                   "whitespace or control bytes",
+                                   prefix);
+            }
+            if (!valid_headers(server.headers)) {
+                return fmt::format("{}.headers carries an invalid header name or value", prefix);
+            }
+            /* The stdio keys on an http server are a configuration mistake, never ignored. */
+            if (!server.command.empty()) return fmt::format("{}.command is only for a stdio server", prefix);
+            if (!server.args.empty()) return fmt::format("{}.args is only for a stdio server", prefix);
+            if (!server.env.empty()) return fmt::format("{}.env is only for a stdio server", prefix);
+        } else {
+            if (server.command.empty() || config_detail::has_control_byte(server.command)) {
+                return fmt::format("{}.command must be non-empty and carry no control byte", prefix);
+            }
+            for (const auto& arg : server.args) {
+                if (config_detail::has_control_byte(arg)) {
+                    return fmt::format("{}.args carries a control byte", prefix);
+                }
+            }
+            if (!valid_env(server.env)) {
+                return fmt::format("{}.env carries an invalid variable name or value", prefix);
+            }
+            /* Symmetrically, an http key on a stdio server names no transport this build speaks. */
+            if (!server.endpoint.empty()) return fmt::format("{}.endpoint is only for an http server", prefix);
+            if (!server.headers.empty()) return fmt::format("{}.headers is only for an http server", prefix);
         }
         if (server.connect_timeout_sec < 1 || server.connect_timeout_sec > 60) {
             return fmt::format("{}.connect_timeout_sec must be between 1 and 60", prefix);

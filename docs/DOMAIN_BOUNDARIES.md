@@ -184,7 +184,8 @@ are two batches on the one lane.
   `channel->stop_accepting()` (no new `MessageReceivedEvent`) → the proactive tick's cancellation (Initiative is the
   one producer that writes without being asked, refused before any other phase's work, joined before Brain stops) →
   the deferred queue's and the web poll's → the turn intake's `stop()` (no request is published after its handler's
-  subscription is gone) → `brain->stop()` (joins every handler) → the reload thread's `stop()` (nothing reads the prompt
+  subscription is gone) → `brain->stop()` (joins every handler) → the MCP client's `stop()` (its stdio children are
+  terminated and reaped; the lane is joined, so no tool call is in flight) → the reload thread's `stop()` (nothing reads the prompt
   once Brain stopped, so the watcher is joined before the drain) → `bus->drain()` (the handlers' last commands reach the
   channel) → `channel->stop()` → the start guard's wait → one last `bus->drain()` — no publisher is left by the end of
   that sequence, so the second drain is the root's final word: every delivery spawned during the teardown (a terminal

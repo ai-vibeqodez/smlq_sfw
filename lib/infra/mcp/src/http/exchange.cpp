@@ -57,10 +57,11 @@ namespace {
 
 } // namespace
 
-std::expected<nlohmann::json, core::Error> request(const core::McpServerConfig& server, http::IHttpTransport& transport,
-                                                   std::int64_t id, std::string_view method,
-                                                   const nlohmann::json& params, std::chrono::milliseconds timeout,
-                                                   std::size_t max_body_bytes) {
+std::expected<nlohmann::json, core::Error> exchange_request(const core::McpServerConfig& server,
+                                                            http::IHttpTransport& transport, std::int64_t id,
+                                                            std::string_view method, const nlohmann::json& params,
+                                                            std::chrono::milliseconds timeout,
+                                                            std::size_t max_body_bytes) {
     auto response = transport.post(make_request(server, request_message(id, method, params), timeout, max_body_bytes));
     if (!response) return std::unexpected(transport_failure(response.error(), max_body_bytes));
     if (auto status = check_status(*response); !status) return std::unexpected(std::move(status.error()));
@@ -72,9 +73,9 @@ std::expected<nlohmann::json, core::Error> request(const core::McpServerConfig& 
                                        "the answer's content type is neither application/json nor an event stream"});
 }
 
-std::expected<void, core::Error> notify(const core::McpServerConfig& server, http::IHttpTransport& transport,
-                                        std::string_view method, std::chrono::milliseconds timeout,
-                                        std::size_t max_body_bytes) {
+std::expected<void, core::Error> exchange_notify(const core::McpServerConfig& server, http::IHttpTransport& transport,
+                                                 std::string_view method, std::chrono::milliseconds timeout,
+                                                 std::size_t max_body_bytes) {
     auto response = transport.post(make_request(server, notification_message(method), timeout, max_body_bytes));
     if (!response) return std::unexpected(transport_failure(response.error(), max_body_bytes));
     return check_status(*response);

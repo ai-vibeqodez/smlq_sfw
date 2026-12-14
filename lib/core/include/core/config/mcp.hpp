@@ -5,8 +5,9 @@
 
 /* The MCP phase's settings (docs/CONFIGURATION.md § Keys, the mcp rows). `enabled` false is the documented "no
    MCP": no client is built, so no configured server is ever contacted. A server names itself uniquely, is reached by
-   its transport (`http` in this build), and carries the headers sent with every request — secrets that are wiped with
-   the rest of the configuration. The two timeouts are seconds. */
+   one of the two transports this build speaks — `http` with an endpoint and headers, `stdio` with a command, its
+   args and its env — and every header and env value is a secret that is wiped with the rest of the configuration.
+   The two timeouts are seconds. */
 
 #include <cstdint>
 #include <map>
@@ -17,11 +18,19 @@ namespace aw::smlq_sfw::core {
 
 struct McpServerSettings {
     std::string name;
-    /* The transport this build speaks: `http` (task 139 adds `stdio`). */
+    /* The transport this build speaks: `http` or `stdio`. */
     std::string transport = "http";
-    /* The JSON-RPC endpoint: an `http://` or `https://` URL with a host. */
+    /* The JSON-RPC endpoint of an `http` server: an `http://` or `https://` URL with a host. */
     std::string endpoint;
-    /* Sent as `Name: value` with every request: secrets, never logged, never part of a metric or an error message. */
+    /* The program of a `stdio` server, resolved through PATH, never through a shell. */
+    std::string command;
+    /* Its arguments, passed verbatim: one argument each, none split by a shell. */
+    std::vector<std::string> args;
+    /* Its environment: the configured values plus PATH, never the parent's other variables; the values are secrets,
+       never logged, never part of a metric or an error message. */
+    std::map<std::string, std::string> env;
+    /* Sent as `Name: value` with every request of an `http` server: secrets, never logged, never part of a metric or
+       an error message. */
     std::map<std::string, std::string> headers;
     /* One connection's window, 1..60 seconds. */
     std::uint32_t connect_timeout_sec = 2;

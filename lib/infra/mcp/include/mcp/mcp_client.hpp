@@ -1,22 +1,26 @@
-/** @file mcp_client.hpp McpClient — core::IMcpClient over the shared HTTP transport: JSON-RPC 2.0 initialize,
-    tools/list and tools/call, a JSON or SSE answer, one worker thread */
+/** @file mcp_client.hpp McpClient — core::IMcpClient over the shared HTTP transport or a child process: JSON-RPC 2.0
+    initialize, tools/list and tools/call, one worker thread */
 
 #ifndef INFRA_MCP_MCP_CLIENT_HPP
 #define INFRA_MCP_MCP_CLIENT_HPP
 
-/* The MCP phase's HTTP adapter (docs/DOMAIN_BOUNDARIES.md § The tool contract crosses as a query): each configured
+/* The MCP phase's adapter (docs/DOMAIN_BOUNDARIES.md § The tool contract crosses as a query): each configured
    server's JSON-RPC sequence — initialize, notifications/initialized, then tools/list or tools/call — over the
-   blocking call of infra/http. One worker thread serializes every exchange, so a list and a call never interleave.
-   A server that cannot be reached is one Warn and a failed answer: nothing fails the process, the channel or a reply.
-   No header value, argument or result is ever logged, put in an Error message or made a metric label. */
+   blocking call of infra/http or an HTTP/SSE body, or over a child process's pipes (the stdio transport). One worker
+   thread serializes every exchange, so a list and a call never interleave. A server that cannot be reached is one
+   Warn and a failed answer: nothing fails the process, the channel or a reply. No header value, env value, argument
+   or result is ever logged, put in an Error message or made a metric label. */
 
 #include "core/mcp/mcp.hpp"
 #include "core/telemetry/itelemetry.hpp"
+
+#include "platform/child_process.hpp"
 
 #include <chrono>
 #include <cstddef>
 #include <expected>
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -31,6 +35,12 @@ namespace aw::smlq_sfw::infra::mcp {
    protocol failure. */
 inline constexpr std::size_t kMaxMcpBodyBytes = std::size_t{1} << 20U;
 
+/* How one stdio server's child process is started: the argument vector and the server's configured environment, with
+   PATH added by the platform. The tests inject a scripted one, so nothing in the domain layer spawns a real child;
+   empty uses `platform::spawn_process`. */
+using ChildFactory = std::function<std::unique_ptr<platform::ChildProcess>(std::vector<std::string> argv,
+                                                                           std::map<std::string, std::string> env)>;
+
 /* What one client is built from: the servers, whether MCP is on at all, and the client's own bounds. `enabled` is
    `mcp.enabled`: a disabled client reports its servers `disabled` and answers every call with `mcp_unavailable`
    without a request. `list_timeout` is the initialize/list bound; a call is bounded by its server's `call_timeout`. */
@@ -39,6 +49,7 @@ struct McpClientOptions {
     bool enabled = true;
     std::chrono::milliseconds list_timeout{5000};
     std::size_t max_body_bytes = kMaxMcpBodyBytes;
+    ChildFactory child_factory;
 };
 
 class McpClient final : public core::IMcpClient {
@@ -63,6 +74,11 @@ public:
        `mcp_tool_unknown` before any request, and the call's deadline is the server's `call_timeout`. */
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<core::McpToolResult, core::Error>>
     call_tool(std::string server, std::string tool, std::string arguments_json) override;
+
+    /* Ends every child the client started and joins its worker, idempotent: the app calls it once Brain's lane has
+       stopped, so no tool call is in flight and no child outlives the run. The configured header and env copies are
+       wiped here. */
+    void stop();
 
 private:
     struct Impl;

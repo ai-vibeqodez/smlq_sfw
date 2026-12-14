@@ -27,14 +27,16 @@ namespace aw::smlq_sfw::infra::mcp {
 /* One request: the body is the JSON-RPC request with `id` and `method`, the answer's `result` out of a JSON or an
    event-stream body. */
 [[nodiscard]] std::expected<nlohmann::json, core::Error>
-request(const core::McpServerConfig& server, http::IHttpTransport& transport, std::int64_t id, std::string_view method,
-        const nlohmann::json& params, std::chrono::milliseconds timeout, std::size_t max_body_bytes);
+exchange_request(const core::McpServerConfig& server, http::IHttpTransport& transport, std::int64_t id,
+                 std::string_view method, const nlohmann::json& params, std::chrono::milliseconds timeout,
+                 std::size_t max_body_bytes);
 
 /* One notification (`notifications/initialized`): posted with the same headers and bounds, and only its status is
    read — the protocol names no answer. */
-[[nodiscard]] std::expected<void, core::Error> notify(const core::McpServerConfig& server,
-                                                      http::IHttpTransport& transport, std::string_view method,
-                                                      std::chrono::milliseconds timeout, std::size_t max_body_bytes);
+[[nodiscard]] std::expected<void, core::Error> exchange_notify(const core::McpServerConfig& server,
+                                                               http::IHttpTransport& transport, std::string_view method,
+                                                               std::chrono::milliseconds timeout,
+                                                               std::size_t max_body_bytes);
 
 } // namespace aw::smlq_sfw::infra::mcp
 

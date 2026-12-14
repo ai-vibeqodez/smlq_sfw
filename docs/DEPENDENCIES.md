@@ -32,8 +32,9 @@ lockfile. Recheck this table when a dependency version or recipe changes.
 The exact dependency graph can include additional transitive packages selected by Conan. Treat the generated lockfile as
 the authoritative version inventory and check each newly introduced package before release.
 
-`infra/mcp` adds no Conan requirement: it uses `nlohmann_json` and `fmt`, already in the closure, and `libcurl`
-through `infra/http`, and its `platform` link is the leaf already in the tree.
+`infra/mcp` adds no Conan requirement: it uses `nlohmann_json` and `fmt`, already in the closure, `libcurl`
+through `infra/http`, and the `platform` leaf already in the tree for its stdio child process — no third-party spawn
+library is involved.
 
 ## What is pinned, and what floats
 

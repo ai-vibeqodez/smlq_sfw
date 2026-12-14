@@ -1,6 +1,6 @@
-/** @file config_mcp_test.cpp The mcp section's own rules: the off switch, the server list's unique names, the one
-    transport this build speaks, the endpoint and header shapes named by index and never echoed, the two timeout
-    bounds, and an unknown key by dot path */
+/** @file config_mcp_test.cpp The mcp section's own rules: the off switch, the server list's unique names, the two
+    transports this build speaks, the endpoint, command, args, env and header shapes named by index and never echoed,
+    the two timeout bounds, and an unknown key by dot path */
 
 #include "core/config.hpp"
 
@@ -70,11 +70,52 @@ TEST_CASE("config: the mcp section is a switch and a list of servers", "[core][c
     REQUIRE(!duplicate);
     REQUIRE(duplicate.error().message == "mcp.servers[1].name is not unique");
 
-    /* The one transport this build speaks; task 139 adds stdio. */
-    auto stdio = parse_config(
-        config_json(R"({"servers":[{"name":"a","transport":"stdio","endpoint":"http://example.com/mcp"}]})"));
-    REQUIRE(!stdio);
-    REQUIRE(stdio.error().message == R"(mcp.servers[0].transport must be "http")");
+    /* The two transports this build speaks; an unknown one is refused by name. A stdio server carries its command,
+       its args and its env, and no endpoint. */
+    auto stdio = parse_config(config_json(
+        R"({"servers":[{"name":"a","transport":"stdio","command":"mcp-server","args":["--flag","two words"],
+            "env":{"TOKEN":"env-secret"}}]})"));
+    REQUIRE(stdio);
+    REQUIRE(stdio->mcp.servers.at(0).transport == "stdio");
+    REQUIRE(stdio->mcp.servers.at(0).command == "mcp-server");
+    REQUIRE(stdio->mcp.servers.at(0).args.size() == 2);
+    REQUIRE(stdio->mcp.servers.at(0).args.at(1) == "two words");
+    REQUIRE(stdio->mcp.servers.at(0).env.at("TOKEN") == "env-secret");
+    REQUIRE(stdio->mcp.servers.at(0).endpoint.empty());
+    auto mistyped = parse_config(config_json(R"({"servers":[{"name":"a","transport":"stdo","command":"x"}]})"));
+    REQUIRE(!mistyped);
+    REQUIRE(mistyped.error().message == R"(mcp.servers[0].transport must be "http" or "stdio")");
+
+    /* A stdio server needs its command, an args list with no control byte and an env map of name/value pairs; the
+       http keys name no transport there. Each refusal names the index and never echoes a value. */
+    auto no_command = parse_config(config_json(R"({"servers":[{"name":"a","transport":"stdio"}]})"));
+    REQUIRE(!no_command);
+    REQUIRE(no_command.error().message == "mcp.servers[0].command must be non-empty and carry no control byte");
+    for (const char* env : {R"({"Bad Name":"v"})", R"({"X=v":"v"})", R"({"X":"v\nforged"})", R"({"":"v"})"}) {
+        INFO(env);
+        auto bad = parse_config(config_json(R"({"servers":[{"name":"a","transport":"stdio","command":"x","env":)" +
+                                            std::string{env} + "}]}"));
+        REQUIRE(!bad);
+        REQUIRE(bad.error().message == "mcp.servers[0].env carries an invalid variable name or value");
+        REQUIRE(!bad.error().message.contains("forged"));
+    }
+    auto http_key_on_stdio = parse_config(config_json(
+        R"({"servers":[{"name":"a","transport":"stdio","command":"x","endpoint":"https://example.com/mcp"}]})"));
+    REQUIRE(!http_key_on_stdio);
+    REQUIRE(http_key_on_stdio.error().message == "mcp.servers[0].endpoint is only for an http server");
+    auto headers_on_stdio = parse_config(config_json(
+        R"({"servers":[{"name":"a","transport":"stdio","command":"x","headers":{"Authorization":"secret"}}]})"));
+    REQUIRE(!headers_on_stdio);
+    REQUIRE(headers_on_stdio.error().message == "mcp.servers[0].headers is only for an http server");
+    REQUIRE(!headers_on_stdio.error().message.contains("secret"));
+    auto control_arg = parse_config(
+        config_json(R"({"servers":[{"name":"a","transport":"stdio","command":"x","args":["ok","bad\narg"]}]})"));
+    REQUIRE(!control_arg);
+    REQUIRE(control_arg.error().message == "mcp.servers[0].args carries a control byte");
+    auto command_on_http =
+        parse_config(config_json(R"({"servers":[{"name":"a","endpoint":"https://example.com/mcp","command":"x"}]})"));
+    REQUIRE(!command_on_http);
+    REQUIRE(command_on_http.error().message == "mcp.servers[0].command is only for a stdio server");
 
     /* Every endpoint is held to the scheme and authority rule while the document is still JSON, and the reason
        never echoes the text, which may carry a credential. */
@@ -175,7 +216,15 @@ TEST_CASE("config: validate_config holds an in-code mcp server list to the same 
     REQUIRE(validate_config(cfg) == "mcp.servers[0].call_timeout_sec must be between 1 and 600");
     cfg.mcp.servers.at(0).call_timeout_sec = 10;
     cfg.mcp.servers.at(0).transport = "stdio";
-    REQUIRE(validate_config(cfg) == R"(mcp.servers[0].transport must be "http")");
+    REQUIRE(validate_config(cfg) == "mcp.servers[0].command must be non-empty and carry no control byte");
+    cfg.mcp.servers.at(0).command = "mcp-server";
+    REQUIRE(validate_config(cfg) == "mcp.servers[0].endpoint is only for an http server");
+    cfg.mcp.servers.at(0).endpoint.clear();
+    cfg.mcp.servers.at(0).env.emplace("TOKEN", "v");
+    REQUIRE(validate_config(cfg).empty());
+    cfg.mcp.servers.at(0).env.clear();
+    cfg.mcp.servers.at(0).transport = "other";
+    REQUIRE(validate_config(cfg) == R"(mcp.servers[0].transport must be "http" or "stdio")");
 }
 
 } // namespace aw::smlq_sfw::core

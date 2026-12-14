@@ -70,6 +70,8 @@ void wipe_config_secrets(core::Config& config) noexcept {
     for (auto& server : config.mcp.servers) {
         for (auto& [name, value] : server.headers)
             plat::wipe_string(value);
+        for (auto& [name, value] : server.env)
+            plat::wipe_string(value);
     }
 }
 

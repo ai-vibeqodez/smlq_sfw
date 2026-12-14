@@ -41,6 +41,7 @@ target_link_libraries(${PROJECT_NAME}_app
     PRIVATE
         smlq_sfw::character_spec
         smlq_sfw::comfy
+        smlq_sfw::mcp
         smlq_sfw::platform
         smlq_sfw::speech
         smlq_sfw::storage
@@ -93,6 +94,7 @@ if(BUILD_TESTING)
         PRIVATE
             ${PROJECT_NAME}_app
             smlq_sfw::comfy
+            smlq_sfw::mcp
             smlq_sfw::platform
             smlq_sfw::speech
             smlq_sfw::storage
