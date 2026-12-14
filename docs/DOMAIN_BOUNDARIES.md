@@ -199,7 +199,8 @@ are two batches on the one lane.
   client's `stop()` (its stdio children are terminated and reaped after the refresh thread can no longer list) → the
   reload thread's `stop()` (nothing reads the prompt
   once Brain stopped, so the watcher is joined before the drain) → `bus->drain()` (the handlers' last commands reach the
-  channel) → `channel->stop()` → the start guard's wait → one last `bus->drain()` — no publisher is left by the end of
+  channel) → `channel->stop()` → the writer's subscriptions, the retention coroutine, the backup job and the storage
+  sampler → the start guard's wait → one last `bus->drain()` — no publisher is left by the end of
   that sequence, so the second drain is the root's final word: every delivery spawned during the teardown (a terminal
   `ChannelErrorEvent` that beat the close) has run before `run_configured` returns and before the subscription is
   dropped. The start guard is a detached `start()` tracked in a `TaskGroup` and waited for there, so a start that fails

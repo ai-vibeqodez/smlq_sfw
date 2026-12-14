@@ -445,6 +445,7 @@ void TgChannel::handle_new_message(td_api::object_ptr<td_api::message> msg) {
     bus_->publish(evt);
     seen_.record(msg->chat_id_, msg->id_, now());
     telemetry_->message_received(core::ReceiveStatus::accepted);
+    telemetry_->chat_active(msg->chat_id_);
     if (media) telemetry_->media_received(media->kind, core::MediaStatus::accepted);
     tel::Debug("channel_tg: published MessageReceivedEvent trace={}", tid);
 }

@@ -25,7 +25,13 @@ services:
       - ./ComfyUI-Shared:/var/lib/smlq/comfyui:ro
       - ccache:/root/.cache/ccache
     healthcheck:
-      disable: true
+      # The development container is a shell and toolchain, not the bot: the base healthcheck's /health would never
+      # pass here. Check what this scenario's service is for instead, so every rendered service still has a check.
+      test: ["CMD-SHELL", "test -x /usr/local/bin/cmake && test -d /workspace/smlq_sfw"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
     ports:
       # Reached from the host only with "metrics_bind": "0.0.0.0:9090" in app/config.local-docker.json (RUNTIME, Metrics endpoint).
       - "127.0.0.1:9090:9090"

@@ -12,6 +12,7 @@
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 
 namespace aw::smlq_sfw::core {
 
@@ -239,6 +240,18 @@ public:
     /* One listed MCP tool the catalog refused, by the bound or rule that refused it: `name`, `schema` or `bound`.
        Never the server's or the tool's text. */
     virtual void mcp_tool_rejected(McpToolRejectReason /*reason*/) {}
+    /* One accepted message from a chat: the gauge counts distinct chats with one in the last 24 hours, never the
+       id — no chat or user id becomes a label. */
+    virtual void chat_active(ChatId /*chat_id*/) {}
+    /* One handler exception crossed the bus: the moment is already one `Error` line, and the counter says it keeps
+       happening. No event, handler or payload is a label. */
+    virtual void bus_handler_failure() {}
+    /* The bytes the conversation database occupies on disk, its file and WAL together, refreshed by the storage
+       sampler. The path is never a label. */
+    virtual void set_storage_bytes(std::uint64_t /*bytes*/) {}
+    /* Unix time of the newest verified backup the storage sampler can see, 0 = none; the dashboard subtracts it from
+       `time()` to show the backup's age. No path or filename is a label. */
+    virtual void set_backup_last_success(Timestamp /*at*/) {}
 };
 
 } // namespace aw::smlq_sfw::core

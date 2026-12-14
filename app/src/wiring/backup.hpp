@@ -46,6 +46,11 @@ using free_space_fn = std::function<std::optional<std::uintmax_t>(const std::fil
 [[nodiscard]] std::size_t rotate_backups(const std::filesystem::path& directory, std::string_view stem,
                                          std::size_t keep_daily, std::size_t keep_weekly);
 
+/* The write time of the newest verified backup in `<db_path>'s directory>/backups`, or nothing while none exists. It
+   reads the same filename shape rotate_backups does and ignores a `.part`; a caller reports the age, never the path. */
+[[nodiscard]] std::optional<std::chrono::system_clock::time_point>
+latest_backup_time(const std::filesystem::path& db_path);
+
 /* Copies `db_path` into `backups/` beside it once a day, at local 02:00, and rotates what it wrote: one verified
    backup per date, the newest seven kept and the newest four Sundays kept for four weeks. The copy runs one hour
    before the memory cleanup, so a night's backup holds the messages that night's cleanup deletes. */

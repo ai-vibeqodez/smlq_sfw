@@ -26,6 +26,7 @@
 #include "telemetry/metrics.hpp"
 #include "tools/tool_executor.hpp"
 #include "wiring/signals.hpp"
+#include "wiring/storage_metrics.hpp"
 #include "wiring/turn_intake.hpp"
 
 #include <aw/tpl/threading/tasks/async_sleep.hpp>
@@ -58,15 +59,17 @@ std::expected<std::unique_ptr<Graph>, int> build_graph(const core::Config& confi
         tel::Warn("app: telemetry_enabled=false — no /metrics or /health endpoint, container health check will fail");
     }
 
-    aw::tobus::EventBusConfig bus_cfg;
-    bus_cfg.on_error = [](std::exception_ptr ep) {
-        if (ep) tel::Error("app: bus handler error: {}", describe(ep));
-    };
-    auto bus = std::make_shared<aw::tobus::InProcessBus>(bus_cfg);
-
     auto graph = std::make_unique<Graph>();
     graph->telemetry = std::move(telemetry);
-    graph->bus = std::move(bus);
+
+    aw::tobus::EventBusConfig bus_cfg;
+    bus_cfg.on_error = [telemetry = graph->telemetry](std::exception_ptr ep) {
+        if (ep) {
+            tel::Error("app: bus handler error: {}", describe(ep));
+            telemetry->bus_handler_failure();
+        }
+    };
+    graph->bus = std::make_shared<aw::tobus::InProcessBus>(bus_cfg);
 
     /* The conversation store outlives every bus delivery that writes it: both the writer's callbacks and Brain hold
        a shared_ptr, so an in-flight save cannot outlive the connection. A database this build cannot open or
@@ -355,6 +358,13 @@ std::expected<std::unique_ptr<Graph>, int> build_graph(const core::Config& confi
         },
         available_space, [] { return std::chrono::system_clock::now(); }, platform::local_calendar,
         platform::local_time_to_unix,
+        [](std::chrono::milliseconds delay, aw::tpl::threading::CancellationToken token) {
+            return aw::tpl::threading::tasks::async_sleep(delay, token);
+        });
+    /* The same file's storage, sampled every minute: the bytes the database and WAL take, and the newest verified
+       backup's write time. It opens nothing, so it is one more cancelled and joined coroutine, not a store. */
+    graph->storage_metrics = std::make_unique<StorageMetricsJob>(
+        std::filesystem::path{config.storage.path}, graph->telemetry,
         [](std::chrono::milliseconds delay, aw::tpl::threading::CancellationToken token) {
             return aw::tpl::threading::tasks::async_sleep(delay, token);
         });

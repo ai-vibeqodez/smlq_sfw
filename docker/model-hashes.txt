@@ -1,0 +1,7 @@
+# The model files the release runs (docs/DOCKER.md, Profiles), and the chat template llama.cpp loads beside them.
+# Replace this file, docs/DOCKER.md and the models volume together when a model changes; scripts/release_hashes.py
+# reports these pins in the release workflow.  <sha256>  <name in the models volume>
+4958a5dfc41390e319418e7e6c317bc74d4fe9c3089ed8880394ed3a051292f6  gemma-3-12b-it-abliterated.q4_k_m.gguf
+30c02d056410848227001830866e0a269fcc28aaf8ca971bded494003de9f5a5  mmproj-mlabonne_gemma-3-12b-it-abliterated-f16.gguf
+3e24342164b3d94991ba9692fdc0dd08e3fd7362e0aacc396a9a5c54a544c3b7  nomic-embed-text-v1.5.Q8_0.gguf
+930a1e2f876564400d5bed7d54193cd5950b2c0993d064cf01ab28647b613e4b  gemma-chat-template.jinja

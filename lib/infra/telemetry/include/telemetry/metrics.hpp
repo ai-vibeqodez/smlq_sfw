@@ -166,6 +166,10 @@ public:
     void observe_mcp_tool_latency(std::chrono::duration<double> elapsed) override;
     void set_mcp_tools_discovered(std::size_t tools) override;
     void mcp_tool_rejected(core::McpToolRejectReason reason) override;
+    void chat_active(core::ChatId chat_id) override;
+    void bus_handler_failure() override;
+    void set_storage_bytes(std::uint64_t bytes) override;
+    void set_backup_last_success(core::Timestamp at) override;
 
     /* Prometheus text exposition of /metrics; for tests. */
     [[nodiscard]] std::string render() const;
@@ -186,6 +190,11 @@ private:
     /* The management path's four, split into metrics_management.cpp: one owner command's outcome and time, and the two
        counters a refusal and a flood wait move. */
     static void build_management_families(Impl& impl);
+    /* The release's four, split into metrics_release.cpp: bus handler failures, active chats, database bytes and the
+       last verified backup's instant. */
+    static void build_release_families(Impl& impl);
+    /* Recompute the active-chat gauge from the in-memory last-seen map; called when a message arrives and at scrape. */
+    void refresh_active_chats() const;
     explicit Telemetry(std::unique_ptr<Impl> impl);
     std::unique_ptr<Impl> impl_;
 };

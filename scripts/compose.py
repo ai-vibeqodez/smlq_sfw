@@ -36,6 +36,8 @@ SCENARIO_FILES = {
     "prod": ("compose.prod.yml",),
 }
 LLM_CHOICES = ("cpu", "gpu")
+# A device pair shares one service slot; a service naming both profiles would let `--profile` start two servers for it.
+CPU_GPU_PROFILE_PAIRS = (("brain-cpu", "brain-gpu"), ("embed-cpu", "embed-gpu"))
 BRAIN_SERVER = {"cpu": "llama-server-cpu", "gpu": "llama-server-gpu"}
 EMBED_SERVER = {"cpu": "llama-embed-cpu", "gpu": "llama-embed-gpu"}
 # The two services with no device choice of their own: started and waited for wherever the two model servers are —
@@ -157,6 +159,20 @@ def check() -> int:
             image = service.get("image", "")
             if not image or not pinned(image):
                 failures.append(f"{label}: {name} image {image!r} is not pinned by digest or a tag other than latest")
+        # Every service carries a health check, so Compose's `service_healthy` conditions and an operator's
+        # `docker compose ps` can both trust one; the local development shell checks its toolchain instead of the bot.
+        for name, service in sorted(services.items()):
+            health = service.get("healthcheck")
+            if not isinstance(health, dict) or not health.get("test") or health.get("disable", False):
+                failures.append(f"{label}: {name} has no healthcheck")
+            profiles = set(service.get("profiles") or [])
+            for first, second in CPU_GPU_PROFILE_PAIRS:
+                if first in profiles and second in profiles:
+                    failures.append(f"{label}: {name} names both {first} and {second}; CPU and GPU profiles are exclusive")
+            # The bot is the only service a feature makes wait for another; a server waiting on something would start
+            # it even under a profile the bot did not choose.
+            if name != BOT and service.get("depends_on"):
+                failures.append(f"{label}: {name} declares depends_on; only {BOT} waits on the services it calls")
         # Compose fills in `required: true` for every dependency; compare the condition, which is what the files state.
         depends = {name: spec.get("condition") for name, spec in services.get(BOT, {}).get("depends_on", {}).items()}
         expected = {}

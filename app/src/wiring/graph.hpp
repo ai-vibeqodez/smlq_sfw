@@ -11,6 +11,7 @@
 #include "wiring/backup.hpp"
 #include "wiring/memory_writer.hpp"
 #include "wiring/retention.hpp"
+#include "wiring/storage_metrics.hpp"
 #include "wiring/turn_intake.hpp"
 #include "wiring/web_ingest.hpp"
 
@@ -51,7 +52,8 @@ struct RunState {
 /* The collaborators one run owns, in the order the shutdown disposes of them: the web poll, the deferred tick, the
    proactive tick and the turn intake are cancelled before the orchestrator stops, the orchestrator stops before the
    tool executor stops — joining its MCP refresh thread and ending its photo jobs — the MCP client's children are
-   terminated next, the writer's subscriptions and the two nightly jobs are finished before the final drain, the
+   terminated next, the writer's subscriptions, the two nightly jobs and the storage sampler are finished before the
+   final drain, the
    channel stops last, and the root's channel-error subscription is cancelled after the final drain. */
 struct Graph {
     std::shared_ptr<core::ITelemetry> telemetry;
@@ -103,10 +105,12 @@ struct Graph {
        subscription, cancelled by the root before the bus is drained. */
     std::unique_ptr<TurnIntake> turn_intake;
     std::unique_ptr<MemoryWriter> memory_writer;
-    /* The nightly cleanup, and the nightly backup of the file that cleanup edits: both sleep to their own local hour
-       on the host's calendar, and both are cancelled and joined at shutdown. */
+    /* The nightly cleanup, the nightly backup of the file that cleanup edits and the minute-by-minute storage sampler:
+       the first two sleep to their own local hour on the host's calendar, the last reports the database's bytes and the
+       newest backup's age; all three are cancelled and joined at shutdown. */
     std::unique_ptr<RetentionJob> retention;
     std::unique_ptr<BackupJob> backup;
+    std::unique_ptr<StorageMetricsJob> storage_metrics;
     /* The debug journal's writer, when it could be opened; null means the run is simply untraced. Declared after the
        orchestrator so the brain stops before the queue is drained, and stopped explicitly in runtime.cpp. */
     std::shared_ptr<core::ITurnTraceWriter> trace_writer;

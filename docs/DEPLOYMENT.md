@@ -21,6 +21,34 @@ loopback bind too ([Docker Compose](DOCKER.md#observability-profile)). `make loc
 the services of every profile, and the helpers (`local-logs`, `local-shell`, `local-config`, `local-models` and the
 `prod-*` ones) maintain the stack.
 
+## Release
+
+The release is one reviewed workflow, `.github/workflows/on_wfd__release.yml`. Start it from **Actions → on_wfd__release →
+Run workflow**; the optional version is an `X.Y.Z` override of `VERSION`. It calls the same shared build and sanitizer
+workflows as every pull request and `main`, with the same inputs and image, so the Release binary is built on the pinned
+base image by the same toolchains. The shared build runs format/tidy, the test suite and `make smoke`; a separate check
+job renders every Compose combination with `make ci-docker-check` and writes the dependency and model hashes to the run
+summary from [`scripts/release_hashes.py`](../scripts/release_hashes.py) and
+[`docker/model-hashes.txt`](../docker/model-hashes.txt). The image push and the commit/tag/GitHub Release wait on the
+`review` job, whose `release` environment must carry required reviewers (and should allow `main` only). The workflow
+dispatch starts the run; the environment approval is the review; nothing is pushed, tagged or published before it.
+
+The release dry run, on a checkout with the release toolchain, is:
+
+```bash
+make local-gate PRESET=clang-22-libcxx-debug
+make test PRESET=gcc-15-debug
+make asan && make tsan
+make coverage                         # where gcovr and the coverage toolchain are installed
+make smoke PRESET=clang-22-libcxx-debug
+make ci-docker-check
+python3 scripts/release_hashes.py
+```
+
+`make local-gate` covers format, the 500-line limit, the test suite, lint, the generated rules and debt pages and the
+documentation index; the extra run above adds the GCC build, both sanitizers, coverage, the installed-binary smoke and
+the Compose render check the workflow runs.
+
 ## Starting the bot with a model server
 
 The production target is the whole graph — the bot, the two servers it names and, by default, the dashboards:
@@ -43,6 +71,26 @@ profiled servers running); `make prod-logs [COMPOSE_SERVICE=<name>]` follows a c
 opens a bash in the bot container; `make prod-config` renders the merged production model without starting anything,
 and `make prod-models` fills the models volume. The WireMock double is local only: `--mock` is refused under
 `prod-*` with exit 2, and `make local-docker-mock` is its counterpart ([Test double](LOCAL.md#test-double-for-http-services)).
+
+## Replacing a model
+
+The model files are outside the image and live in the `models` volume. A replacement is an explicit deployment, never a
+hot swap inside the process. Put the new GGUF files (and, if changed, `gemma-chat-template.jinja`) in `data/llm`, check
+their bytes against the manifest, load them into the volume, and restart the servers:
+
+```bash
+sha256sum data/llm/*.gguf docker/gemma-chat-template.jinja   # compare with docker/model-hashes.txt
+make prod-models
+make prod-down && make prod                                    # add the COMPOSE_LLM_* choices if they are not cpu/cpu
+```
+
+`make prod-models` prints the hashes it sees in the volume and loads the template too. `make prod-down` followed by
+`make prod` restarts the bot and both selected servers; the first completion after the restart moves
+`llm_health_last_ok_timestamp_seconds` and `/ready` becomes `200`. `llm_requests_total{status="ok"}` rising without
+`unavailable`, `timeout` or `invalid_response` is the confirmation that the new files load and answer. A server that
+cannot load them logs `llm: transient failure` or `llm: HTTP …` and `/ready` stays `503` with
+`model: no completion has succeeded since the start`; `make prod-logs COMPOSE_SERVICE=llama-server-cpu` (or `-gpu`)
+shows the server's own startup error.
 
 ## First-time login
 
@@ -67,6 +115,25 @@ docker compose --project-directory . -f docker/compose.yml up -d
 ```
 
 If a credential cannot be read or attempts are exhausted, the bot logs `channel_auth_fail`, exits with code `2`, and the restart policy starts it again. Run the interactive command and inspect `docker compose logs smlq_sfw`.
+
+### Re-authentication
+
+A session that was logged out, revoked, or lost with its directory is empty on the next start. The bot logs
+`channel_tg: auth — wait_phone_number, requesting QR` and then the QR code or its `tg://login?token=…` fallback, and
+the container health check fails while `tg_health_authorized` is `0`. The session directory is a credential: do not
+delete it to force a login unless you intend to lose the old session. Stop the service and run the interactive
+entrypoint, scan the code with **Settings → Devices → Link Desktop Device**, then start the service again:
+
+```bash
+make prod-login
+make prod-logs COMPOSE_SERVICE=smlq_sfw | grep 'channel_tg: auth'
+```
+
+`make prod-login` is the exact three steps — `stop smlq_sfw`, `run --rm --no-deps -it smlq_sfw`, then `up -d`; the
+entrypoint prints the QR. The successful path ends with `channel_tg: auth — ready, fetching own user id` and
+`channel_tg: auth — ready`; the connection gauge becomes `1` only after TDLib reports `connectionStateReady` and the
+health pipeline of [Health check](#health-check) passes. With `telegram.phone` set the same interactive command asks
+for the code and then the 2FA password instead of the QR.
 
 ## Proxy
 
@@ -108,7 +175,9 @@ docker compose --project-directory . -f docker/compose.yml logs smlq_sfw | grep 
 
 A `backup: wrote … verified` `Info` line is a night that succeeded; a `backup: skipped` `Warn` (no room on the volume,
 today's file already there, the directory unusable) or a `backup: copy failed` `Error` is a night that did not, and
-the files before it are then the newest ones. A failed night never touches what the earlier nights produced.
+the files before it are then the newest ones. A failed night never touches what the earlier nights produced. The
+dashboard's Backup age panel is `time() − backup_last_success_timestamp_seconds`; it reads `never` until a verified
+copy exists and yellow past 26 hours, red past 48.
 
 **Restore.** Stop the bot, put a backup in the database's place, start it again:
 
@@ -127,6 +196,25 @@ so. The same steps on the host are the two `cp`s against the `db_data` mountpoin
 The drill is the same command: `app/tests` copies a backup into a directory of its own, opens it through the store and
 reads the conversation back, so the file a night wrote is known to restore before it is ever needed.
 
+## Database migration
+
+Migrations run when the process opens `storage.path`; there is no separate migration command. Back up the database
+first (the nightly backup in `backups/` is one; a stopped copy is also safe), then start the new image and read what it
+did:
+
+```bash
+make prod-logs COMPOSE_SERVICE=smlq_sfw | grep -E 'storage: conversation database ready|app: conversation database unavailable'
+docker compose --project-directory . -f docker/compose.yml -f docker/compose.prod.yml exec smlq_sfw \
+  curl -fsS http://127.0.0.1:9090/ready
+```
+
+A successful start logs `storage: conversation database ready path=/var/lib/smlq/db/state.sqlite3 schema=<n>` and `/ready`
+answers `ready`. A database this build cannot open or migrate ends the start with exit `3`; the log carries
+`app: conversation database unavailable` and the failure’s code, `/ready` answers `503` with
+`storage: the schema is not migrated to this build` until the start succeeds, and `sqlite_errors_total{kind="schema"}`
+moves. A database written by a newer build is refused rather than downgraded; restore the pre-upgrade backup instead of
+starting a newer image against an older schema.
+
 ## Health check
 
 Two questions, two answers: **liveness** is `/health`, and **readiness** is `/ready` ([health endpoint](RUNTIME.md#health-endpoint)).
@@ -140,3 +228,87 @@ The LLM is outside the container check for the same reason it is outside livenes
 The endpoints are unauthenticated: any client that reaches `metrics_bind` can read all three pages. The default bind is loopback for that reason, and a non-loopback one (`0.0.0.0:9090`, which is what the Compose `observability` profile needs to scrape a container) must sit on a network nothing untrusted shares. The server runs a fixed pool of worker threads and applies a request deadline, so a few slow or half-open scrapes cannot starve `/health` — [health endpoint](RUNTIME.md#health-endpoint) is the scrape a deployment check depends on.
 
 See [Runtime](RUNTIME.md) for endpoint details and [Configuration](CONFIGURATION.md) for `metrics_bind` and secret handling.
+
+
+## Operating incidents
+
+The commands below run from the checkout. `make prod-logs COMPOSE_SERVICE=<name>` follows one container;
+`make prod-shell COMPOSE_SERVICE=smlq_sfw` opens a shell in the bot. The metrics one-liner reads the bot's endpoint from
+inside the Compose network, where `metrics_bind` is reachable:
+
+```bash
+docker compose --project-directory . -f docker/compose.yml -f docker/compose.prod.yml exec smlq_sfw \
+  curl -fsS http://127.0.0.1:9090/metrics
+```
+
+### ComfyUI failures
+
+```bash
+make prod-logs COMPOSE_SERVICE=comfyui
+docker compose --project-directory . -f docker/compose.yml -f docker/compose.prod.yml exec smlq_sfw \
+  curl -fsS http://127.0.0.1:9090/metrics | grep -E 'image_generation_total|image_job_queue_depth|image_job_latency_seconds'
+```
+
+`image_generation_total{status="job_fail"}`, `status="output_invalid"` or `status="timeout"` is a picture request that
+did not produce a delivered photo; `image_job_queue_depth` above zero is the bounded wait for the one job and its
+hourly budget. The matching log is `comfy: job failed`, `comfy: job timed out` or
+`comfy: job timed out in the queue … one job runs at a time and four an hour`. Check the server's own health with
+`docker compose --project-directory . -f docker/compose.yml -f docker/compose.prod.yml --profile comfyui exec smlq_sfw curl -fsS http://comfyui:8188/system_stats`.
+
+### Piper / TTS failures
+
+```bash
+make prod-logs COMPOSE_SERVICE=tts
+docker compose --project-directory . -f docker/compose.yml -f docker/compose.prod.yml exec smlq_sfw \
+  curl -fsS http://127.0.0.1:9090/metrics | grep -E 'tts_requests_total|tts_cache_hits_total|tts_cache_bytes'
+```
+
+`tts_requests_total{status="error"}` or `status="timeout"` is a voice note that was not synthesized; `speech: synthesis
+failed` is the matching `Error`, and `speech: the cache is skipped` is the `Warn` that the note was made uncached. The
+`tts` container's health check is a Describe round trip over the Wyoming port: the bot waits for it before starting when
+the TTS profile is selected.
+
+### Transcription and web failures
+
+```bash
+docker compose --project-directory . -f docker/compose.yml -f docker/compose.prod.yml exec smlq_sfw \
+  curl -fsS http://127.0.0.1:9090/metrics | grep -E 'transcription_requests_total|web_fetch_total|web_items_total'
+make prod-logs COMPOSE_SERVICE=smlq_sfw | grep -E 'speech: transcription failed|web: WEB_'
+```
+
+`transcription_requests_total{status="error"}` or `status="timeout"` is a voice note that could not be heard, with
+`speech: transcription failed` in the log. `web_fetch_total{status="rejected"}`, `status="error"` or `status="timeout"`
+is a fetch the allowlist, the caps or the deadline refused; `web_items_total{status="error"}` is a document the store
+could not keep, and the log names it `web: WEB_FETCH_FAIL`, `web: WEB_CONTENT_REJECTED` or `web: WEB_DOCUMENT_UNSTORED`.
+Neither failure ends the run or drops a reply that did not depend on it.
+
+### Disk pressure
+
+```bash
+df -h
+docker system df
+docker compose --project-directory . -f docker/compose.yml -f docker/compose.prod.yml exec smlq_sfw sh -c 'df -h /var/lib/smlq; du -sh /var/lib/smlq/* /var/lib/smlq/db/* 2>/dev/null'
+docker compose --project-directory . -f docker/compose.yml -f docker/compose.prod.yml logs --tail=200 smlq_sfw | grep -E 'backup: skipped|backup: copy failed'
+```
+
+The Storage size panel is `storage_size_bytes` (database plus WAL) and TTS cache size is `tts_cache_bytes`; a backup
+that could not fit logs `backup: skipped — … bytes needed and … free on …`, and its rotation then leaves the earlier
+nights in place. Free space on the host or the `data`/`db_data` volumes: old backups and the TTS cache are safe to
+delete, the session directory and the database are not. A full volume also ends a start with exit `3`; the log names the
+unwritable path and `sqlite_errors_total` or the store's `memory_*_total{status="error"}` moves.
+
+### Rate-limit incidents
+
+```bash
+docker compose --project-directory . -f docker/compose.yml -f docker/compose.prod.yml logs --tail=200 smlq_sfw | grep -E 'flood-wait|rate limit|HTTP 429|timed out in the queue'
+docker compose --project-directory . -f docker/compose.yml -f docker/compose.prod.yml exec smlq_sfw \
+  curl -fsS http://127.0.0.1:9090/metrics | grep -E 'flood_wait_total|tg_messages_sent_total|llm_requests_total|proactive_suppressed_total'
+```
+
+A Telegram flood wait is `channel_tg: flood-wait on <operation>` and `flood_wait_total`; the channel pauses the account
+for the server's delay and does not retry before it. An inbound sender over its cooldown is `channel_tg: rate limit —
+dropped message` and `tg_messages_received_total{status="filtered"}`; an outbound burst over the bucket is
+`tg_messages_sent_total{status="dropped"}`. A model server answering `429` is `llm_requests_total{status="rate_limited"}`
+and `llm: HTTP 429`; a photo request past the image gate's hourly budget waits and shows as
+`image_job_queue_depth`/`image_generation_total{status="timeout"}` with the `comfy: job timed out in the queue` line.
+The dashboard's LLM failure ratio, Messages sent/received and proactive suppression panels show the same incidents.

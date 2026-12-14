@@ -45,8 +45,9 @@ def model(depends_on: dict | None = None, images: dict | None = None, include_mo
     """A rendered model shaped like the real one (every profile on, so every service is listed): every service
     pinned, the bot's depends_on as Compose normalises it — a condition plus the `required: true` it fills in."""
     sources = images or PINNED
-    services = {name: {"image": image} for name, image in sources.items() if include_mock or name != compose.MOCK}
-    services[compose.BOT] = {"image": sources[compose.BOT]}
+    services = {name: {"image": image, "healthcheck": {"test": ["CMD", "true"]}}
+                for name, image in sources.items() if include_mock or name != compose.MOCK}
+    services[compose.BOT] = {"image": sources[compose.BOT], "healthcheck": {"test": ["CMD", "true"]}}
     if depends_on:
         services[compose.BOT]["depends_on"] = {name: {"condition": cond, "required": True} for name, cond in depends_on.items()}
     return {"services": services}
@@ -308,6 +309,46 @@ class CheckTests(unittest.TestCase):
                 contextlib.redirect_stderr(io.StringIO()) as err:
             self.assertEqual(compose.check(), 1)
         self.assertIn("scenario=local brain=cpu embed=gpu: `config` exited with status 15", err.getvalue())
+
+    def test_a_service_without_a_healthcheck_fails_naming_it(self) -> None:
+        def render(scenario: str, brain: str, embed: str, mock: bool) -> tuple[int, dict]:
+            answer = self.conforming(scenario, brain, embed, mock)[1]
+            answer["services"][compose.COMFY].pop("healthcheck")
+            return 0, answer
+
+        with patch.object(compose, "render", render), contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(compose.check(), 1)
+        self.assertIn("comfyui has no healthcheck", err.getvalue())
+
+    def test_a_disabled_healthcheck_is_not_a_healthcheck(self) -> None:
+        def render(scenario: str, brain: str, embed: str, mock: bool) -> tuple[int, dict]:
+            answer = self.conforming(scenario, brain, embed, mock)[1]
+            answer["services"][compose.BOT]["healthcheck"] = {"test": ["CMD", "true"], "disable": True}
+            return 0, answer
+
+        with patch.object(compose, "render", render), contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(compose.check(), 1)
+        self.assertIn(f"{compose.BOT} has no healthcheck", err.getvalue())
+
+    def test_a_service_naming_both_device_profiles_fails(self) -> None:
+        def render(scenario: str, brain: str, embed: str, mock: bool) -> tuple[int, dict]:
+            answer = self.conforming(scenario, brain, embed, mock)[1]
+            answer["services"][compose.BRAIN_SERVER["cpu"]]["profiles"] = ["brain-cpu", "brain-gpu"]
+            return 0, answer
+
+        with patch.object(compose, "render", render), contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(compose.check(), 1)
+        self.assertIn("names both brain-cpu and brain-gpu", err.getvalue())
+
+    def test_a_server_declaring_depends_on_fails(self) -> None:
+        def render(scenario: str, brain: str, embed: str, mock: bool) -> tuple[int, dict]:
+            answer = self.conforming(scenario, brain, embed, mock)[1]
+            answer["services"][compose.COMFY]["depends_on"] = {compose.BOT: {"condition": "service_healthy"}}
+            return 0, answer
+
+        with patch.object(compose, "render", render), contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(compose.check(), 1)
+        self.assertIn(f"{compose.COMFY} declares depends_on", err.getvalue())
 
 
 class PinnedTests(unittest.TestCase):

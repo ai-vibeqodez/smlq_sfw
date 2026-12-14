@@ -1,6 +1,6 @@
 # smlq_sfw Roadmap
 
-What is delivered, what is planned next, and the rule that keeps the two apart. Each planned phase is one release with one major feature: the phase plans under `todo/` carry its product decisions and limits, one document per phase, and this page is their index and their order.
+What is delivered, and the rule that keeps delivery and speculation apart. Each delivered phase was one release with one major feature; the last, Release, is below, and the remaining `todo/` items are standalone tasks rather than phases.
 
 ## Delivered
 
@@ -138,6 +138,16 @@ own; the result is untrusted tool data capped at 8 KiB, and no MCP failure fails
 ([Event flow](EVENT_FLOW.md), [Domain boundaries § The tool contract crosses as a query](DOMAIN_BOUNDARIES.md#the-tool-contract-crosses-as-a-query),
 [RULE-ACCESS-10](DOMAIN_RULES.md#access--who-may-interact)).
 
+**Release** — the production deployment of all of it: the reviewed `on_wfd__release` workflow builds the pinned base
+image and Release binary through the shared build and sanitizer workflows, runs format/tidy, tests, `make smoke`,
+`make ci-docker-check` and the dependency/model hash report, and waits on the `release` environment before the image
+push and publication; every Compose service has a health check, only the bot waits on the services it calls, and CPU
+and GPU profiles are exclusive; the SLO dashboard covers uptime, end-to-end latency, per-service availability and
+errors, MCP, the lanes and queues, Initiative's suppression, memory search, the TTS cache, storage size and backup age;
+and the runbook covers QR re-authentication, model replacement, backup restore, migration, service failures, disk
+pressure and rate-limit incidents ([Deployment](DEPLOYMENT.md), [Docker Compose](DOCKER.md#observability-profile),
+[Runtime](RUNTIME.md#health-endpoint)).
+
 The flow is [Event flow](EVENT_FLOW.md), the reply's request and acceptance are the [LLM reply contract](LLM.md#the-reply-contract), and the rules are cataloged by `RULE-*` ID in [DOMAIN_RULES.md](DOMAIN_RULES.md). A delivered phase's plan is removed once its lasting decisions have a home in `docs/`: the bounded prompt and the conversation store now live in [MEMORY.md](MEMORY.md), Recall's embeddings and semantic section in [MEMORY.md § Recall](MEMORY.md#recall), the facts' store, extraction and prompt section in [MEMORY.md § Facts](MEMORY.md#facts), History import's command and cursor in [MEMORY.md § History import](MEMORY.md#history-import), Personality's profile, engine and typos in [MEMORY.md § Personality](MEMORY.md#personality), Live reload's watcher, reloadable set and thread in [RUNTIME § Live reload](RUNTIME.md#live-reload) and [CONFIGURATION § What a reload applies](CONFIGURATION.md#what-a-reload-applies), Mood's state, engine, proposal and prompt section in [MEMORY.md § Mood](MEMORY.md#mood), Initiative's policy, intent and turn in [Event flow § The proactive turn](EVENT_FLOW.md#the-proactive-turn) and [CONFIGURATION § Keys](CONFIGURATION.md#keys), and Presence's activity state, sleep gate and deferred queue in [Event flow § The deferred turn](EVENT_FLOW.md#the-deferred-turn), [MEMORY § Schema](MEMORY.md#schema) and [CONFIGURATION § Keys](CONFIGURATION.md#keys), Hearing's transcription client, transcript field and fallback in [LLM § Hearing: the speech client](LLM.md#hearing-the-speech-client) and [MEMORY § Prompt](MEMORY.md#prompt), and Seeing's describer, description field and fallback in [LLM § Seeing: the describer](LLM.md#seeing-the-describer), [MEMORY § Prompt](MEMORY.md#prompt) and [RULE-CHAT-14](DOMAIN_RULES.md#chat--which-inbound-messages-are-answered), Live replies' stream, cuts and
 delivery in [LLM § Streaming](LLM.md#streaming) and [Event flow § A reply sent while it is
 written](EVENT_FLOW.md#a-reply-sent-while-it-is-written), and Tools' loop, exposure, retrieval and notes in [Event flow §
@@ -158,21 +168,16 @@ command](EVENT_FLOW.md#the-owner-command), [RULE-CHAT-12](DOMAIN_RULES.md#chat--
 
 ## Planned phases
 
-Each phase is one release: one major feature, its tests, its docs, and the removal of its plan when it ships. A phase starts only when its plan and its predecessor's checks are in place, and nothing of it lands before its phase. The plans are named after the feature rather than numbered, so a phase can be inserted where it belongs without renumbering every later plan, rule status and link.
-
-| # | Phase | Release delivers |
-|---|---|---|
-| — | [Release](../todo/mvp_release.md) | the production deployment of all of it |
-
-Presence landed before Tools, so the tool loop and the live-reply chunks are stages of the one pipeline the deferred
-path already runs through instead of three copies, and Tools' retrieval is a stage of that loop rather than a second
-path.
+No planned phase remains: Release closed the last one. Presence landed before Tools, so the tool loop and the live-reply
+chunks are stages of the one pipeline the deferred path already runs through instead of three copies, and Tools'
+retrieval is a stage of that loop rather than a second path. The standalone tasks still under `todo/` are not phases and
+do not open a new one.
 
 ## Retrieval backlog
 
 The memory-retrieval ideas. The ones that need no phase of their own change mechanics the Memory, Recall and Facts
-phases already delivered, so each is one standalone task and one commit, taken between phases. The rest are attached
-to the planned phase that owns them, and the table names where each lands.
+phases already delivered, so each is one standalone task and one commit. The rest were delivered with the phase that
+owns them, and the table names where each landed.
 
 | Task | Change | Lands |
 |---|---|---|
@@ -218,7 +223,7 @@ Named as future, with no phase of their own:
 - **Memory debug UI** — a desktop or authenticated web view over memory, prompts and tool traces, worth planning only once memory holds real data.
 - **Full video-frame analysis** — a video note is understood by its thumbnail today; frames need a media dependency and a pipeline no phase requires yet.
 - **Authenticated web search** — a search API beside the allowlisted ingestion ([Event flow § A web document](EVENT_FLOW.md#a-web-document)), a different contract from a configured source.
-- **PostgreSQL 16 + pgvector** — the migration seam `IMemoryStore` keeps open behind SQLite, taken when the scaling trigger is reached and recorded as an explicit ADR ([Memory](MEMORY.md) and [Release](../todo/mvp_release.md)).
+- **PostgreSQL 16 + pgvector** — the migration seam `IMemoryStore` keeps open behind SQLite, taken when the scaling trigger is reached and recorded as an explicit ADR ([Memory](MEMORY.md) and [Deployment](DEPLOYMENT.md)).
 - **Cross-section context packing** — the builder already passes a section's leftover budget to the later sections; a ranked, diversity-aware pool needs a vector per item and would break the whole-message and whole-fact cuts, so it waits for a prompt census that shows the caps bind.
 - **A recall score floor** — a threshold without the observed distribution would silently drop relevant memory; task 123 ships `memory_search_top_score`, and the floor follows only if the data says so.
 - **A prompt archive for generated photos** — past explicit prompts are the husband's private record and the acceptance loop already retries drift; it waits for a decided privacy and retention rule.

@@ -77,6 +77,16 @@ int run_configured(const core::Config& config, ChannelFactory channel_factory, S
                                             if (ep) tel::Error("app: backup failed: {}", wiring::describe(ep));
                                         });
 
+    /* The storage sampler: database bytes and the last verified backup's age for the SLO dashboard. It reports once
+       at start, then every minute; it opens no store and publishes nothing, so its cancellation is the ordinary end of
+       a background observer. */
+    aw::tpl::threading::CancellationTokenSource storage_cancel;
+    aw::tpl::threading::tasks::TaskGroup storage_tasks;
+    aw::tpl::threading::tasks::co_spawn(storage_tasks, graph->storage_metrics->run(storage_cancel.token()),
+                                        [](std::exception_ptr ep) {
+                                            if (ep) tel::Error("app: storage metrics failed: {}", wiring::describe(ep));
+                                        });
+
     /* The queue's due-time tick: one coroutine that reads the rows the sleep gate stored and publishes the turns that
        answer them. It runs after Brain's handler is subscribed, and the shutdown cancels it before Brain stops, so the
        turn a last pass published is still served. */
@@ -172,12 +182,15 @@ int run_configured(const core::Config& config, ChannelFactory channel_factory, S
     graph->channel->stop().wait();
     /* The writer's subscriptions go before the final drain, so every delivery they spawned is finished by the time
        the run returns; the two nightly jobs are asleep for hours and are cancelled, not waited out — a copy or a delete
-       that has already started finishes, which is why those are the two steps here that can take a moment. */
+       that has already started finishes, which is why those are the two steps here that can take a moment. The storage
+       sampler is cancelled with them; its last sample is a stat, so it is joined without a wait. */
     graph->memory_writer->stop();
     retention_cancel.cancel();
     retention_tasks.wait();
     backup_cancel.cancel();
     backup_tasks.wait();
+    storage_cancel.cancel();
+    storage_tasks.wait();
     /* A start() that was still in flight may only now fail, and its handler writes the run state: waiting for the
        guard is what keeps it off a frame that is going away. It is normally finished long before. */
     start_guard.wait();

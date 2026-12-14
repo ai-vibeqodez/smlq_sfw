@@ -59,8 +59,9 @@ are only visible from a real process, so every case is `drive=process` except th
   - metrics: `tool_calls_total` only the build's own tool enum — one value per shipped tool, `find_tools` for Brain's metatool, plus `unknown` — with `ok`, `refused` or `error`
   - metrics: `tool_lookup_total` only `status="ok"`, `status="empty"` or `status="fallback"`
   - metrics: `media_transfer_bytes` only `direction="upload"` or `direction="download"`, and no file handle, path or size is a label
-  - metrics: `group_ops_total` only `op="join_chat|leave_chat|create_basic_group_chat|create_supergroup_chat"` with `status="applied|refused|denied|failed"`, and `group_membership_changes_total` is one bare count — no chat id and no title is a label
+  - metrics: `group_ops_total` only `op="join_chat|leave_chat|create_basic_group_chat|create_supergroup_chat|set_chat_member_status"` with `status="applied|refused|denied|failed"`, and `group_membership_changes_total` is one bare count — no chat id and no title is a label
   - metrics: no label value anywhere in the text equals the run's chat id or `telegram.husband_user_id`
+  - metrics: `active_chats` is `1` after the accepted message, while `bus_handler_failures_total` and `backup_last_success_timestamp_seconds` are `0` and `storage_size_bytes` is greater than zero — all four are bare series, the first storage sample included, with no label
 
 ### E2E-OBS-05 — Each histogram runs to the bound of its own path and no further
 - **Tag:** [auto-e2e] · drive=process · source: [RUNTIME § Health endpoint](../RUNTIME.md#health-endpoint)
@@ -196,5 +197,4 @@ are only visible from a real process, so every case is `drive=process` except th
   documented input a runner can set: a database the process cannot open is a start-up failure, exit `3`
   ([RUNTIME § Exit codes](../RUNTIME.md#exit-codes)). That a failed trace write is one `Warn` and never changes a reply
   is pinned at unit level, the fail-open principle [RULE-MEMORY-02](../DOMAIN_RULES.md#memory--what-is-remembered-and-how-the-reply-uses-it) states.
-- **The unnamed-kind half of the media rule needs `drive=graph`.** A message this build cannot read is dropped as
-  non-text without being counted as media, which only a fake `ITdClient` injects; a graph run opens no socket, so this file asserts it through E2E-OBS-06.
+- **The unnamed-kind half of the media rule needs `drive=graph`.** A message this build cannot read is dropped as non-text without being counted as media, which only a fake `ITdClient` injects; a graph run opens no socket, so this file asserts it through E2E-OBS-06.

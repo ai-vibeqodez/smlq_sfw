@@ -358,6 +358,7 @@ void Telemetry::mcp_tool_rejected(core::McpToolRejectReason reason) {
 }
 
 std::string Telemetry::render() const {
+    refresh_active_chats();
     auto families = impl_->registry->Collect();
     for (auto& family : impl_->health_collectable->Collect())
         families.push_back(std::move(family));

@@ -249,6 +249,10 @@ did ([Coding conventions § Testing](CODING_CONVENTIONS.md#testing)): a case tha
 production logic the test file defines and then checks against literals, covers nothing, so it is deleted rather than
 counted — and a module with no behaviour is not in the tree ([ROADMAP.md](ROADMAP.md)).
 
+`gcovr` runs with `--merge-mode-functions=merge-use-line-min`: an inline header constructor emitted into several
+translation units can be attributed to different header lines (gcovr 8.8's strict default refuses that), and the
+documented merge keeps the function at its first line without excluding it or lowering line coverage.
+
 ## Architecture rules
 
 Read [`DOMAIN_BOUNDARIES.md`](DOMAIN_BOUNDARIES.md) and [`COMPOSITION.md`](COMPOSITION.md) before changing `lib/`.

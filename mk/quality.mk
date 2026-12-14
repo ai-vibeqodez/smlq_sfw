@@ -28,8 +28,12 @@ COVERAGE_HTML   ?= htmlcov
 GCOV            ?= gcov-15
 GCOVR_FILTERS   ?= app/ lib/
 GCOVR_EXCLUDES  ?= lib/.*/tests/ app/tests/ app/main.cpp
+# gcovr 8.8's strict function merge refuses an inline constructor a header emits into several TUs at different lines
+# (the same `Error::Error` at two lines of core/error.hpp); `merge-use-line-min` is gcovr's own documented way to
+# merge that one function to its first line without dropping the function or lowering line coverage.
 GCOVR_OPTS      ?= --gcov-ignore-errors=no_working_dir_found --gcov-ignore-parse-errors=negative_hits.warn_once_per_file \
-                   --exclude-unreachable-branches --exclude-throw-branches --print-summary
+                   --exclude-unreachable-branches --exclude-throw-branches --print-summary \
+                   --merge-mode-functions=merge-use-line-min
 # Each word on its own, quoted: an option holding a `;` or a `$` must stay one gcovr argument, not shell code.
 GCOVR_OPTS_QUOTED = $(foreach option,$(GCOVR_OPTS),'$(option)')
 

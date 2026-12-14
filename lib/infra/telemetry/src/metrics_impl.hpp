@@ -20,7 +20,10 @@
 #include <prometheus/registry.h>
 
 #include <array>
+#include <chrono>
 #include <memory>
+#include <mutex>
+#include <unordered_map>
 #include <vector>
 
 namespace aw::smlq_sfw::telemetry {
@@ -75,6 +78,14 @@ struct Telemetry::Impl {
     /* The catalog's two: the MCP tools in it now, and the listed ones it refused by reason. */
     prometheus::Gauge* mcp_tools_discovered = nullptr;
     std::array<prometheus::Counter*, kMcpToolRejectReasons.size()> mcp_tools_rejected{};
+    /* The release's four: handler exceptions, active chats, database bytes and the last verified backup instant. The
+       active-chat table keeps ids only in memory to count distinct chats; none of it reaches a label. */
+    prometheus::Counter* bus_handler_failures = nullptr;
+    prometheus::Gauge* active_chats_gauge = nullptr;
+    prometheus::Gauge* storage_bytes = nullptr;
+    prometheus::Gauge* backup_last_success = nullptr;
+    std::mutex active_chats_mutex;
+    std::unordered_map<core::ChatId, std::chrono::system_clock::time_point> active_chats_seen;
     std::array<prometheus::Counter*, kSendStatuses.size()> sent{};
     prometheus::Histogram* processing = nullptr;
     std::array<prometheus::Counter*, kLlmStatuses.size()> llm{};

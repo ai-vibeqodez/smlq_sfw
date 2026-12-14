@@ -128,6 +128,27 @@ std::size_t rotate_backups(const std::filesystem::path& directory, std::string_v
     return removed;
 }
 
+std::optional<std::chrono::system_clock::time_point> latest_backup_time(const std::filesystem::path& db_path) {
+    const auto directory = db_path.parent_path() / kBackupDirectory;
+    std::error_code error;
+    std::filesystem::directory_iterator listing{directory, error};
+    if (error) return std::nullopt;
+    const std::string stem = db_path.stem().string();
+    std::optional<std::chrono::system_clock::time_point> newest;
+    for (const auto& entry : listing) {
+        std::error_code inspection;
+        if (!entry.is_regular_file(inspection)) continue;
+        const auto parsed = parse_name(entry.path(), stem);
+        if (!parsed || parsed->partial) continue;
+        const auto written = entry.last_write_time(inspection);
+        if (inspection) continue;
+        const auto instant = std::chrono::time_point_cast<std::chrono::system_clock::duration>(
+            std::filesystem::file_time_type::clock::to_sys(written));
+        if (!newest || instant > *newest) newest = instant;
+    }
+    return newest;
+}
+
 BackupJob::BackupJob(std::filesystem::path db_path, backup_copy_fn copy, free_space_fn free_space, system_clock_fn now,
                      local_calendar_fn local, local_to_unix_fn to_unix, sleep_fn sleep)
     : db_path_(std::move(db_path)),

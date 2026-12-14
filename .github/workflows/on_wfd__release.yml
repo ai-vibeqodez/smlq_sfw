@@ -53,6 +53,43 @@ jobs:
       version_source: version_file
       version_file_path: VERSION
 
+  checks:
+    name: Release checks and hashes
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The Compose graph is what the release image is deployed beside; render every combination before anything is
+      # built or pushed, so an unpinned image, a missing health check or a non-exclusive CPU/GPU choice fails here.
+      - name: Compose render check
+        run: make ci-docker-check
+
+      # The dependency lock and TDLib archive pin, and the model files the volume serves (docker/model-hashes.txt),
+      # are recorded in the run summary before any publication. Nothing here needs a model on disk.
+      - name: Report dependency and model hashes
+        run: |
+          python3 scripts/release_hashes.py --output release-hashes.txt
+          cat release-hashes.txt >> "$GITHUB_STEP_SUMMARY"
+
+  # Publication waits on this job. The repository's `release` environment must carry required reviewers (and should
+  # restrict deployment branches to main), so the workflow cannot push an image, tag, commit or GitHub Release until a
+  # reviewer approves the deployment action. The image push and the GitHub Release are the two jobs below.
+  review:
+    name: Review release
+    needs: [build, sanitizers, checks]
+    if: ${{ always() && needs.build.result == 'success' && needs.sanitizers.result == 'success' && needs.checks.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - name: Approved
+        run: echo "release environment approved; image push and publication may proceed"
+
   build:
     needs: [resolve_version, resolve_from_catalog]
     if: ${{ always() && (needs.resolve_version.result == 'success' || needs.resolve_from_catalog.result == 'success') }}
@@ -66,7 +103,7 @@ jobs:
       artifacts_base_path: dist
       new_version_number: ${{ needs.resolve_version.outputs.version || needs.resolve_from_catalog.outputs.version }}
       setup_cmd: make ext-deps
-      lint_cmd: make lint
+      lint_cmd: make ci-lock-check lint PRESET=clang-22-libcxx-debug
       build_cmd: make build
       # `make test` builds and installs dist/<preset>/; `make smoke` then starts that binary with --version.
       test_cmd: make test && make smoke
@@ -86,8 +123,8 @@ jobs:
       working_directory: .
 
   docker:
-    needs: [resolve_version, resolve_from_catalog, build, sanitizers]
-    if: ${{ always() && needs.build.result == 'success' && needs.sanitizers.result == 'success' && (needs.resolve_version.result == 'success' || needs.resolve_from_catalog.result == 'success') }}
+    needs: [resolve_version, resolve_from_catalog, build, sanitizers, review]
+    if: ${{ always() && needs.review.result == 'success' && needs.build.result == 'success' && needs.sanitizers.result == 'success' && (needs.resolve_version.result == 'success' || needs.resolve_from_catalog.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -171,8 +208,8 @@ jobs:
         run: echo "${{ steps.meta.outputs.tags }}" | xargs -n1 docker push
 
   publish:
-    needs: [resolve_version, resolve_from_catalog, build, sanitizers, docker]
-    if: ${{ always() && needs.build.result == 'success' && needs.sanitizers.result == 'success' && (needs.resolve_version.result == 'success' || needs.resolve_from_catalog.result == 'success') }}
+    needs: [resolve_version, resolve_from_catalog, build, sanitizers, docker, review]
+    if: ${{ always() && needs.review.result == 'success' && needs.docker.result == 'success' && needs.build.result == 'success' && needs.sanitizers.result == 'success' && (needs.resolve_version.result == 'success' || needs.resolve_from_catalog.result == 'success') }}
     uses: ai-warevo/.github/.github/workflows/reusable__release__publish.yml@main
     with:
       version: ${{ needs.resolve_version.outputs.version || needs.resolve_from_catalog.outputs.version }}

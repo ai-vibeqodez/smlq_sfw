@@ -168,8 +168,8 @@ services:
 
   # Behind the `tts` profile, which every run target starting the model servers selects: the speech client
   # synthesizes voice notes here (docs/LLM.md, Speech: the synthesizer), and the bot waits for its health through
-  # docker/profiles/tts.yml. The image carries its own health check — a Describe round trip over the same TCP
-  # port — so the service declares none (DOCKER, Profiles).
+  # docker/profiles/tts.yml. The check is the image's own — a Describe round trip over the same TCP port — stated
+  # here so every service's health is visible in the rendered graph (DOCKER, Profiles).
   tts:
     image: rhasspy/wyoming-piper:2.5.5
     profiles: ["tts"]
@@ -181,6 +181,12 @@ services:
       - piper-data:/data
     networks:
       - smlq-net
+    healthcheck:
+      test: ["CMD", "/usr/src/.venv/bin/python3", "-m", "wyoming_piper.health_check"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+      start_period: 300s
 
   # Behind a profile: operator tooling that reads the bot, not a service the bot calls, so nothing depends on it
   # and a bot that is not running is simply a DOWN target. Prometheus scrapes /metrics over smlq-net, which needs
@@ -202,6 +208,9 @@ services:
       - "host.docker.internal:host-gateway"
     networks:
       - smlq-net
+    healthcheck:
+      <<: *service-healthcheck
+      test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:9090/-/healthy || exit 1"]
     deploy:
       resources:
         limits:
@@ -230,6 +239,10 @@ services:
       - "127.0.0.1:3000:3000"
     networks:
       - smlq-net
+    healthcheck:
+      <<: *service-healthcheck
+      test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:3000/api/health || exit 1"]
+      start_period: 60s
     deploy:
       resources:
         limits:

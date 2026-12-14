@@ -7,7 +7,7 @@
   "graphTooltip": 1,
   "refresh": "5s",
   "schemaVersion": 41,
-  "version": 1,
+  "version": 2,
   "time": { "from": "now-15m", "to": "now" },
   "templating": { "list": [] },
   "annotations": { "list": [] },
@@ -727,6 +727,638 @@
           "refId": "A",
           "expr": "sum by (result) (rate(config_reload_total[$__rate_interval]))",
           "legendFormat": "{{result}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {
+            "fillOpacity": 10,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 26,
+      "title": "Active chats (24h)",
+      "description": "active_chats: distinct chats with an accepted message in the last 24 hours of this process. The ids stay in memory only; the gauge is one unlabelled number.",
+      "type": "stat",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 0,
+        "y": 72
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "active_chats",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 27,
+      "title": "Storage size",
+      "description": "storage_size_bytes: the conversation SQLite file and its WAL, sampled every minute. A rising line with a flat backup age is the disk-pressure signal.",
+      "type": "stat",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 6,
+        "y": 72
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "storage_size_bytes",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 28,
+      "title": "Backup age",
+      "description": "Backup age: time() minus backup_last_success_timestamp_seconds, the newest verified backup's write time. 'never' means no verified backup is on the volume yet; yellow past 26 h, red past 48 h.",
+      "type": "stat",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 12,
+        "y": 72
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "time() - backup_last_success_timestamp_seconds and on() backup_last_success_timestamp_seconds > 0",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 93600
+              },
+              {
+                "color": "red",
+                "value": 172800
+              }
+            ]
+          },
+          "noValue": "never"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 29,
+      "title": "TTS cache size",
+      "description": "tts_cache_bytes: the bytes the speech cache holds under voice.cache_dir, read at start and after every note it keeps, evicts or drops.",
+      "type": "stat",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 18,
+        "y": 72
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "tts_cache_bytes",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 30,
+      "title": "Service availability (5m)",
+      "description": "Successful request share over 5 minutes for each external service: LLM, embedding, transcription, vision, TTS, image generation, web fetch and MCP tool calls. Empty when the service had no traffic.",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 76
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(llm_requests_total{status=\"ok\"}[5m])) / sum(rate(llm_requests_total[5m]))",
+          "legendFormat": "llm"
+        },
+        {
+          "refId": "B",
+          "expr": "sum(rate(embedding_requests_total{status=\"ok\"}[5m])) / sum(rate(embedding_requests_total[5m]))",
+          "legendFormat": "embedding"
+        },
+        {
+          "refId": "C",
+          "expr": "sum(rate(transcription_requests_total{status=\"ok\"}[5m])) / sum(rate(transcription_requests_total[5m]))",
+          "legendFormat": "transcription"
+        },
+        {
+          "refId": "D",
+          "expr": "sum(rate(vision_requests_total{status=\"ok\"}[5m])) / sum(rate(vision_requests_total[5m]))",
+          "legendFormat": "vision"
+        },
+        {
+          "refId": "E",
+          "expr": "sum(rate(tts_requests_total{status=\"ok\"}[5m])) / sum(rate(tts_requests_total[5m]))",
+          "legendFormat": "tts"
+        },
+        {
+          "refId": "F",
+          "expr": "sum(rate(image_generation_total{status=\"ok\"}[5m])) / sum(rate(image_generation_total[5m]))",
+          "legendFormat": "image"
+        },
+        {
+          "refId": "G",
+          "expr": "sum(rate(web_fetch_total{status=\"ok\"}[5m])) / sum(rate(web_fetch_total[5m]))",
+          "legendFormat": "web"
+        },
+        {
+          "refId": "H",
+          "expr": "sum(rate(mcp_tool_calls_total{status=\"ok\"}[5m])) / sum(rate(mcp_tool_calls_total[5m]))",
+          "legendFormat": "mcp"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "fillOpacity": 10,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 31,
+      "title": "Service errors /s",
+      "description": "Non-ok requests per second for each external service, by its own status labels (llm, embedding, transcription, vision, tts, image, web, mcp). The per-service failure ratio above is the SLO view; this shows which service and when.",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 76
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(llm_requests_total{status!=\"ok\"}[$__rate_interval]))",
+          "legendFormat": "llm"
+        },
+        {
+          "refId": "B",
+          "expr": "sum(rate(embedding_requests_total{status!=\"ok\"}[$__rate_interval]))",
+          "legendFormat": "embedding"
+        },
+        {
+          "refId": "C",
+          "expr": "sum(rate(transcription_requests_total{status!=\"ok\"}[$__rate_interval]))",
+          "legendFormat": "transcription"
+        },
+        {
+          "refId": "D",
+          "expr": "sum(rate(vision_requests_total{status!=\"ok\"}[$__rate_interval]))",
+          "legendFormat": "vision"
+        },
+        {
+          "refId": "E",
+          "expr": "sum(rate(tts_requests_total{status!=\"ok\"}[$__rate_interval]))",
+          "legendFormat": "tts"
+        },
+        {
+          "refId": "F",
+          "expr": "sum(rate(image_generation_total{status!=\"ok\"}[$__rate_interval]))",
+          "legendFormat": "image"
+        },
+        {
+          "refId": "G",
+          "expr": "sum(rate(web_fetch_total{status!=\"ok\"}[$__rate_interval]))",
+          "legendFormat": "web"
+        },
+        {
+          "refId": "H",
+          "expr": "sum(rate(mcp_tool_calls_total{status!=\"ok\"}[$__rate_interval]))",
+          "legendFormat": "mcp"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {
+            "fillOpacity": 10,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 32,
+      "title": "Queue depth",
+      "description": "The three bounded waits: brain_waiting_chats (batches for Brain's one lane), deferred_turns_pending (messages asleep in the deferred queue) and image_job_queue_depth (photo requests waiting for the one job and its hourly budget).",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 84
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "brain_waiting_chats",
+          "legendFormat": "brain waiting chats"
+        },
+        {
+          "refId": "B",
+          "expr": "deferred_turns_pending",
+          "legendFormat": "deferred turns"
+        },
+        {
+          "refId": "C",
+          "expr": "image_job_queue_depth",
+          "legendFormat": "image jobs"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "fillOpacity": 10,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 33,
+      "title": "Proactive suppression /s",
+      "description": "proactive_suppressed_total by reason (disabled, quiet_hours, cooldown, daily_budget, activity, duplicate, resource) beside sent and attempts. Attempts minus sent minus suppressed is what a bound refused or a shutdown cancelled.",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 84
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (reason) (rate(proactive_suppressed_total[$__rate_interval]))",
+          "legendFormat": "{{reason}}"
+        },
+        {
+          "refId": "B",
+          "expr": "sum(rate(proactive_sent_total[$__rate_interval]))",
+          "legendFormat": "sent"
+        },
+        {
+          "refId": "C",
+          "expr": "sum(rate(proactive_attempts_total[$__rate_interval]))",
+          "legendFormat": "attempts"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {
+            "fillOpacity": 10,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 34,
+      "title": "Bus handler failures /s",
+      "description": "bus_handler_failures_total: an event-bus handler threw, so that event was lost; the bus's Error line names the handler and the exception. No event, handler or payload is a label.",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 92
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(bus_handler_failures_total[$__rate_interval]))",
+          "legendFormat": "failures"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {
+            "fillOpacity": 10,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 35,
+      "title": "TTS cache hits /s",
+      "description": "tts_cache_hits_total: voice notes answered from the speech cache instead of a synthesis, beside the synthesis requests that did make a call. A hit moves neither tts_requests_total nor tts_latency_seconds.",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 92
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(tts_cache_hits_total[$__rate_interval]))",
+          "legendFormat": "cache hits"
+        },
+        {
+          "refId": "B",
+          "expr": "sum(rate(tts_requests_total[$__rate_interval]))",
+          "legendFormat": "syntheses"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {
+            "fillOpacity": 10,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 36,
+      "title": "MCP servers",
+      "description": "mcp_servers_total by transport and state (connected, failed, disabled). The server's name and every argument stay in logs and labels, never in this series.",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 100
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (transport, status) (mcp_servers_total)",
+          "legendFormat": "{{transport}} {{status}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "fillOpacity": 10,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 37,
+      "title": "MCP tool calls /s",
+      "description": "mcp_tool_calls_total by outcome: ok is an answer (the server's own isError result included), error a transport or protocol failure, timeout the call deadline, unknown_tool a name the last list did not offer.",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 100
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (status) (rate(mcp_tool_calls_total[$__rate_interval]))",
+          "legendFormat": "{{status}}"
         }
       ],
       "fieldConfig": {

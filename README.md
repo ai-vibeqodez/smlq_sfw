@@ -21,7 +21,7 @@
 - **Observable** — `/health`, `/ready` and `/metrics` on one local port, ready for Prometheus ([Runtime](docs/RUNTIME.md#health-endpoint)).
 - **One binary, one config** — flags, a base file and its per-mode override, nothing ambient; the release image runs it read-only with the state on a volume ([Deployment](docs/DEPLOYMENT.md#ways-to-run), [Docker Compose](docs/DOCKER.md#development-and-production-compose)).
 
-**Next.** One release per phase and one major feature per release: mood, initiative, tools, hearing, seeing, live replies, photos, voice, web, contacts, messages and groups are planned — the [Roadmap](docs/ROADMAP.md#planned-phases) is the order.
+**Roadmap.** Every planned phase has shipped, most recently the reviewed release pipeline, the SLO dashboard and the operator runbook — the [Roadmap](docs/ROADMAP.md) names what each one delivered and what lies beyond them.
 
 ## Architecture
 
@@ -93,7 +93,7 @@ Every other way to run — the release image, the development container, the Wir
 - [Security](SECURITY.md) — what is a vulnerability here and how to report one
 - [Coding conventions](docs/CODING_CONVENTIONS.md) — logging, formatting, errors, types, processes, comments and the rules every test follows
 - [Dependencies](docs/DEPENDENCIES.md) — dependency versions, what is pinned and what floats, and license obligations
-- [Roadmap](docs/ROADMAP.md) — the phases not built yet, one release and one major feature each, one plan per phase under `todo/`
+- [Roadmap](docs/ROADMAP.md) — every delivered phase, the release, and the ideas beyond the plans
 - [Domain rules](docs/DOMAIN_RULES.md) — every access, filter, rate and content rule by stable `RULE-*` ID, with the test that pins it
 - [E2E scenarios](docs/E2E_SCENARIOS.md) — the executable verification catalog: one file per domain under `docs/e2e/`, every case stating its inputs and its assertions on the reply, the database, `/metrics` and `/health`, the log and the journal, tagged `[auto-e2e]` or `[manual-live]`
 - [Debt](docs/DEBT.md) — every deliberate shortcut, its ceiling and upgrade path, generated from the markers

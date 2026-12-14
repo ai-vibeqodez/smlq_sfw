@@ -59,7 +59,23 @@ def obs_03_fallback_is_a_sent_ok_and_a_failed_llm(sandbox: support.Sandbox) -> N
 def obs_04_labels_are_fixed_enums(sandbox: support.Sandbox) -> None:
     start(sandbox, "привет LLM_TEST_500")
     reply(sandbox)
-    text = sandbox.wait_metrics()
+
+    def release_gauges() -> str | None:
+        metrics = sandbox.wait_metrics()
+        if all(f"{name} " in metrics for name in
+               ("active_chats", "bus_handler_failures_total", "storage_size_bytes",
+                "backup_last_success_timestamp_seconds")) and "storage_size_bytes 0\n" not in metrics:
+            return metrics
+        return None
+
+    text = support.wait_until(release_gauges, 10, "the release gauges")
+    for name in ("active_chats", "bus_handler_failures_total", "storage_size_bytes",
+                 "backup_last_success_timestamp_seconds"):
+        assert f"{name}{{" not in text, name
+    assert metric(sandbox, "active_chats") == 1
+    assert metric(sandbox, "bus_handler_failures_total") == 0
+    assert metric(sandbox, "backup_last_success_timestamp_seconds") == 0
+    assert metric(sandbox, "storage_size_bytes") > 0
     received = [line for line in text.splitlines() if line.startswith("tg_messages_received_total{")]
     assert received and all('status="accepted"' in line or 'status="filtered"' in line for line in received)
     llm = [line for line in text.splitlines() if line.startswith("llm_requests_total{")]
@@ -69,7 +85,8 @@ def obs_04_labels_are_fixed_enums(sandbox: support.Sandbox) -> None:
     assert transfers and all('direction="upload"' in line or 'direction="download"' in line for line in transfers)
     groups = [line for line in text.splitlines() if line.startswith("group_ops_total{")]
     assert groups and all(any(f'op="{op}"' in line for op in
-                              ("join_chat", "leave_chat", "create_basic_group_chat", "create_supergroup_chat")) and
+                              ("join_chat", "leave_chat", "create_basic_group_chat", "create_supergroup_chat",
+                               "set_chat_member_status")) and
                           any(f'status="{status}"' in line for status in
                               ("applied", "refused", "denied", "failed")) for line in groups)
     assert "group_membership_changes_total " in text

@@ -15,6 +15,7 @@ add_library(${PROJECT_NAME}_app STATIC
     src/wiring/retention.cpp
     src/wiring/schedule.cpp
     src/wiring/signals.cpp
+    src/wiring/storage_metrics.cpp
     src/wiring/turn_intake.cpp
     src/wiring/web_ingest.cpp
 )
@@ -77,6 +78,7 @@ if(BUILD_TESTING)
         tests/test_graph.cpp
         tests/test_memory_writer.cpp
         tests/test_retention.cpp
+        tests/test_storage_metrics.cpp
         tests/test_traces.cpp
         tests/test_turn_intake.cpp
         tests/test_web_ingest.cpp

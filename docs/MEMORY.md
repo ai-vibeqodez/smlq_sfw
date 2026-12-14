@@ -658,7 +658,7 @@ keep what is left, from their end. A forwarded photo or voice note is not marked
 ### Prompt budget
 
 One table, owned by the builder and read by every later phase that adds a section (the phase order is the
-[Roadmap](ROADMAP.md#planned-phases)). The fixed parts are always paid;
+[Roadmap](ROADMAP.md#delivered)). The fixed parts are always paid;
 the optional sections are ceilings, included in priority order until what is left is spent — each whole or dropped
 whole, and the drop is recorded.
 
