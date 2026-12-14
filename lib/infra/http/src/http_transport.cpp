@@ -5,6 +5,7 @@
 #include "http/http_transport.hpp"
 
 #include "response_body_cap.hpp"
+#include "response_headers.hpp"
 #include "stream_deadline.hpp"
 
 #include "telemetry/logger.hpp"
@@ -45,22 +46,10 @@ size_t append_body(char* data, size_t size, size_t count, void* context) {
     return taken;
 }
 
-/* The header callback, one line at a time: the one header a caller ever needs back is the redirect's target, and
-   only a 3xx has one. The value is trimmed of its end of line, which is what libcurl hands over. */
+/* The header callback, one line at a time: the redirect's target and the body's media type are the two a caller
+   ever reads back. The values are trimmed of their end of line, which is what libcurl hands over. */
 size_t read_header(char* data, size_t size, size_t count, void* context) {
-    auto& location = *static_cast<std::string*>(context);
-    std::string_view line{data, size * count};
-    constexpr std::string_view name = "location:";
-    if (line.size() > name.size() && std::ranges::equal(line.substr(0, name.size()), name, [](char a, char b) {
-            return std::tolower(static_cast<unsigned char>(a)) == b;
-        })) {
-        const auto value = line.substr(name.size());
-        const auto start = value.find_first_not_of(" \t");
-        const auto end = value.find_last_not_of("\r\n \t");
-        location = start != std::string_view::npos && end != std::string_view::npos
-                       ? std::string{value.substr(start, end - start + 1)}
-                       : std::string{};
-    }
+    read_response_header(std::string_view{data, size * count}, *static_cast<ResponseHeaders*>(context));
     return size * count;
 }
 
@@ -174,13 +163,14 @@ public:
 
     std::expected<HttpResponse, core::Error> post_stream(HttpRequest request, const BodyReader& read) override {
         StreamSink sink{now_, &read, request};
-        std::string location;
-        auto status = perform(request, read_stream, &sink, &sink, false, location, nullptr);
+        ResponseHeaders headers;
+        auto status = perform(request, read_stream, &sink, &sink, false, headers, nullptr);
         /* The reader ended the body on its own word: not a failure, and the status it was reading under is the
            answer, since libcurl's is unreliable after a short write. */
         if (!status && sink.stopped) status = sink.status;
         if (!status) return std::unexpected(std::move(status.error()));
-        return HttpResponse{*status, std::move(sink.buffered), std::move(location)};
+        return HttpResponse{*status, std::move(sink.buffered), std::move(headers.location),
+                            std::move(headers.content_type)};
     }
 
 private:
@@ -189,10 +179,10 @@ private:
     [[nodiscard]] std::expected<HttpResponse, core::Error> buffered(HttpRequest request, bool get) {
         std::string response;
         BodySink sink{&response, request.max_body_bytes};
-        std::string location;
-        auto status = perform(request, append_body, &sink, nullptr, get, location, &sink.refused);
+        ResponseHeaders headers;
+        auto status = perform(request, append_body, &sink, nullptr, get, headers, &sink.refused);
         if (!status) return std::unexpected(std::move(status.error()));
-        return HttpResponse{*status, std::move(response), std::move(location)};
+        return HttpResponse{*status, std::move(response), std::move(headers.location), std::move(headers.content_type)};
     }
 
     /* One perform on a handle set up for `request`: the options every call shares, then `write` for the body and —
@@ -202,7 +192,7 @@ private:
     template <typename Sink>
     [[nodiscard]] std::expected<std::int64_t, core::Error>
     perform(const HttpRequest& request, curl_write_callback write, Sink* sink, StreamSink* stream, bool get,
-            std::string& location, const bool* body_refused) {
+            ResponseHeaders& response_headers, const bool* body_refused) {
         const auto fail = [&request](core::ErrorCode code, std::string what) {
             tel::Error("http: transport failed trace_id={} code={}: {}", request.trace_id,
                        core::Error{code, what}.code_name(), what);
@@ -239,7 +229,7 @@ private:
         }
         set(CURLOPT_HTTPHEADER, headers->get());
         set(CURLOPT_HEADERFUNCTION, read_header);
-        set(CURLOPT_HEADERDATA, &location);
+        set(CURLOPT_HEADERDATA, &response_headers);
         set(CURLOPT_WRITEFUNCTION, write);
         set(CURLOPT_WRITEDATA, sink);
         set(CURLOPT_CONNECTTIMEOUT_MS, millis(request.connect_timeout));

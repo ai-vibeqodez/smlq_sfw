@@ -25,7 +25,7 @@ namespace {
 
 constexpr auto kRootKeys = std::to_array<std::string_view>(
     {"telegram", "llm", "http_mock", "logging", "storage", "facts", "brain", "quiet_hours", "proactive", "presence",
-     "media", "image", "voice", "web", "telemetry_enabled", "metrics_bind"});
+     "media", "image", "voice", "web", "mcp", "telemetry_enabled", "metrics_bind"});
 
 /* The one root key that is not a setting: the loader merges the named file under the selected one and drops the key
    before validation, so it never reaches a section. */
@@ -87,6 +87,8 @@ std::expected<Config, Error> parse_document(const nlohmann::json& doc) {
     if (!voice) return std::unexpected(invalid(std::move(voice.error())));
     auto web = config_detail::parse_web(doc);
     if (!web) return std::unexpected(invalid(std::move(web.error())));
+    auto mcp = config_detail::parse_mcp(doc);
+    if (!mcp) return std::unexpected(invalid(std::move(mcp.error())));
     auto telemetry_enabled = parse_telemetry_enabled(doc);
     if (!telemetry_enabled) return std::unexpected(std::move(telemetry_enabled.error()));
     auto metrics_bind = parse_metrics_bind(doc);
@@ -106,6 +108,7 @@ std::expected<Config, Error> parse_document(const nlohmann::json& doc) {
     cfg.image = std::move(*image);
     cfg.voice = std::move(*voice);
     cfg.web = std::move(*web);
+    cfg.mcp = std::move(*mcp);
     cfg.telemetry_enabled = *telemetry_enabled;
     cfg.metrics_bind = std::move(*metrics_bind);
     if (auto msg = validate_config(cfg); !msg.empty()) {
@@ -180,7 +183,8 @@ std::string validate_config(const Config& cfg) {
     if (auto msg = config_detail::validate_media(cfg.media); !msg.empty()) return msg;
     if (auto msg = config_detail::validate_image(cfg.image); !msg.empty()) return msg;
     if (auto msg = config_detail::validate_voice(cfg.voice); !msg.empty()) return msg;
-    return config_detail::validate_web(cfg.web);
+    if (auto msg = config_detail::validate_web(cfg.web); !msg.empty()) return msg;
+    return config_detail::validate_mcp(cfg.mcp);
 }
 
 std::expected<Config, Error> parse_config(std::string_view json_text) {

@@ -161,6 +161,9 @@ public:
     void activity_state(core::ActivityState state) override;
     void turn_deferred(core::DeferredStatus status) override;
     void set_deferred_pending(std::size_t turns) override;
+    void set_mcp_servers(core::McpTransport transport, core::McpServerState state, std::size_t count) override;
+    void mcp_tool_call(core::McpCallStatus status) override;
+    void observe_mcp_tool_latency(std::chrono::duration<double> elapsed) override;
 
     /* Prometheus text exposition of /metrics; for tests. */
     [[nodiscard]] std::string render() const;
@@ -173,6 +176,8 @@ private:
     static void build_image_families(Impl& impl);
     /* The web's families, likewise split into metrics_web.cpp: what one fetch and one polled document report. */
     static void build_web_families(Impl& impl);
+    /* The MCP's families, split into metrics_mcp.cpp: the servers by state, one call's outcome and its time. */
+    static void build_mcp_families(Impl& impl);
     /* The tools' four, likewise split into metrics_tools.cpp: what one call, one refused scope and one lookup report. */
     static void build_tool_families(Impl& impl);
     /* The management path's four, split into metrics_management.cpp: one owner command's outcome and time, and the two

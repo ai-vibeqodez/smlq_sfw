@@ -133,6 +133,14 @@ std::string_view Error::code_name() const noexcept {
         return "web_fetch_fail";
     case ErrorCode::media_transfer_fail:
         return "media_transfer_fail";
+    case ErrorCode::mcp_unavailable:
+        return "mcp_unavailable";
+    case ErrorCode::mcp_timeout:
+        return "mcp_timeout";
+    case ErrorCode::mcp_protocol_error:
+        return "mcp_protocol_error";
+    case ErrorCode::mcp_tool_unknown:
+        return "mcp_tool_unknown";
     }
     return "unknown";
 }

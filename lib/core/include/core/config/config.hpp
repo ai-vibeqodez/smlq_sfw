@@ -8,6 +8,7 @@
 #include "core/config/image.hpp"
 #include "core/config/llm.hpp"
 #include "core/config/logging.hpp"
+#include "core/config/mcp.hpp"
 #include "core/config/media.hpp"
 #include "core/config/presence.hpp"
 #include "core/config/proactive.hpp"
@@ -52,6 +53,8 @@ struct Config {
     /* The web: whether public content is read at all, the feeds polled for it, one fetch's time and body caps, and
        the window the store remembers a document inside. */
     WebConfig web;
+    /* MCP: whether configured servers contribute tools, and the servers themselves with their secrets. */
+    McpConfig mcp;
     bool telemetry_enabled = true;
     MetricsBind metrics_bind = MetricsBind::parse("127.0.0.1:9090").value();
 };

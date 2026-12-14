@@ -86,7 +86,9 @@ the executor, so the only calls the registry sees are the ones the round's expos
 Brain holds that query and never a registry, a provider or an MCP type, which is why a networked executor that publishes
 a command and waits for its result ([ROADMAP § Beyond the plans](ROADMAP.md#beyond-the-plans)) replaces the
 implementation instead of the caller; `tools::create_tool_executor` is the only place a provider is named, and the app
-is the only caller.
+is the only caller. The MCP client is `infra/mcp`: it implements `core::IMcpClient` over the shared `infra/http`
+transport, speaks JSON-RPC 2.0 (initialize, notifications/initialized, tools/list, tools/call) and keeps every HTTP,
+stdio and JSON-RPC type behind that contract.
 
 The executor owns what every tool shares — the argument gate (a call whose arguments are not a JSON object is
 `tool_arguments_invalid` before any provider runs), the scope guard (an argument named `chat_id` or `user_id` that

@@ -29,6 +29,7 @@ and `PRIVATE_DEPS` into private ones (the include path stops at the domain's own
 | `infra` | `speech` | `core`, `http`, `sha256`, `aw::aw_tpl` | `telemetry`, `platform`, `Opus::opus`, `Ogg::ogg`, `nlohmann_json`, `fmt` |
 | `infra` | `storage` | `core`, `sha256` | `telemetry`, `platform`, `SQLite::SQLite3`, `fmt` |
 | `infra` | `web` | `core`, `http`, `aw::aw_tpl` | `telemetry`, `build_info`, `fmt` |
+| `infra` | `mcp` | `core`, `nlohmann_json`, `fmt` | `telemetry`, `http`, `platform`, `build_info` |
 | `infra` | `character_spec` | `core` | `telemetry`, `fmt` |
 | `domains` | `channel_tg` | `core`, `aw::aw_tpl`, `aw::aw_tobus`, `fmt`, `ctre` | `qr`, `telemetry`, `platform`, `Td::TdStatic` |
 | `domains` | `brain` | `core`, `aw::aw_tobus`, `aw::aw_tpl`, `fmt` | `telemetry` |
@@ -37,7 +38,7 @@ and `PRIVATE_DEPS` into private ones (the include path stops at the domain's own
 
 Every row satisfies the layer rule by inspection: a `shared/` module links no `smlq_sfw::` target, an `infra/` one only
 `core`/`shared`/`infra`, a `domains/` one only `core`/`shared`/`infra`. The third-party columns are outside the rule, as
-before. The `infra/` modules are `telemetry`, `http`, `llm`, `speech`, `comfy`, `storage`, `web` and `character_spec`; the
+before. The `infra/` modules are `telemetry`, `http`, `llm`, `speech`, `comfy`, `storage`, `web`, `mcp` and `character_spec`; the
 `shared/` ones are `platform`, `qr` and `sha256`; the `domains/` ones are `channel_tg`, `brain` and `tools`.
 
 A `shared/` module knows no domain's vocabulary — the QR encoder's banner, instructions and output stream belong to the
@@ -67,6 +68,7 @@ http ───────> core, telemetry, libcurl                     the blo
 tools ───────> core, telemetry                               implements core::IToolExecutor: the seven read, note and reaction tools, take_photo and record_audio
 storage ─────> core, telemetry, platform, sha256             implements core::IMemoryStore over SQLite
 web ─────────> core, telemetry, http, build_info              the web source: one allowlisted HTTPS address to bounded, sanitized documents
+mcp ─────────> core, telemetry, http, platform, build_info   the MCP client: JSON-RPC 2.0 over the shared transport, its own worker thread
 telemetry ───> core, platform                                implements core::ITelemetry
 platform ────> nothing                                       links no domain and no library
 qr ───────────> nothing (fmt only)                             a leaf: any layer may link it, it links none

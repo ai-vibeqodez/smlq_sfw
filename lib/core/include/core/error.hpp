@@ -198,6 +198,20 @@ enum class ErrorCode : std::uint16_t {
        file Telegram reports over the cap before anything is transferred is `media_too_large`, the same refusal an
        inbound download gets. */
     media_transfer_fail = 913,
+
+    // MCP errors (92x)
+    /* A configured MCP server could not be reached or could not initialize or list: no response, a status outside
+       2xx, or an answer this build cannot use during initialize/list. One Warn names the server and the code; no
+       failure fails the start, the channel or a reply. */
+    mcp_unavailable = 920,
+    /* A tool call outlived its server's `call_timeout`. The call's failure is an error result the model reads, never
+       a failed turn. */
+    mcp_timeout = 921,
+    /* A tool call's answer was not the JSON-RPC response this build asked for: invalid JSON, a wrong id, an error
+       object or a malformed result. The server's own words are never in the message. */
+    mcp_protocol_error = 922,
+    /* A call named a tool the server's last successful list did not contain: refused before any request. */
+    mcp_tool_unknown = 923,
 };
 
 /* The one failure value of every std::expected-returning contract and of every terminal ChannelErrorEvent: a

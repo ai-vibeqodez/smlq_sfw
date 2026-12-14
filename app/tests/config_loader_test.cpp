@@ -19,6 +19,7 @@
 namespace app = aw::smlq_sfw::app;
 using aw::smlq_sfw::core::Config;
 using aw::smlq_sfw::core::ErrorCode;
+using aw::smlq_sfw::core::McpServerSettings;
 
 namespace {
 
@@ -130,7 +131,8 @@ TEST_CASE("config_loader: invalid file fails startup", "[app][config]") {
     REQUIRE(bad.error().code == ErrorCode::config_invalid);
 }
 
-TEST_CASE("config_loader: wiping the config empties the four Telegram secrets and nothing else", "[app][config]") {
+TEST_CASE("config_loader: wiping the config empties the Telegram secrets and MCP header values and nothing else",
+          "[app][config]") {
     Config config;
     config.telegram.api_id = 1;
     config.telegram.api_hash = "abcdef0123456789abcdef0123456789";
@@ -138,6 +140,12 @@ TEST_CASE("config_loader: wiping the config empties the four Telegram secrets an
     config.telegram.proxy = "tg://socks?server=10.0.0.1&port=1080&user=u&pass=p";
     config.telegram.tdlib_db_key = "0a1b2c3d4e5f60718293a4b5c6d7e8f9";
     config.telegram.tdlib_db_path = "/tmp/smlq_tdlib_db";
+    McpServerSettings server;
+    server.name = "docs";
+    server.endpoint = "https://mcp.example.com/mcp";
+    server.headers.emplace("Authorization", "Bearer secret-token");
+    server.headers.emplace("X-Api-Key", "another-secret");
+    config.mcp.servers = {server};
 
     app::wipe_config_secrets(config);
 
@@ -145,6 +153,13 @@ TEST_CASE("config_loader: wiping the config empties the four Telegram secrets an
     REQUIRE(config.telegram.phone.empty());
     REQUIRE(config.telegram.proxy.empty());
     REQUIRE(config.telegram.tdlib_db_key.empty());
+    /* A configured header's value is a secret and is wiped; the name, the endpoint and the server's name are not. */
+    for (const auto& [name, value] : config.mcp.servers.at(0).headers) {
+        INFO(name);
+        REQUIRE(value.empty());
+    }
+    REQUIRE(config.mcp.servers.at(0).name == "docs");
+    REQUIRE(config.mcp.servers.at(0).endpoint == "https://mcp.example.com/mcp");
     /* Not secrets: a caller that re-reads the config after the run still finds them. */
     REQUIRE(config.telegram.api_id == 1);
     REQUIRE(config.telegram.tdlib_db_path == "/tmp/smlq_tdlib_db");

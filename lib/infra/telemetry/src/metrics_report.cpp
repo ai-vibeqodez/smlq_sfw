@@ -335,6 +335,20 @@ void Telemetry::set_deferred_pending(std::size_t turns) {
     impl_->deferred_pending->Set(static_cast<double>(turns));
 }
 
+void Telemetry::set_mcp_servers(core::McpTransport transport, core::McpServerState state, std::size_t count) {
+    impl_->mcp_servers.at(static_cast<std::size_t>(transport))
+        .at(static_cast<std::size_t>(state))
+        ->Set(static_cast<double>(count));
+}
+
+void Telemetry::mcp_tool_call(core::McpCallStatus status) {
+    impl_->mcp_tool_calls.at(static_cast<std::size_t>(status))->Increment();
+}
+
+void Telemetry::observe_mcp_tool_latency(std::chrono::duration<double> elapsed) {
+    impl_->mcp_tool_latency->Observe(elapsed.count());
+}
+
 std::string Telemetry::render() const {
     auto families = impl_->registry->Collect();
     for (auto& family : impl_->health_collectable->Collect())

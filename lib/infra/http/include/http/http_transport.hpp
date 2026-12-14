@@ -23,6 +23,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace aw::smlq_sfw::infra::http {
@@ -34,6 +35,19 @@ struct HttpResponse {
        transport never follows a redirect — where one may go is the caller's rule (the web source holds every hop to
        its HTTPS address rule) — so this is all it needs to decide. */
     std::string location;
+    /* The `Content-Type` header of the answer, empty when the server sent none: one request's answer may be JSON or
+       an event stream, and the caller decides from its media type. */
+    std::string content_type;
+
+    HttpResponse() = default;
+    /* The four fields in one order; a caller with no content type names the first three and the media type stays
+       empty, so the existing constructions of the response did not change. */
+    HttpResponse(std::int64_t response_status, std::string response_body, std::string response_location,
+                 std::string response_content_type = {})
+        : status(response_status),
+          body(std::move(response_body)),
+          location(std::move(response_location)),
+          content_type(std::move(response_content_type)) {}
 };
 
 /* The transport's clock, for the two stream deadlines libcurl has no option of its own for. The composition root

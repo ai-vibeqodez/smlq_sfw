@@ -68,6 +68,10 @@ struct Telemetry::Impl {
     prometheus::Counter* web_bytes = nullptr;
     /* The poll's one: every document it offered the store, by what became of it. */
     std::array<prometheus::Counter*, kWebItemStatuses.size()> web_items{};
+    /* The MCP client's three: the configured servers by transport and state, one call's outcome, and its time. */
+    std::array<std::array<prometheus::Gauge*, kMcpServerStates.size()>, kMcpTransports.size()> mcp_servers{};
+    std::array<prometheus::Counter*, kMcpCallStatuses.size()> mcp_tool_calls{};
+    prometheus::Histogram* mcp_tool_latency = nullptr;
     std::array<prometheus::Counter*, kSendStatuses.size()> sent{};
     prometheus::Histogram* processing = nullptr;
     std::array<prometheus::Counter*, kLlmStatuses.size()> llm{};

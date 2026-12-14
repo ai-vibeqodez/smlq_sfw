@@ -453,6 +453,7 @@ std::expected<std::unique_ptr<Telemetry>, core::Error> Telemetry::create(std::st
     build_management_families(*impl);
     build_image_families(*impl);
     build_web_families(*impl);
+    build_mcp_families(*impl);
 
     try {
         /* Declared last in Impl and stopped first there: the server's threads read the registry and the health

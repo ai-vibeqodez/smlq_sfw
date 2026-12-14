@@ -64,6 +64,8 @@ are read-only.
 | `web.fetch_timeout_sec` | One fetch's whole time in seconds, default `10`, its redirects included — at most three, each hop held to the feeds' address rule. A whole number `>= 1`; web's off switch is `web.enabled`, not a zero here. |
 | `web.max_body_bytes` | The largest body one fetch holds before any parsing, default `1048576` (1 MiB). The transport stops reading past it and the page is refused whole, never cut. A whole number `>= 1`. |
 | `web.dedup_minutes` | How long the store remembers a document's canonical address, default `60`: the poll hands the store a cutoff of `wake-up − dedup_minutes`, and a document whose address the store holds from inside the window — or with an unchanged excerpt, whatever its age — adds nothing ([EVENT_FLOW § A web document](EVENT_FLOW.md#a-web-document)). A whole number `>= 1`. |
+| `mcp.enabled` | Whether configured MCP servers contribute tools at all, default `false`: off is the documented "no MCP" — no client is built, so no configured server is ever contacted. |
+| `mcp.servers` | The MCP servers to reach, default `[]` (none). Each entry names a server uniquely (`name`), picks the one transport this build speaks (`transport`, `http`), gives the JSON-RPC `endpoint` — an `http://` or `https://` URL with a host — and a `headers` map sent as `Name: value` with every request; the header values are secrets, wiped with the rest of the configuration and never logged, formatted into an error or put in a metric. `connect_timeout_sec` (default `2`, in `1..60`) and `call_timeout_sec` (default `10`, in `1..600`) bound one connection and one tool call. Each entry is checked by its index, and a refusal never echoes a value ([RUNTIME § Health endpoint](RUNTIME.md#health-endpoint) names the metrics). |
 | `llm.model` | The model name sent as `model` in `/v1/chat/completions`, default `gemma-3-12b-it-abliterated.q4_k_m.gguf` (the file the Compose servers load). Non-empty. llama.cpp serves its one loaded model whatever the name, so this is what the request and the log say, not a lookup. |
 | `llm.system_prompt` | The persona every reply is built on, sent as the `system` message before the husband's. The default is Samantha's character (Russian, messenger-short, never out of role) and `config.base.json` carries it verbatim; non-empty. ~1,100 characters, inside the 1,200-token system budget of the 8,192-token context ([LLM § The reply contract](LLM.md#the-reply-contract)) — a longer replacement is paid on every turn. |
 | `llm.embedding_endpoint` | Base URL of the embedding model server, default `http://llama-embed-cpu:6969` (the Compose service name). Under the `gpu` profile set `http://llama-embed-gpu:6969`; a bot run on the host uses `http://127.0.0.1:6970` ([DOCKER § Profiles](DOCKER.md#profiles)). Same URL rule as `llm.endpoint`. |
@@ -129,7 +131,11 @@ port in 1–65535, `voice.engine` must be `piper`, `voice.max_chars`, `voice.cac
 `voice.cache_max_bytes` whole numbers `>= 1`, and a non-empty `voice.cache_dir` free of control bytes, because it is
 logged. `web.fetch_timeout_sec`, `web.max_body_bytes` and `web.dedup_minutes` are whole numbers `>= 1`, and every
 `web.feeds` entry a public HTTPS address — `https://` with a DNS name or IPv4 host, an optional port in 1–65535, and no
-userinfo, whitespace or control bytes — named by its index and never echoed. Each file is capped at 1 MiB: a larger one is a `config_read_fail` before it is read, as is one the process cannot allocate. Validation
+userinfo, whitespace or control bytes — named by its index and never echoed. Every `mcp.servers` entry has a non-empty
+unique `name` with no control byte, the `http` transport, an `http://` or `https://` endpoint with a host and no
+userinfo, whitespace or control bytes, a `headers` map whose names are non-empty tokens without a colon, whitespace or
+control byte and whose values carry no control byte, and whole-number `connect_timeout_sec` and `call_timeout_sec` in
+`1..60` and `1..600`; a refusal names the entry by its index and never echoes a value. Each file is capped at 1 MiB: a larger one is a `config_read_fail` before it is read, as is one the process cannot allocate. Validation
 messages name the setting and never the value — `telegram.phone` is checked for its shape (`+` then 5–15 digits, the
 first not zero) and is never echoed.
 
@@ -148,8 +154,8 @@ startup because credentials have no built-in defaults.
 The whole surface is `core::Config` ([lib/core/include/core/config.hpp](../lib/core/include/core/config.hpp)): one
 section header under `core/config/` each, parsed and validated beside its struct in `lib/core/src/config/`. The sections
 are `telegram`, `llm` (with `use_mock`), `http_mock`, `storage`, `facts` and `brain`, `quiet_hours`, `proactive`,
-`presence`, `media`, `image`, `voice`, `web`, `logging`, `telemetry_enabled` and `metrics_bind` — that is the whole
-surface.
+`presence`, `media`, `image`, `voice`, `web`, `mcp`, `logging`, `telemetry_enabled` and `metrics_bind` — that is the
+whole surface.
 
 `core::parse_config` uses nlohmann's `..._WITH_DEFAULT`, so the defaults are the struct initialisers, and it does three
 more things before the graph is built. It rejects an unknown key by its dot path (`unknown key 'telegram.nmae'`,

@@ -120,6 +120,14 @@ inline constexpr std::array<core::WebFetchStatus, 4> kWebFetchStatuses{
 /* The poll's family: one offered document's outcome — a new row, a repeat the store refused, a store failure. */
 inline constexpr std::array<core::WebItemStatus, 3> kWebItemStatuses{
     core::WebItemStatus::stored, core::WebItemStatus::duplicate, core::WebItemStatus::error};
+/* The MCP client's families: both transports and all three server states exist before the first server answers, so
+   a dashboard reads a failed server as a count and not as an absence; one call's outcome has its four labels. */
+inline constexpr std::array<core::McpTransport, 2> kMcpTransports{core::McpTransport::http, core::McpTransport::stdio};
+inline constexpr std::array<core::McpServerState, 3> kMcpServerStates{
+    core::McpServerState::connected, core::McpServerState::failed, core::McpServerState::disabled};
+inline constexpr std::array<core::McpCallStatus, 4> kMcpCallStatuses{
+    core::McpCallStatus::ok, core::McpCallStatus::error, core::McpCallStatus::timeout,
+    core::McpCallStatus::unknown_tool};
 /* The processing path is the presence pause plus the generation, and a generation may run to its 45-second
    deadline: the histogram has to resolve that range, or every slow reply lands in +Inf. */
 inline constexpr std::array<double, 16> kProcessingBuckets{0.001, 0.005, 0.01, 0.025, 0.05, 0.1,  0.25, 0.5,
@@ -360,6 +368,18 @@ inline const char* label(core::ManagementOp op) {
 
 inline const char* label(core::ManagementStatus status) {
     return core::management_status_name(status).data();
+}
+
+inline const char* label(core::McpTransport transport) {
+    return core::mcp_transport_name(transport).data();
+}
+
+inline const char* label(core::McpServerState state) {
+    return core::mcp_server_state_name(state).data();
+}
+
+inline const char* label(core::McpCallStatus status) {
+    return core::mcp_call_status_name(status).data();
 }
 
 } // namespace aw::smlq_sfw::telemetry

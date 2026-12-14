@@ -8,6 +8,7 @@ aw_smlq_sfw__add_domain(core
         src/config/json_support.cpp
         src/config/llm.cpp
         src/config/logging.cpp
+        src/config/mcp.cpp
         src/config/media.cpp
         src/config/presence.cpp
         src/config/proactive.cpp
@@ -22,6 +23,7 @@ aw_smlq_sfw__add_domain(core
         tests/config_extends_test.cpp
         tests/config_image_test.cpp
         tests/config_llm_test.cpp
+        tests/config_mcp_test.cpp
         tests/config_test.cpp
         tests/config_media_test.cpp
         tests/config_validation_test.cpp

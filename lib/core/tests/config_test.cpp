@@ -170,6 +170,9 @@ TEST_CASE("config: omitted keys keep the documented defaults", "[core][config]")
     REQUIRE(cfg->web.fetch_timeout_sec == 10);
     REQUIRE(cfg->web.max_body_bytes == std::uint64_t{1} << 20U);
     REQUIRE(cfg->web.dedup_minutes == 60);
+    /* MCP is off and names no server until the operator adds one (docs/CONFIGURATION.md § Keys, the mcp rows). */
+    REQUIRE_FALSE(cfg->mcp.enabled);
+    REQUIRE(cfg->mcp.servers.empty());
     REQUIRE(cfg->logging.level == "INFO");
     REQUIRE(cfg->logging.file == "smlq_sfw.log"); /* the working directory; the example moves it to the state volume */
     REQUIRE(cfg->logging.max_size_mb == 16);
@@ -297,6 +300,8 @@ TEST_CASE("config: config.base.json carries the defaults", "[core][config]") {
     REQUIRE(cfg->web.fetch_timeout_sec == filled.web.fetch_timeout_sec);
     REQUIRE(cfg->web.max_body_bytes == filled.web.max_body_bytes);
     REQUIRE(cfg->web.dedup_minutes == filled.web.dedup_minutes);
+    REQUIRE(cfg->mcp.enabled == filled.mcp.enabled);
+    REQUIRE(cfg->mcp.servers.empty());
     REQUIRE(cfg->logging.level == filled.logging.level);
     REQUIRE(cfg->logging.max_size_mb == filled.logging.max_size_mb);
     REQUIRE(cfg->logging.max_files == filled.logging.max_files);

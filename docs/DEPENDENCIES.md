@@ -21,7 +21,7 @@ lockfile. Recheck this table when a dependency version or recipe changes.
 | ctre | 3.11.0 | Apache-2.0 | Compile-time regular-expression library. Preserve its Apache license and any required NOTICE text when distributing it. |
 | zlib | 1.3.1 | Zlib | TDLib/other transitive compression dependency. Preserve the zlib notice and do not misrepresent the origin of modified versions. |
 | SQLite | 3.49.1 | Public domain (Unlicense) | The conversation database behind `core::IMemoryStore` (`infra/storage`). It holds the bot's own data in clear text — messages, facts, notes, and the metadata and the excerpt of a fetched web document, never a raw page ([MEMORY § Schema](MEMORY.md#schema)). A separate copy from TDLib's own: its bundled SQLite is built with the `tdsqlite3_` symbol prefix, so the two never collide at link time. Preserve the SQLite blessing/notice in source or distribution documentation. |
-| libcurl | 8.23.0 | curl (MIT-style) | The one HTTP transport (`infra/http`), behind `core::llm::ILLMClient` (`infra/llm`), `core::media::ITranscriber` (`infra/speech`) and `core::image::IImageGenerator` (`infra/comfy`). Every other protocol is compiled out through the recipe's `with_*` options — on the autotools builds, which is every Linux preset and the release binary; the recipe's CMake path (`msvc-debug`) ignores those options, so a Windows binary carries the full protocol set. Preserve the copyright notice and permission statement. |
+| libcurl | 8.23.0 | curl (MIT-style) | The one HTTP transport (`infra/http`), behind `core::llm::ILLMClient` (`infra/llm`), `core::media::ITranscriber` (`infra/speech`), `core::image::IImageGenerator` (`infra/comfy`) and `core::IMcpClient` (`infra/mcp`). Every other protocol is compiled out through the recipe's `with_*` options — on the autotools builds, which is every Linux preset and the release binary; the recipe's CMake path (`msvc-debug`) ignores those options, so a Windows binary carries the full protocol set. Preserve the copyright notice and permission statement. |
 | OpenSSL | 3.3.2 | Apache-2.0 | TLS dependency (TDLib and libcurl). Pinned as a direct requirement so libcurl's `openssl/[>=3 <4]` range resolves to the one copy TDLib links. Preserve the Apache license and any upstream NOTICE material in redistributed binaries or source bundles. |
 | civetweb | 1.16 | MIT | The HTTP server behind `/metrics`, `/health` and `/ready` (`infra/telemetry`). A direct requirement at the version `prometheus-cpp`'s pull component ranges: that component brought it into the closure already, so the lock is unchanged, but a telemetry TU names its types itself. Preserve its MIT notice. |
 | libopus | 1.6.1 (ConanCenter recipe `opus`) | BSD-3-Clause | The Opus encoder behind `core::media::ITTSClient` (`infra/speech`): a voice note's PCM becomes 20 ms packets with it, in process, so the release binary needs no external encoder. Linked statically; preserve the Xiph.Org copyright notice, the conditions and the disclaimer, and do not use the names of the Foundation or its contributors to endorse anything ([LLM § Speech](LLM.md#speech-the-synthesizer)). |
@@ -31,6 +31,9 @@ lockfile. Recheck this table when a dependency version or recipe changes.
 
 The exact dependency graph can include additional transitive packages selected by Conan. Treat the generated lockfile as
 the authoritative version inventory and check each newly introduced package before release.
+
+`infra/mcp` adds no Conan requirement: it uses `nlohmann_json` and `fmt`, already in the closure, and `libcurl`
+through `infra/http`, and its `platform` link is the leaf already in the tree.
 
 ## What is pinned, and what floats
 

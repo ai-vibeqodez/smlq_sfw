@@ -1,9 +1,11 @@
 aw_smlq_sfw__add_domain(http
     SOURCES
         src/http_transport.cpp
+        src/response_headers.cpp
         src/sse_reader.cpp
     TEST_SOURCES
         tests/response_body_cap_test.cpp
+        tests/response_headers_test.cpp
         tests/sse_reader_test.cpp
         tests/stream_deadline_test.cpp
         tests/transport_contract_test.cpp

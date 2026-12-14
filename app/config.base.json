@@ -35,6 +35,10 @@
         "max_body_bytes": 1048576,
         "dedup_minutes": 60
     },
+    "mcp": {
+        "enabled": false,
+        "servers": []
+    },
     "storage": {
         "path": "/var/lib/smlq/db/state.sqlite3",
         "retention_days": 365,

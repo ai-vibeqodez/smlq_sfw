@@ -6,6 +6,7 @@
 #ifndef CORE_TELEMETRY_ITELEMETRY_HPP
 #define CORE_TELEMETRY_ITELEMETRY_HPP
 
+#include "core/mcp/mcp.hpp"
 #include "core/telemetry/labels.hpp"
 #include "core/types.hpp"
 
@@ -222,6 +223,16 @@ public:
     virtual void turn_deferred(DeferredStatus /*status*/) {}
     /* How many messages wait in the deferred queue after a schedule tick read it. */
     virtual void set_deferred_pending(std::size_t /*turns*/) {}
+    /* The configured MCP servers the client holds, the count in one state per transport now: the series exist for
+       both transports and all three states. The server name is a log field only and never a label. */
+    virtual void set_mcp_servers(McpTransport /*transport*/, McpServerState /*state*/, std::size_t /*count*/) {}
+    /* One MCP tool call, by what became of it: an answer is `ok` (the server's own isError result included — the call
+       itself answered), a deadline `timeout`, a tool the server's last list did not name `unknown_tool`, and every
+       other failure `error`. Never the tool's arguments or result. */
+    virtual void mcp_tool_call(McpCallStatus /*status*/) {}
+    /* The call's whole time, from the request to its answer or failure; a call refused before any request reports
+       none. */
+    virtual void observe_mcp_tool_latency(std::chrono::duration<double> /*elapsed*/) {}
 };
 
 } // namespace aw::smlq_sfw::core
