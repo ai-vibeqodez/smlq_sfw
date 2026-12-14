@@ -80,15 +80,18 @@ inline constexpr std::array<core::ToolLookupStatus, 3> kToolLookupStatuses{
    id and a command's arguments are never labels, and the series exist before the first owner command. The account's own
    operations and a chat's messages are two counter families — `management_ops_total` and `message_ops_total` — while one
    latency histogram spans both, because it is one path and one TDLib request per operation. */
-inline constexpr std::array<core::ManagementOp, 13> kOperations{
+inline constexpr std::array<core::ManagementOp, 15> kOperations{
     core::ManagementOp::add_contact,     core::ManagementOp::delete_contacts,   core::ManagementOp::import_contacts,
     core::ManagementOp::block,           core::ManagementOp::unblock,           core::ManagementOp::set_username,
     core::ManagementOp::set_bio,         core::ManagementOp::set_profile_photo, core::ManagementOp::pin_message,
     core::ManagementOp::delete_messages, core::ManagementOp::edit_message_text, core::ManagementOp::forward_messages,
-    core::ManagementOp::send_message};
+    core::ManagementOp::send_message,    core::ManagementOp::upload_media,      core::ManagementOp::download_media};
 inline constexpr std::array<core::ManagementOp, 5> kMessageOps{
     core::ManagementOp::pin_message, core::ManagementOp::delete_messages, core::ManagementOp::edit_message_text,
     core::ManagementOp::forward_messages, core::ManagementOp::send_message};
+/* The two directions a management transfer moves bytes in. The series exist before the first transfer. */
+inline constexpr std::array<core::MediaTransferDirection, 2> kMediaTransferDirections{
+    core::MediaTransferDirection::upload, core::MediaTransferDirection::download};
 inline constexpr std::array<core::ManagementStatus, 4> kManagementStatuses{
     core::ManagementStatus::applied, core::ManagementStatus::refused, core::ManagementStatus::denied,
     core::ManagementStatus::failed};
@@ -344,6 +347,10 @@ inline const char* label(core::ImageGenerationStatus status) {
 
 inline const char* label(core::GeneratedMediaKind kind) {
     return core::generated_media_kind_name(kind).data();
+}
+
+inline const char* label(core::MediaTransferDirection direction) {
+    return core::media_transfer_direction_name(direction).data();
 }
 
 inline const char* label(core::WebFetchStatus status) {

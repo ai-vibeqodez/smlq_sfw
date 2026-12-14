@@ -40,8 +40,8 @@ template <typename Result>
 
 /* ----- the chat's messages: the ids and the text checked here first, then the one request Telegram changes them with */
 
-tasks::Task<std::expected<void, core::Error>> ChannelManagement::pin(core::TraceId trace_id, core::ChatId chat_id,
-                                                                     core::MessageId message_id) {
+tasks::Task<std::expected<management_answer, core::Error>>
+ChannelManagement::pin(core::TraceId trace_id, core::ChatId chat_id, core::MessageId message_id) {
     if (message_id <= 0) co_return value_refused("message", "a message id is positive", trace_id);
     /* A pinned message is not a notification in its own right: the owner's command says "keep this one", and the chat
        reads it on its next look. `only_for_self` is false — the pin is the chat's, not this client's. */
@@ -51,10 +51,10 @@ tasks::Task<std::expected<void, core::Error>> ChannelManagement::pin(core::Trace
     if (as_result<td_api::ok>(**answer) == nullptr) {
         co_return std::unexpected(shape_error(RequestKind::pin_message, trace_id, **answer, td_api::ok::ID));
     }
-    co_return std::expected<void, core::Error>{};
+    co_return management_answer{};
 }
 
-tasks::Task<std::expected<void, core::Error>>
+tasks::Task<std::expected<management_answer, core::Error>>
 ChannelManagement::remove_messages(core::TraceId trace_id, core::ChatId chat_id, std::vector<core::MessageId> ids) {
     if (auto problem = ids_problem(ids); problem.has_value()) {
         co_return value_refused("messages", std::move(*problem), trace_id);
@@ -71,11 +71,11 @@ ChannelManagement::remove_messages(core::TraceId trace_id, core::ChatId chat_id,
     if (as_result<td_api::ok>(**answer) == nullptr) {
         co_return std::unexpected(shape_error(RequestKind::delete_messages, trace_id, **answer, td_api::ok::ID));
     }
-    co_return std::expected<void, core::Error>{};
+    co_return management_answer{};
 }
 
-tasks::Task<std::expected<void, core::Error>> ChannelManagement::rewrite(core::TraceId trace_id, core::ChatId chat_id,
-                                                                         core::MessageId message_id, std::string text) {
+tasks::Task<std::expected<management_answer, core::Error>>
+ChannelManagement::rewrite(core::TraceId trace_id, core::ChatId chat_id, core::MessageId message_id, std::string text) {
     if (message_id <= 0) co_return value_refused("message", "a message id is positive", trace_id);
     if (auto problem = text_problem(text); problem.has_value()) {
         co_return value_refused("text", std::move(*problem), trace_id);
@@ -90,13 +90,12 @@ tasks::Task<std::expected<void, core::Error>> ChannelManagement::rewrite(core::T
     if (as_result<td_api::message>(**answer) == nullptr) {
         co_return std::unexpected(shape_error(RequestKind::edit_message_text, trace_id, **answer, td_api::message::ID));
     }
-    co_return std::expected<void, core::Error>{};
+    co_return management_answer{};
 }
 
-tasks::Task<std::expected<void, core::Error>> ChannelManagement::forward(core::TraceId trace_id,
-                                                                         core::ChatId from_chat_id,
-                                                                         core::ChatId to_chat_id,
-                                                                         std::vector<core::MessageId> ids) {
+tasks::Task<std::expected<management_answer, core::Error>>
+ChannelManagement::forward(core::TraceId trace_id, core::ChatId from_chat_id, core::ChatId to_chat_id,
+                           std::vector<core::MessageId> ids) {
     if (auto problem = ids_problem(ids); problem.has_value()) {
         co_return value_refused("messages", std::move(*problem), trace_id);
     }
@@ -114,12 +113,12 @@ tasks::Task<std::expected<void, core::Error>> ChannelManagement::forward(core::T
     if (as_result<td_api::messages>(**answer) == nullptr) {
         co_return std::unexpected(shape_error(RequestKind::forward_messages, trace_id, **answer, td_api::messages::ID));
     }
-    co_return std::expected<void, core::Error>{};
+    co_return management_answer{};
 }
 
-tasks::Task<std::expected<void, core::Error>> ChannelManagement::write(core::TraceId trace_id, core::ChatId chat_id,
-                                                                       std::string text,
-                                                                       core::MessageId reply_to_message_id) {
+tasks::Task<std::expected<management_answer, core::Error>>
+ChannelManagement::write(core::TraceId trace_id, core::ChatId chat_id, std::string text,
+                         core::MessageId reply_to_message_id) {
     if (reply_to_message_id < 0) co_return value_refused("reply", "a message id is positive", trace_id);
     if (auto problem = text_problem(text); problem.has_value()) {
         co_return value_refused("text", std::move(*problem), trace_id);
@@ -139,7 +138,7 @@ tasks::Task<std::expected<void, core::Error>> ChannelManagement::write(core::Tra
     if (as_result<td_api::message>(**answer) == nullptr) {
         co_return std::unexpected(shape_error(RequestKind::management_send, trace_id, **answer, td_api::message::ID));
     }
-    co_return std::expected<void, core::Error>{};
+    co_return management_answer{};
 }
 
 /* ----- the command path: the method fixes the operation, and the gate checks the chat scope before a nonce ----- */

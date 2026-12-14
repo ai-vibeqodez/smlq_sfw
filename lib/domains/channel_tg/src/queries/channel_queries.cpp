@@ -103,8 +103,9 @@ messages_of(const std::vector<td_api::object_ptr<td_api::message>>& in, core::Ch
 } // namespace
 
 ChannelQueries::ChannelQueries(send_fn send, clock_fn clock, std::uint64_t media_max_bytes,
-                               std::shared_ptr<PendingQueries> slots)
+                               std::shared_ptr<PendingQueries> slots, std::shared_ptr<PendingDownloads> downloads)
     : slots_(std::move(slots)),
+      downloads_(std::move(downloads)),
       transport_(std::move(send)),
       clock_(std::move(clock)),
       media_max_bytes_(media_max_bytes) {}
@@ -203,23 +204,23 @@ tasks::Task<std::expected<std::string, core::Error>> ChannelQueries::download_me
 
     /* The slot exists before the download is asked for, so a completion that beats the suspension is stored in it
        rather than lost. */
-    auto wait = downloads_.open(file_id, trace_id, clock_() + kDownloadTimeout);
+    auto wait = downloads_->open(file_id, trace_id, clock_() + kDownloadTimeout);
     auto started = co_await request(RequestKind::download, trace_id, 0,
-                                    td_api::make_object<td_api::downloadFile>(file_id, kDownloadPriority, 0, 0, false));
+                                    td_api::make_object<td_api::downloadFile>(file_id, kTransferPriority, 0, 0, false));
     if (!started) {
-        downloads_.drop(wait);
+        downloads_->drop(wait);
         co_return failed(RequestKind::download, std::move(started.error()));
     }
     const auto* file = as_result<td_api::file>(**started);
     if (file == nullptr) {
-        downloads_.drop(wait);
+        downloads_->drop(wait);
         co_return failed(RequestKind::download,
                          shape_error(RequestKind::download, trace_id, **started, td_api::file::ID));
     }
     std::string path;
     if (file->local_ != nullptr && file->local_->is_downloading_completed_ && !file->local_->path_.empty()) {
         /* Already in TDLib's cache: there is nothing to wait for. */
-        downloads_.drop(wait);
+        downloads_->drop(wait);
         path = file->local_->path_;
     } else {
         auto completed = co_await wait;
@@ -341,12 +342,12 @@ bool ChannelQueries::send(RequestKind kind, const core::TraceId& trace_id, core:
 
 void ChannelQueries::on_file(const td_api::file& file) {
     if (file.local_ == nullptr) return;
-    downloads_.on_file(file.id_, file.local_->is_downloading_active_, file.local_->is_downloading_completed_,
-                       file.local_->path_);
+    downloads_->on_file(file.id_, file.local_->is_downloading_active_, file.local_->is_downloading_completed_,
+                        file.local_->path_);
 }
 
 void ChannelQueries::expire(std::chrono::steady_clock::time_point now) {
-    downloads_.expire(now);
+    downloads_->expire(now);
 }
 
 void ChannelQueries::close(std::string_view reason) {
@@ -354,7 +355,7 @@ void ChannelQueries::close(std::string_view reason) {
         std::scoped_lock lock(gate_);
         transport_ = nullptr;
     }
-    downloads_.fail_all(core::ErrorCode::media_download_fail, reason);
+    downloads_->fail_all(core::ErrorCode::media_download_fail, reason);
 }
 
 } // namespace aw::smlq_sfw::channel_tg

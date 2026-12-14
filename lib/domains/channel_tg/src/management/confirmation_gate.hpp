@@ -29,9 +29,16 @@ namespace aw::smlq_sfw::channel_tg {
    `channel_tg: a management call with a malformed key or target is refused before the store` and docs/MEMORY.md. */
 inline constexpr std::size_t kMaxIdempotencyKey = 128;
 
+/* What an operation's own answer may carry beyond the command path's status: a download's file and its bytes, and
+   nothing for every operation whose effect is Telegram's. It rides in the answer the gate builds; a status, a code and a
+   confirmation are the gate's own. */
+using management_answer = std::optional<core::DownloadedMedia>;
+
 /* The operation itself, once the gate admitted it: the one bounded TDLib request the method that owns the operation
-   builds. An error is audited as a failed operation, answered with its code and never retried here. */
-using management_action = std::function<aw::tpl::threading::tasks::Task<std::expected<void, core::Error>>()>;
+   builds, and — for the one operation that answers with something — what it fetched. An error is audited as a failed
+   operation, answered with its code and never retried here. */
+using management_action =
+    std::function<aw::tpl::threading::tasks::Task<std::expected<management_answer, core::Error>>()>;
 
 /* The channel's own throttle for one operation (RULE-ACCESS-08): the flood pause and the method's budget. Empty means
    unthrottled, which only a test passes — the channel always hands over `OutboundLimiter::allow_management`. */

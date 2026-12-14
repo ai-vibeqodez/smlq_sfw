@@ -26,8 +26,10 @@ std::string name_of(core::ErrorCode code) {
 
 /* A refused answer with nothing to run and nothing to record. */
 core::ManagementResponse refused(core::ErrorCode code, std::optional<core::Confirmation> confirmation = std::nullopt) {
-    return core::ManagementResponse{
-        .status = core::ManagementStatus::refused, .code = name_of(code), .confirmation = std::move(confirmation)};
+    return core::ManagementResponse{.status = core::ManagementStatus::refused,
+                                    .code = name_of(code),
+                                    .confirmation = std::move(confirmation),
+                                    .media = std::nullopt};
 }
 
 /* The command's own shape, before the store is asked anything: a field a later phase could leave unset, a key that is
@@ -86,7 +88,8 @@ aw::tpl::threading::tasks::Task<core::ManagementResponse> ConfirmationGate::run(
                   call.actor);
         co_return core::ManagementResponse{.status = core::ManagementStatus::denied,
                                            .code = name_of(core::ErrorCode::permission_denied),
-                                           .confirmation = std::nullopt};
+                                           .confirmation = std::nullopt,
+                                           .media = std::nullopt};
     }
     if (const auto invalid = malformed(call); invalid.has_value()) {
         telemetry_->management_op(call.op, core::ManagementStatus::refused);
@@ -172,6 +175,9 @@ aw::tpl::threading::tasks::Task<core::ManagementResponse> ConfirmationGate::run(
 
     const auto status = outcome ? core::AuditStatus::applied : core::AuditStatus::failed;
     const auto code = outcome ? std::string{} : name_of(outcome.error().code);
+    /* A download's bytes are the operation's own answer: taken before the row is finished, so a store that could not
+       write the outcome does not hand back a transfer nobody recorded. */
+    auto media = outcome ? std::move(*outcome) : std::nullopt;
     if (auto finished = co_await store_->finish(trace, call.idempotency_key, status, code); !finished) {
         co_return unresolved(call, finished.error());
     }
@@ -186,7 +192,8 @@ aw::tpl::threading::tasks::Task<core::ManagementResponse> ConfirmationGate::run(
         tel::Warn("channel: management failed trace_id={} op={} target={}:{} code={}", trace, op_name,
                   core::management_target_name(call.target.kind), call.target.id, code);
     }
-    co_return core::ManagementResponse{.status = answer, .code = code, .confirmation = std::nullopt};
+    co_return core::ManagementResponse{
+        .status = answer, .code = code, .confirmation = std::nullopt, .media = std::move(media)};
 }
 
 core::ManagementResponse ConfirmationGate::replay(const core::TraceId& trace_id, const core::AuditRecord& row) {
@@ -197,7 +204,8 @@ core::ManagementResponse ConfirmationGate::replay(const core::TraceId& trace_id,
             trace_id, core::management_op_name(row.op), core::management_target_name(row.target.kind), row.target.id);
         return core::ManagementResponse{.status = core::ManagementStatus::failed,
                                         .code = name_of(core::ErrorCode::invalid_operation),
-                                        .confirmation = std::nullopt};
+                                        .confirmation = std::nullopt,
+                                        .media = std::nullopt};
     }
     tel::Info("channel: management replay trace_id={} op={} target={}:{} status={} — the recorded outcome answers",
               trace_id, core::management_op_name(row.op), core::management_target_name(row.target.kind), row.target.id,
@@ -205,15 +213,18 @@ core::ManagementResponse ConfirmationGate::replay(const core::TraceId& trace_id,
     return core::ManagementResponse{.status = row.status == core::AuditStatus::applied ? core::ManagementStatus::applied
                                                                                        : core::ManagementStatus::failed,
                                     .code = row.code,
-                                    .confirmation = std::nullopt};
+                                    .confirmation = std::nullopt,
+                                    .media = std::nullopt};
 }
 
 core::ManagementResponse ConfirmationGate::unresolved(const core::ManagementCommand& call, const core::Error& error) {
     telemetry_->management_op(call.op, core::ManagementStatus::failed);
     tel::Warn("channel: management not completed trace_id={} op={} code={} — the operation is answered failed",
               call.trace_id, core::management_op_name(call.op), error.code_name());
-    return core::ManagementResponse{
-        .status = core::ManagementStatus::failed, .code = std::string{error.code_name()}, .confirmation = std::nullopt};
+    return core::ManagementResponse{.status = core::ManagementStatus::failed,
+                                    .code = std::string{error.code_name()},
+                                    .confirmation = std::nullopt,
+                                    .media = std::nullopt};
 }
 
 } // namespace aw::smlq_sfw::channel_tg

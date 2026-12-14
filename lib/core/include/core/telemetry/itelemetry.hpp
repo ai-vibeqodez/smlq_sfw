@@ -112,6 +112,10 @@ public:
     /* One TDLib flood wait the channel honoured: the server named a delay and the operation was not sent again before
        it ended. The delay's length is the server's and is never a label. */
     virtual void flood_wait() {}
+    /* The bytes one management transfer moved, by its direction: an upload's file counted once when Telegram took it
+       and a download's bytes once the caller has them. A refused or failed transfer moves nothing here, and the file's
+       path, its kind and its handle are never a label. */
+    virtual void media_transfer(MediaTransferDirection /*direction*/, std::uint64_t /*bytes*/) {}
     /* The confirmation nonces the store swept because they lapsed unused — the count is its answer to the open that
        swept them. A nonce nobody repeats is never consumed, so the sweep is the one moment its expiry is visible at
        all; no nonce, operation or target is a label. */

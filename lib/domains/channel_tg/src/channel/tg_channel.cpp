@@ -58,6 +58,7 @@ TgChannel::TgChannel(std::shared_ptr<aw::tobus::IEventBus> bus, core::TelegramCo
        thread settles a slot without caring which half asked. The seams are lambdas rather than the members themselves so
        the pieces stay independent — the channel knows the halves exist, and neither names the channel. */
     slots_ = std::make_shared<PendingQueries>();
+    downloads_ = std::make_shared<PendingDownloads>();
     queries_ = std::make_shared<ChannelQueries>(
         [this](RequestKind kind, const core::TraceId& trace, core::ChatId /*chat_id*/, std::uint64_t slot,
                td_api::object_ptr<td_api::Function> request) {
@@ -66,7 +67,7 @@ TgChannel::TgChannel(std::shared_ptr<aw::tobus::IEventBus> bus, core::TelegramCo
         [this] { return now(); },
         /* The read side downloads under the larger of the two caps, so a file the filter admitted — a voice note under
            its own cap, an image under its — is never re-refused here by the other number. */
-        std::max(media_.max_file_bytes, media_.max_image_bytes), slots_);
+        std::max(media_.max_file_bytes, media_.max_image_bytes), slots_, downloads_);
     /* The owner-command half exists only where an audit store does (RULE-ACCESS-08): without one no operation could be
        claimed, so nothing would run and no confirmation could expire. Its clock is the wall clock, because a
        confirmation's expiry is a moment a person reads, and its nonces come from core's random source — never from the
@@ -86,10 +87,10 @@ TgChannel::TgChannel(std::shared_ptr<aw::tobus::IEventBus> bus, core::TelegramCo
                    td_api::object_ptr<td_api::Function> request) {
                 return send_slotted_request(kind, trace, slot, std::move(request));
             },
-            [this] { return now(); }, slots_,
-            /* The profile photo is checked against the cap the filter admits an image under, so the two agree on what a
-               photo is. */
-            media_.max_image_bytes);
+            [this] { return now(); }, slots_, downloads_, telemetry_,
+            /* The profile photo and a transfer's image kind are checked against the cap the filter admits an image
+               under, so the two agree on what a photo is; a generic transfer is held to `media.max_file_bytes`. */
+            media_.max_image_bytes, media_.max_file_bytes);
     }
 }
 

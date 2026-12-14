@@ -192,6 +192,11 @@ enum class ErrorCode : std::uint16_t {
     /* A fetch that could not be answered: no HTTP response, the `web.fetch_timeout_sec` deadline, a status outside
        2xx, or a redirect chain that would not end. Counted as `WEB_FETCH_FAIL` with one Warn; never a retried job. */
     web_fetch_fail = 912,
+    /* A management transfer that failed: TDLib refused the upload or the download request, the local file could not be
+       read, or the downloaded copy is over the operation's own cap. The path and the bytes are never in the message; a
+       file Telegram reports over the cap before anything is transferred is `media_too_large`, the same refusal an
+       inbound download gets. */
+    media_transfer_fail = 913,
 };
 
 /* The one failure value of every std::expected-returning contract and of every terminal ChannelErrorEvent: a

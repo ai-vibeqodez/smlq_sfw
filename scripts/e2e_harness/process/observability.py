@@ -65,6 +65,8 @@ def obs_04_labels_are_fixed_enums(sandbox: support.Sandbox) -> None:
     llm = [line for line in text.splitlines() if line.startswith("llm_requests_total{")]
     assert llm and all(any(f'status="{status}"' in line for status in
                            ("ok", "unavailable", "timeout", "rate_limited", "invalid_response")) for line in llm)
+    transfers = [line for line in text.splitlines() if line.startswith("media_transfer_bytes{")]
+    assert transfers and all('direction="upload"' in line or 'direction="download"' in line for line in transfers)
     assert "chat_id=" not in text and "user_id=" not in text
 
 

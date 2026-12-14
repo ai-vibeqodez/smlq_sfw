@@ -63,6 +63,11 @@ struct RecordingTelemetry final : aw::smlq_sfw::core::ITelemetry {
         std::scoped_lock lock(m_);
         confirmation_expiries_ += swept;
     }
+    /* The bytes one transfer moved, by its direction: an upload's checked file and a download's completed bytes. */
+    void media_transfer(aw::smlq_sfw::core::MediaTransferDirection direction, std::uint64_t bytes) override {
+        std::scoped_lock lock(m_);
+        transfers_.emplace_back(direction, bytes);
+    }
     [[nodiscard]] std::vector<bool> auth() const {
         std::scoped_lock lock(m_);
         return auth_;
@@ -109,6 +114,11 @@ struct RecordingTelemetry final : aw::smlq_sfw::core::ITelemetry {
         std::scoped_lock lock(m_);
         return confirmation_expiries_;
     }
+    [[nodiscard]]
+    std::vector<std::pair<aw::smlq_sfw::core::MediaTransferDirection, std::uint64_t>> transfers() const {
+        std::scoped_lock lock(m_);
+        return transfers_;
+    }
 
 private:
     mutable std::mutex m_;
@@ -123,6 +133,7 @@ private:
     std::size_t permission_denied_ = 0;
     std::size_t flood_waits_ = 0;
     std::size_t confirmation_expiries_ = 0;
+    std::vector<std::pair<aw::smlq_sfw::core::MediaTransferDirection, std::uint64_t>> transfers_;
 };
 
 } // namespace channel_tg_test

@@ -167,6 +167,10 @@ void Telemetry::confirmation_expired(std::size_t swept) {
     impl_->confirmation_expiry->Increment(static_cast<double>(swept));
 }
 
+void Telemetry::media_transfer(core::MediaTransferDirection direction, std::uint64_t bytes) {
+    impl_->media_transfers.at(static_cast<std::size_t>(direction))->Increment(static_cast<double>(bytes));
+}
+
 void Telemetry::set_waiting_chats(std::size_t chats) {
     impl_->waiting_chats->Set(static_cast<double>(chats));
 }

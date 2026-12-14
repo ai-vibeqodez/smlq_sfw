@@ -819,7 +819,9 @@ tables are the channel's own — it asks `core::IAuditStore` and never `IMemoryS
   no chat dialogue resumes a pending operation ([ROADMAP](ROADMAP.md)).
 - **Redaction is the schema.** The columns are the ids, the operation's and the statuses' bounded names, the nonce and
   the trace: no phone number, name or message text has a column to be written to, and the store's test pins the column
-  set so a phase that adds one adds its redaction in the same commit.
+  set so a phase that adds one adds its redaction in the same commit. The two file transfers are one row of it too: the
+  operation, the account's `profile:0` target and the result — a local path, Telegram's handle and the bytes have no
+  column and no line, as a phone number does not.
 - **The channel's only database seam.** Its failures are `management_store_failed` (409) for a statement that could not
   run and `memory_schema_error` (403) for a row this build did not write, each one `Error` line and one
   `sqlite_errors_total{kind}`; an audit the channel could not write answers the operation `failed` instead of letting a

@@ -22,7 +22,10 @@
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
+#include <cstdint>
 #include <expected>
+#include <filesystem>
+#include <system_error>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -82,6 +85,28 @@ namespace aw::smlq_sfw::channel_tg {
         return fmt::format("Telegram wants at most {} characters", core::kMaxMessageTextLength);
     }
     return std::nullopt;
+}
+
+/* The one local file a transfer names: it must exist, be a regular file and be at most `cap` bytes, and the refusal
+   says which check failed and never the path. The answer is the file's own size — what the transfer reports and counts —
+   and TDLib checks the same file again on its side: one that changes or vanishes between the two is its refusal, never a
+   wrong transfer. */
+[[nodiscard]] inline std::expected<std::uint64_t, std::string> local_file_size(const std::string& path,
+                                                                               std::uint64_t cap) {
+    if (path.empty()) return std::unexpected(std::string{"the command names no file"});
+    std::error_code ec;
+    const auto status = std::filesystem::status(path, ec);
+    if (ec || !std::filesystem::exists(status)) {
+        return std::unexpected(std::string{"no file at the path the command names"});
+    }
+    if (!std::filesystem::is_regular_file(status)) {
+        return std::unexpected(std::string{"the path the command names is not a regular file"});
+    }
+    const auto size = std::filesystem::file_size(path, ec);
+    if (ec) return std::unexpected(std::string{"no file at the path the command names"});
+    if (size > cap)
+        return std::unexpected(fmt::format("the file is {} bytes — a transfer holds at most {}", size, cap));
+    return static_cast<std::uint64_t>(size);
 }
 
 /* The message ids one operation names, refused before anything is built: one to kMaxMessageIds of them, each a real

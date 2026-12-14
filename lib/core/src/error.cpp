@@ -131,6 +131,8 @@ std::string_view Error::code_name() const noexcept {
         return "web_content_rejected";
     case ErrorCode::web_fetch_fail:
         return "web_fetch_fail";
+    case ErrorCode::media_transfer_fail:
+        return "media_transfer_fail";
     }
     return "unknown";
 }

@@ -37,6 +37,12 @@ TEST_CASE("telemetry: the management families exist at zero and follow their cal
         REQUIRE(has(text, R"(message_ops_total{op="delete_messages",status="refused"} 0)"));
         REQUIRE(has(text, R"(message_ops_total{op="pin_message",status="applied"} 0)"));
         REQUIRE(has(text, R"(management_latency_seconds_count{op="forward_messages"} 0)"));
+        /* The two transfers are the account's own operations, and their bytes are one counter per direction. */
+        REQUIRE(has(text, R"(management_ops_total{op="upload_media",status="applied"} 0)"));
+        REQUIRE(has(text, R"(management_ops_total{op="download_media",status="failed"} 0)"));
+        REQUIRE(has(text, R"(management_latency_seconds_count{op="upload_media"} 0)"));
+        REQUIRE(has(text, R"(media_transfer_bytes{direction="upload"} 0)"));
+        REQUIRE(has(text, R"(media_transfer_bytes{direction="download"} 0)"));
         REQUIRE(has(text, "permission_denied_total 0\n"));
         REQUIRE(has(text, "flood_wait_total 0\n"));
         REQUIRE(has(text, "confirmation_expiry_total 0\n"));
@@ -55,6 +61,9 @@ TEST_CASE("telemetry: the management families exist at zero and follow their cal
         telemetry.flood_wait();
         telemetry.flood_wait();
         telemetry.confirmation_expired(2);
+        telemetry.media_transfer(core::MediaTransferDirection::upload, 40);
+        telemetry.media_transfer(core::MediaTransferDirection::download, 12);
+        telemetry.media_transfer(core::MediaTransferDirection::download, 8);
         const auto text = telemetry.render();
         REQUIRE(has(text, R"(management_ops_total{op="add_contact",status="applied"} 1)"));
         REQUIRE(has(text, R"(management_ops_total{op="delete_contacts",status="refused"} 2)"));
@@ -68,5 +77,8 @@ TEST_CASE("telemetry: the management families exist at zero and follow their cal
         REQUIRE(has(text, "permission_denied_total 1\n"));
         REQUIRE(has(text, "flood_wait_total 2\n"));
         REQUIRE(has(text, "confirmation_expiry_total 2\n"));
+        /* The bytes, by direction: the counter's value and never a label. */
+        REQUIRE(has(text, R"(media_transfer_bytes{direction="upload"} 40)"));
+        REQUIRE(has(text, R"(media_transfer_bytes{direction="download"} 20)"));
     }
 }

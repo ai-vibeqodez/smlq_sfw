@@ -60,6 +60,17 @@ void Telemetry::build_management_families(Impl& impl) {
             &latency.Add({{"op", label(op)}}, std::vector<double>(kToolCallBuckets.begin(), kToolCallBuckets.end()));
     }
 
+    /* The bytes one group of operations moves: a file transfer's own counter, by its direction and never by the file.
+       A refused or failed transfer adds nothing, so the two series answer "how much went over the wire" and nothing
+       about what it was. */
+    auto& transfer = prometheus::BuildCounter()
+                         .Name("media_transfer_bytes")
+                         .Help("Bytes a management file transfer moved, by direction: a file uploaded or downloaded")
+                         .Register(*impl.registry);
+    for (const auto direction : kMediaTransferDirections) {
+        impl.media_transfers.at(static_cast<std::size_t>(direction)) = &transfer.Add({{"direction", label(direction)}});
+    }
+
     /* The three label-free counters: how often somebody but the owner tried, how often the server made the channel
        wait, and how often a confirmation lapsed unused. Neither carries an id, a text or a delay — the count is the
        whole statement. */

@@ -24,7 +24,7 @@ namespace testing = aw::smlq_sfw::channel_tg::testing;
 
 namespace {
 
-using OperationTask = aw::tpl::threading::tasks::Task<std::expected<void, core::Error>>;
+using OperationTask = aw::tpl::threading::tasks::Task<std::expected<tg::management_answer, core::Error>>;
 
 constexpr core::UserId kOwner = 42;
 constexpr core::UserId kStranger = 7;
@@ -58,7 +58,7 @@ public:
         ids.push_back(contact().id);
         client_.send(7, td::td_api::make_object<td::td_api::removeContacts>(std::move(ids)));
         ++runs_;
-        co_return std::expected<void, core::Error>{};
+        co_return tg::management_answer{};
     }
 
 private:

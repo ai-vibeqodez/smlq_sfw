@@ -80,7 +80,7 @@ ROWS += [
     ("ACCESS", "08",
      "Telegram management operations (contacts, joins, profile, deletion, moderation, media) require an owner command, "
      "and a destructive or privileged operation additionally a second explicit confirmation "
-     "(EVENT_FLOW.md § The owner command, mvp_messages.md and mvp_groups.md). Each operation is one bounded request "
+     "(EVENT_FLOW.md § The owner command and mvp_groups.md). Each operation is one bounded request "
      "over the channel's own seam — a block writes the account's block list, which is Telegram's and never a list this "
      "build keeps — and asks the channel's throttle first: the flood pause of RULE-RATE-06 and the method's own budget, "
      "so a 429 is never retried before the delay the server stated. A message operation acts inside the chat the owner's "
@@ -88,11 +88,14 @@ ROWS += [
      "forward's destination — is `invalid_operation` before a nonce is opened or a row claimed. A value Telegram would "
      "refuse — a username outside its 5–32 bounds, a bio over its length or with a line feed, a photo over "
      "media.max_image_bytes, an empty message text, or more messages than kMaxMessageIds — is `invalid_operation` "
-     "before anything is sent. Every operation leaves one audit row, keyed by its idempotency key: a "
-     "retry answers from that row instead of repeating it, nothing runs before the claim is on disk, and no phone "
-     "number, username, bio, file path, message text or raw TDLib object reaches a log line or a row.",
+     "before anything is sent. The account's own files are transferred under the same caps: an upload is refused before "
+     "the request and a download before it starts when the file is over `media.max_file_bytes` — `media.max_image_bytes` "
+     "for an image kind — never cut after it, and a transfer's other refusals are `media_transfer_fail` (913). Every "
+     "operation leaves one audit row, keyed by its idempotency key: a retry answers from that row instead of repeating "
+     "it, nothing runs before the claim is on disk, and no phone number, username, bio, file path, a file's handle or "
+     "bytes, message text or raw TDLib object reaches a log line or a row.",
      "`ConfirmationGate` and `ChannelManagement` (channel_tg/src/management/); `OutboundLimiter::allow_management`",
-     "implemented (Contacts, the profile and the message operations; Groups extends it)",
+     "implemented (Contacts, the profile, the message operations and the two file transfers; Groups extends it)",
      [("channel_tg: an owner command adds a contact and a confirmed one removes it", None),
       ("channel_tg: the contact list is rebuilt from Telegram's answer, at most kMaxContacts", None),
       ("channel_tg: an import writes a whole list and its target is the list itself", None),
@@ -116,7 +119,12 @@ ROWS += [
       ("channel_tg: an edit and a forward land in the chats the command names", None),
       ("channel_tg: another chat or an unusable value is refused before the request", None),
       ("channel_tg: a message operation naming another chat is refused before the store", None),
-      ("channel_tg: a confirmation that lapsed unused is swept by the next one and counted", None)]),
+      ("channel_tg: a confirmation that lapsed unused is swept by the next one and counted", None),
+      ("channel_tg: a file goes into Telegram's store and comes back as bytes", None),
+      ("channel_tg: a file over the transfer's cap is refused before anything moves", None),
+      ("channel_tg: a download that stops is reported once and not retried", None),
+      ("channel_tg: a retried upload stores the file once", None),
+      ("channel_tg: a retried download answers the file it already fetched", None)]),
     ("ACCESS", "09",
      "**A tool acts where its message was.** A tool call executes only on the chat of the message that triggered it, "
      "with that sender's authority: a query returns that chat's messages and no other chat's, a tool that changes "

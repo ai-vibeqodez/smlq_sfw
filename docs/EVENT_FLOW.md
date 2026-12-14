@@ -465,6 +465,21 @@ would refuse is `invalid_operation`, one `Warn` naming the field and never the w
 operation's row. A delete is Telegram's delete-for-everyone, and the row and the log carry the chat and the operation; a
 message's text, its sender and its content are in neither, and the send's text exists only in its request.
 
+The account's own files are two more operations of the same path: `upload_media` and `download_media`, one
+`preliminaryUploadFile` — TDLib's own name for the upload its documents call `uploadFile` — and one `getFile` with
+the `downloadFile` it starts, each. Neither is destructive: a file put into Telegram's store can be deleted or overwritten,
+and a download changes nothing at Telegram, so the owner command alone confirms both, and a retried key sends the upload
+nothing again. The transfer is bounded before anything moves: the file's declared kind picks the cap — `media.max_file_bytes`,
+and `media.max_image_bytes` for an image — and a local file over it is refused before the request while a file Telegram
+reports over it is refused before the download starts, never cut after it. The upload's answer is the command path's
+status, as every write's is, and Telegram's handle of the stored file stays with TDLib; the download answers the file
+through the same response — its handle, its size and its bytes — which never ride the bus and never reach a Brain object:
+the seam's caller is the owner's command, not the reply path that reads a note or a picture for a turn. The row and the
+log carry the operation and the account's `profile:0` target, as the profile's three do; a local path, Telegram's handle
+and the bytes are in neither, and the two directions are counted in `media_transfer_bytes{direction}`, never by the file.
+A replay of a recorded key answers from its row: the upload stores nothing again, and the download reads the file TDLib
+already holds, because the row keeps a status and not the bytes the first call answered with.
+
 ## A web document
 
 Public content the operator allows becomes bounded documents she can talk about, and nothing else does: the Web phase

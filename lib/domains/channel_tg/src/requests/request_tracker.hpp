@@ -78,6 +78,12 @@ enum class RequestKind : std::uint8_t {
     edit_message_text, /* editMessageText */
     forward_messages,  /* forwardMessages */
     management_send,   /* sendMessage, awaited by its operation */
+    /* The two transfers', likewise coroutine-answered: a local file put into Telegram's store, and a file Telegram
+       holds — its metadata, then the download itself. `preliminaryUploadFile` is TDLib 1.8.71's name for the upload
+       the documents call uploadFile. */
+    upload_media,        /* preliminaryUploadFile */
+    download_file_info,  /* getFile — a transfer's metadata, apart from the read side's `file_info` */
+    management_download, /* downloadFile */
 };
 
 struct PendingRequest {
@@ -177,6 +183,12 @@ struct PendingRequest {
         return "forwardMessages";
     case RequestKind::management_send:
         return "sendMessage";
+    case RequestKind::upload_media:
+        return "preliminaryUploadFile";
+    case RequestKind::download_file_info:
+        return "getFile";
+    case RequestKind::management_download:
+        return "downloadFile";
     }
     return "unknown";
 }
@@ -254,6 +266,12 @@ struct PendingRequest {
     case RequestKind::forward_messages:
     case RequestKind::management_send:
         return core::ErrorCode::channel_send_fail;
+    /* A transfer's refusal is neither a query's nor a send's: it has the transfer's own code, and the operation's row
+       records it. */
+    case RequestKind::upload_media:
+    case RequestKind::download_file_info:
+    case RequestKind::management_download:
+        return core::ErrorCode::media_transfer_fail;
     case RequestKind::parameters:
     case RequestKind::qr_code:
     case RequestKind::phone_number:

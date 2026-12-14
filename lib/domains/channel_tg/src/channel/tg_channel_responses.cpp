@@ -162,6 +162,11 @@ void TgChannel::handle_request_success(const PendingRequest& request, td_api::Ob
     case RequestKind::edit_message_text:
     case RequestKind::forward_messages:
     case RequestKind::management_send:
+    /* The transfers', likewise: each is answered into the session's slot table. A download's completion is not here at
+       all — it arrives as updateFile, settled by the table both halves wait in. */
+    case RequestKind::upload_media:
+    case RequestKind::download_file_info:
+    case RequestKind::management_download:
         break;
     case RequestKind::proxy_add:
         if (const auto* added = expect<td_api::addedProxy>(result, request)) {

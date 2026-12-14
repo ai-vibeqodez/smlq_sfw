@@ -22,6 +22,15 @@
 
 namespace aw::smlq_sfw::channel_tg {
 
+/* How long a download may take: the 5 s request deadline is for a TDLib answer, and twenty megabytes over a slow link is
+   not one. The bound is the wait for TDLib's completion update, not what the caller does with the bytes. */
+/* ponytail: 30 s is a fixed value — a media.* setting only if an operator must tune it. */
+inline constexpr std::chrono::milliseconds kDownloadTimeout{30000};
+
+/* One file's priority in TDLib's 1-32 range: above a background sync, below nothing this build sends. The upload and the
+   download move a file of the owner's, so they share the one number. */
+inline constexpr std::int32_t kTransferPriority = 16;
+
 /* The other half of a download. `downloadFile` answers immediately with the file's state, and the bytes arrive later
     as updateFile, which names no request: this is the slot such a coroutine waits in, keyed by the file id TDLib
     numbers the file by — the same register-before-send, answer-once, expire-on-deadline contract PendingQueries has,

@@ -92,12 +92,17 @@ core::ManagementCommand profile_command(core::ManagementCommand command, core::M
 } // namespace
 
 ChannelManagement::ChannelManagement(std::shared_ptr<ConfirmationGate> gate, send_fn send, clock_fn clock,
-                                     std::shared_ptr<PendingQueries> slots, std::uint64_t max_photo_bytes)
+                                     std::shared_ptr<PendingQueries> slots, std::shared_ptr<PendingDownloads> downloads,
+                                     std::shared_ptr<core::ITelemetry> telemetry, std::uint64_t max_image_bytes,
+                                     std::uint64_t max_file_bytes)
     : gate_(std::move(gate)),
       slots_(std::move(slots)),
+      downloads_(std::move(downloads)),
+      telemetry_(std::move(telemetry)),
       transport_(std::move(send)),
       clock_(std::move(clock)),
-      max_photo_bytes_(max_photo_bytes) {}
+      max_image_bytes_(max_image_bytes),
+      max_file_bytes_(max_file_bytes) {}
 
 /* ----- the reads ----- */
 
@@ -161,8 +166,8 @@ ChannelManagement::get_contacts(core::TraceId trace_id) {
 
 /* ----- the writes: the operation's own request, run only once the command path admitted it ----- */
 
-tasks::Task<std::expected<void, core::Error>> ChannelManagement::add(core::TraceId trace_id, core::UserId user_id,
-                                                                     core::ContactDraft contact) {
+tasks::Task<std::expected<management_answer, core::Error>>
+ChannelManagement::add(core::TraceId trace_id, core::UserId user_id, core::ContactDraft contact) {
     auto answer =
         co_await request(RequestKind::add_contact, trace_id,
                          td_api::make_object<td_api::addContact>(user_id, imported_contact_of(contact), false));
@@ -170,10 +175,11 @@ tasks::Task<std::expected<void, core::Error>> ChannelManagement::add(core::Trace
     if (as_result<td_api::ok>(**answer) == nullptr) {
         co_return std::unexpected(shape_error(RequestKind::add_contact, trace_id, **answer, td_api::ok::ID));
     }
-    co_return std::expected<void, core::Error>{};
+    co_return management_answer{};
 }
 
-tasks::Task<std::expected<void, core::Error>> ChannelManagement::remove(core::TraceId trace_id, core::UserId user_id) {
+tasks::Task<std::expected<management_answer, core::Error>> ChannelManagement::remove(core::TraceId trace_id,
+                                                                                     core::UserId user_id) {
     td_api::array<td_api::int53> ids;
     ids.push_back(user_id);
     auto answer = co_await request(RequestKind::delete_contacts, trace_id,
@@ -182,11 +188,11 @@ tasks::Task<std::expected<void, core::Error>> ChannelManagement::remove(core::Tr
     if (as_result<td_api::ok>(**answer) == nullptr) {
         co_return std::unexpected(shape_error(RequestKind::delete_contacts, trace_id, **answer, td_api::ok::ID));
     }
-    co_return std::expected<void, core::Error>{};
+    co_return management_answer{};
 }
 
-tasks::Task<std::expected<void, core::Error>> ChannelManagement::import(core::TraceId trace_id,
-                                                                        std::vector<core::ContactDraft> contacts) {
+tasks::Task<std::expected<management_answer, core::Error>>
+ChannelManagement::import(core::TraceId trace_id, std::vector<core::ContactDraft> contacts) {
     /* The one bound the command's own fields cannot carry: an import writes 1..kMaxContacts records, and a list outside
        that is refused before one TDLib object is built — audited as the failed operation it was. */
     if (contacts.empty() || contacts.size() > core::kMaxContacts) {
@@ -207,11 +213,11 @@ tasks::Task<std::expected<void, core::Error>> ChannelManagement::import(core::Tr
         co_return std::unexpected(
             shape_error(RequestKind::import_contacts, trace_id, **answer, td_api::importedContacts::ID));
     }
-    co_return std::expected<void, core::Error>{};
+    co_return management_answer{};
 }
 
-tasks::Task<std::expected<void, core::Error>> ChannelManagement::set_blocked(core::TraceId trace_id,
-                                                                             core::UserId user_id, bool blocked) {
+tasks::Task<std::expected<management_answer, core::Error>>
+ChannelManagement::set_blocked(core::TraceId trace_id, core::UserId user_id, bool blocked) {
     const auto kind = blocked ? RequestKind::block_sender : RequestKind::unblock_sender;
     /* TDLib's own block list, which is the account's: a null list is "not blocked", so an unblock is the same request
        with nothing in it. */
@@ -224,12 +230,13 @@ tasks::Task<std::expected<void, core::Error>> ChannelManagement::set_blocked(cor
     if (as_result<td_api::ok>(**answer) == nullptr) {
         co_return std::unexpected(shape_error(kind, trace_id, **answer, td_api::ok::ID));
     }
-    co_return std::expected<void, core::Error>{};
+    co_return management_answer{};
 }
 
 /* ----- the profile: a value checked here first, then the one request Telegram changes it with ----- */
 
-tasks::Task<std::expected<void, core::Error>> ChannelManagement::rename(core::TraceId trace_id, std::string username) {
+tasks::Task<std::expected<management_answer, core::Error>> ChannelManagement::rename(core::TraceId trace_id,
+                                                                                     std::string username) {
     if (auto problem = username_problem(username); problem.has_value()) {
         co_return value_refused("username", std::move(*problem), trace_id);
     }
@@ -239,10 +246,11 @@ tasks::Task<std::expected<void, core::Error>> ChannelManagement::rename(core::Tr
     if (as_result<td_api::ok>(**answer) == nullptr) {
         co_return std::unexpected(shape_error(RequestKind::set_username, trace_id, **answer, td_api::ok::ID));
     }
-    co_return std::expected<void, core::Error>{};
+    co_return management_answer{};
 }
 
-tasks::Task<std::expected<void, core::Error>> ChannelManagement::write_bio(core::TraceId trace_id, std::string bio) {
+tasks::Task<std::expected<management_answer, core::Error>> ChannelManagement::write_bio(core::TraceId trace_id,
+                                                                                        std::string bio) {
     if (auto problem = bio_problem(bio); problem.has_value()) {
         co_return value_refused("bio", std::move(*problem), trace_id);
     }
@@ -252,15 +260,15 @@ tasks::Task<std::expected<void, core::Error>> ChannelManagement::write_bio(core:
     if (as_result<td_api::ok>(**answer) == nullptr) {
         co_return std::unexpected(shape_error(RequestKind::set_bio, trace_id, **answer, td_api::ok::ID));
     }
-    co_return std::expected<void, core::Error>{};
+    co_return management_answer{};
 }
 
-tasks::Task<std::expected<void, core::Error>> ChannelManagement::upload_photo(core::TraceId trace_id,
-                                                                              std::string path) {
+tasks::Task<std::expected<management_answer, core::Error>> ChannelManagement::upload_photo(core::TraceId trace_id,
+                                                                                           std::string path) {
     /* The same check a photo send makes, on the same cap: one local file, a regular one, under
        media.max_image_bytes. TDLib uploads it in this one request and reads its dimensions itself, so nothing of the
        file — its bytes, its size, its path — is held or logged here. */
-    const auto file = validate_photo_file(path, max_photo_bytes_);
+    const auto file = validate_photo_file(path, max_image_bytes_);
     if (!file) co_return value_refused("photo", std::string{photo_rejection_reason(file.error())}, trace_id);
     /* `is_public` is false: the owner asked for the account's profile photo, not for a second one shown past the
        privacy settings the main photo is hidden by. */
@@ -271,7 +279,7 @@ tasks::Task<std::expected<void, core::Error>> ChannelManagement::upload_photo(co
     if (as_result<td_api::ok>(**answer) == nullptr) {
         co_return std::unexpected(shape_error(RequestKind::set_profile_photo, trace_id, **answer, td_api::ok::ID));
     }
-    co_return std::expected<void, core::Error>{};
+    co_return management_answer{};
 }
 
 /* ----- the command path: a write is only run through the gate, and the method fixes its operation ----- */

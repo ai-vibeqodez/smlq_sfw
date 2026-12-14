@@ -11,6 +11,8 @@
    never a `td_api` type. Brain never calls this seam directly instead of a tool's executor; the tool and the owner's
    command arrive at the same code. */
 
+#include "core/channel/management_transfer.hpp"
+#include "core/channel/message.hpp"
 #include "core/channel/queries.hpp"
 #include "core/types.hpp"
 
@@ -46,6 +48,8 @@ enum class ManagementOp : std::uint8_t {
     edit_message_text,
     forward_messages,
     send_message,
+    upload_media,
+    download_media,
 };
 
 /* The one spelling of each operation, shared by the metric label, the audit row and a log line. */
@@ -77,13 +81,18 @@ enum class ManagementOp : std::uint8_t {
         return "forward_messages";
     case ManagementOp::send_message:
         return "send_message";
+    case ManagementOp::upload_media:
+        return "upload_media";
+    case ManagementOp::download_media:
+        return "download_media";
     }
     return "unknown";
 }
 
-/* Whether an operation acts on a chat's messages rather than on the account's own lists and profile. The five are the
-   Messages phase's, and the difference is a contract's: each names messages and the chat the owner's command came from,
-   while the account's own operations name a user or the profile and no chat at all. */
+/* Whether an operation acts on a chat's messages rather than on the account's own lists, profile and files. The five are
+   the Messages phase's message half, and the difference is a contract's: each names messages and the chat the owner's
+   command came from, while the account's own operations — the two transfers included — name a user, the profile or a
+   file and no chat at all. */
 [[nodiscard]] constexpr bool is_message_op(ManagementOp op) noexcept {
     switch (op) {
     case ManagementOp::pin_message:
@@ -100,6 +109,8 @@ enum class ManagementOp : std::uint8_t {
     case ManagementOp::set_username:
     case ManagementOp::set_bio:
     case ManagementOp::set_profile_photo:
+    case ManagementOp::upload_media:
+    case ManagementOp::download_media:
         return false;
     }
     return false;
@@ -107,14 +118,17 @@ enum class ManagementOp : std::uint8_t {
 
 /* Whether an operation needs the second explicit confirmation: the destructive ones — a contact list's removal, an
    import that writes a whole list, a chat's message deleted, rewritten or forwarded elsewhere — and the privileged ones
-   — the account's block list and its own profile. Adding a contact, pinning a message and sending one are neither: each
-   is the owner's own reversible write, so the owner command alone is the confirmation. The default is the refusing one,
+   — the account's block list and its own profile. Adding a contact, pinning a message, sending one and the two file
+   transfers are neither: each is the owner's own reversible write, and a download changes nothing at all, so the owner
+   command alone is the confirmation. The default is the refusing one,
    so an operation a later phase adds without deciding here is confirmed rather than executed on one word. */
 [[nodiscard]] constexpr bool requires_confirmation(ManagementOp op) noexcept {
     switch (op) {
     case ManagementOp::add_contact:
     case ManagementOp::pin_message:
     case ManagementOp::send_message:
+    case ManagementOp::upload_media:
+    case ManagementOp::download_media:
         return false;
     case ManagementOp::delete_contacts:
     case ManagementOp::import_contacts:
@@ -132,7 +146,8 @@ enum class ManagementOp : std::uint8_t {
 }
 
 /* What an operation acts on: one contact, one chat, or the account's own profile, whose id is 0. The audit row and the
-   metric keep this and no argument: a phone number, a name and a message's text have no field here. */
+   metric keep this and no argument: a phone number, a name, a message's text, a file's path and its bytes have no field
+   here. */
 struct ManagementTarget {
     enum class Kind : std::uint8_t { user, chat, profile };
     Kind kind = Kind::user;
@@ -211,12 +226,15 @@ struct ManagementCommand {
 };
 
 /* What one call answers its caller: the status, the `ErrorCode` name a refusal or a failure carries (empty for an
-   applied operation), and — when a second step is needed — the confirmation to repeat it with. Its fields are the typed
-   ones, so no command's text, phone number or name can be in the answer either. */
+   applied operation), and — when a second step is needed — the confirmation to repeat it with; a download also carries
+   the file (`media`), and every other answer leaves it empty. Its fields are the typed ones, so no command's text, phone
+   number, name, file path or file bytes can be in the answer either — a download's bytes are the operation's result and
+   nothing a command carried. */
 struct ManagementResponse {
     ManagementStatus status = ManagementStatus::failed;
     std::string code;
     std::optional<Confirmation> confirmation;
+    std::optional<DownloadedMedia> media;
 };
 
 /* One contact as Telegram describes it, cut to what an answer may carry: the id and the names. A phone number is a fact
@@ -335,14 +353,37 @@ struct SendMessageCommand {
     MessageId reply_to_message_id = 0;
 };
 
+/* ----- the account's own files: neither a chat's message nor a user's contact record ----- */
+
+/* One local file of this process's disk put into Telegram's file store: the upload a later send of the same file
+   resolves from the store instead of sending it again. `kind` is what the file is — it selects the cap the file is held
+   to and the `FileType` TDLib stores it under, and `unknown` is refused — and `path` is the command's own argument: no
+   audit column, no answer field and no log line holds it. Like the profile's three, the command's target is the account
+   itself (`profile:0`), which the method fixes, and the answer is the command path's status; Telegram's handle of the
+   stored file is not part of it. */
+struct UploadMediaCommand {
+    ManagementCommand command;
+    std::string path;
+    channel::MediaKind kind = channel::MediaKind::document;
+};
+
+/* One file Telegram holds, named by `file_id` — Telegram's handle, the command's own argument like a message's id —
+   fetched into this process's memory under the kind's cap. The target is the account itself (`profile:0`), as an
+   upload's is: the operation acts on the owner's Telegram session, and the file is its payload. */
+struct DownloadMediaCommand {
+    ManagementCommand command;
+    FileId file_id = 0;
+    channel::MediaKind kind = channel::MediaKind::document;
+};
+
 /* The contract every management operation obeys, and the seam the owner's command handler and a tool hold. One method
    per operation arrives with the phase that ships it, each a typed command of its own, so a caller cannot name an
    operation the interface does not have and cannot forget the confirmation of one that needs it. The channel is the
    only implementer; a management operation is never a sequence of smaller calls a caller composes.
-   The reads answer bounded DTOs and change nothing; the writes answer one `ManagementResponse` and go through the one
-   command path of RULE-ACCESS-08 — owner, idempotency key, the confirmation of a destructive or privileged operation,
-   one audit row. A method sets its command's operation itself, so the typed command a caller passes cannot mean another
-   operation than the method it called. */
+   The reads answer bounded DTOs and change nothing; the writes answer one `ManagementResponse` — or, for a download,
+   the file's own typed answer — and go through the one command path of RULE-ACCESS-08 — owner, idempotency key, the
+   confirmation of a destructive or privileged operation, one audit row. A method sets its command's operation itself,
+   so the typed command a caller passes cannot mean another operation than the method it called. */
 class IChannelManagement {
 public:
     IChannelManagement() = default;
@@ -422,6 +463,19 @@ public:
     /* Writes a text into the trigger chat, replying to one of its messages when the command names one. Not destructive:
        the owner command alone confirms it. */
     [[nodiscard]] virtual aw::tpl::threading::tasks::Task<ManagementResponse> send_message(SendMessageCommand call) = 0;
+
+    /* ----- the account's own files: the same path, no chat ----- */
+
+    /* Puts one local file into Telegram's file store, under the kind's own type and cap. Not destructive: a stored file
+       can be deleted or overwritten, so the owner command alone confirms it. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<ManagementResponse> upload_media(UploadMediaCommand call) = 0;
+
+    /* Fetches one file Telegram holds, as bytes bounded by the operation's cap: a file over it is refused before the
+       download starts, never cut after it. Not destructive — a download changes nothing at Telegram — so the owner
+       command alone confirms it. The answer is the command path's own, carrying the file in `media`; a retry answers from
+       the recorded row and reads the file Telegram holds again rather than transferring it into an answer nobody kept. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<ManagementResponse>
+    download_media(DownloadMediaCommand call) = 0;
 };
 
 } // namespace aw::smlq_sfw::core

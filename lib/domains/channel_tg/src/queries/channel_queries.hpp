@@ -30,14 +30,6 @@
 
 namespace aw::smlq_sfw::channel_tg {
 
-/* How long a download may take: the 5 s request deadline is for a TDLib answer, and twenty megabytes over a slow link
-   is not one. The bound is the wait for TDLib's completion update, not the transcription that follows. */
-/* ponytail: 30 s is a fixed value — a media.* setting only if an operator must tune it. */
-inline constexpr std::chrono::milliseconds kDownloadTimeout{30000};
-
-/* One file's download priority in TDLib's 1-32 range: above a background sync, below nothing this build sends. */
-inline constexpr std::int32_t kDownloadPriority = 16;
-
 /* IChannelQueries as channel_tg answers it: every method is a coroutine that sends one TDLib request, waits for its
    answer in a PendingQueries slot and turns it into the chat-scoped DTOs of core/channel/queries.hpp. The class knows
    no channel: its send seam is a function the factory fills with the session's own send, and its clock is injected,
@@ -54,10 +46,12 @@ public:
     using clock_fn = std::function<std::chrono::steady_clock::time_point()>;
 
     /* `slots` is the session's one table of waiting answers, shared with the owner-command half: the receive thread
-       answers a slot without caring which half asked. `media_max_bytes` is the media cap this session downloads under:
-       no smaller than either cap the inbound filter applies, read from one section, so a file the filter let in is not
-       re-refused here by a different number. */
-    ChannelQueries(send_fn send, clock_fn clock, std::uint64_t media_max_bytes, std::shared_ptr<PendingQueries> slots);
+       answers a slot without caring which half asked. `downloads` is the session's one table of file completions, shared
+       the same way — the owner-command half's transfer waits in it too, and the one `updateFile` settles both halves'
+       slots. `media_max_bytes` is the media cap this session downloads under: no smaller than either cap the inbound
+       filter applies, read from one section, so a file the filter let in is not re-refused here by a different number. */
+    ChannelQueries(send_fn send, clock_fn clock, std::uint64_t media_max_bytes, std::shared_ptr<PendingQueries> slots,
+                   std::shared_ptr<PendingDownloads> downloads);
 
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::vector<core::channel::ChatInfo>, core::Error>>
     list_chats(core::TraceId trace_id) override;
@@ -135,7 +129,7 @@ private:
     chats_of(core::TraceId trace_id, std::span<const core::ChatId> ids, std::size_t cap);
 
     std::shared_ptr<PendingQueries> slots_;
-    PendingDownloads downloads_;
+    std::shared_ptr<PendingDownloads> downloads_;
     /* Guards transport_: read on every send, cleared once by close(). */
     mutable std::mutex gate_;
     send_fn transport_;

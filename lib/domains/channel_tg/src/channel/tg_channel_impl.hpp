@@ -404,6 +404,9 @@ private:
     /* The session's one table of waiting answers, shared by the two halves that ask — held by them too, so a caller that
        outlives the channel keeps a live object. Declared before them, in the order a member is initialised. */
     std::shared_ptr<PendingQueries> slots_;
+    /* The session's one table of file completions, shared by the same two halves: the read side's download and the
+       owner's transfer wait in it alike, and the receive thread's one updateFile settles both. */
+    std::shared_ptr<PendingDownloads> downloads_;
     /* The read side, created with the session: its send seam and clock are this object's. */
     std::shared_ptr<ChannelQueries> queries_;
     /* The owner-command half (RULE-ACCESS-08), created with the session when the channel has an audit store. */

@@ -7,6 +7,7 @@
 #define CHANNEL_TG_SRC_MANAGEMENT_CHANNEL_MANAGEMENT_HPP
 
 #include "management/confirmation_gate.hpp"
+#include "queries/pending_downloads.hpp"
 #include "queries/pending_queries.hpp"
 #include "requests/request_tracker.hpp"
 
@@ -21,6 +22,8 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -34,9 +37,9 @@ namespace aw::smlq_sfw::channel_tg {
    test drives this code over the fake client, and a phone number, a username, a bio, a text, a file path or a TDLib
    object never leaves the class: an answer is a core DTO or a code.
    The block list is the account's own (`setMessageSenderBlockList`), never a list this build keeps; a contact's phone
-   number goes into one request and into no log line and no audit row, and the profile's and a message's values are
-   refused here first — outside Telegram's bounds, or a photo the media cap rejects — so a value it would not take never
-   leaves either. A message operation acts inside the chat the command came from, which the gate checks before the nonce,
+   number goes into one request and into no log line and no audit row, and the profile's, a message's and a file's values
+   are refused here first — outside Telegram's bounds, a photo the media cap rejects, a file over the transfer's cap — so a
+   value it would not take never leaves either. A message operation acts inside the chat the command came from, which the gate checks before the nonce,
    and its text is in the request alone. The operations themselves live in two translation units — channel_management.cpp
    for the account's own, channel_management_messages.cpp for a chat's messages — over the checks both share
    (management/value_checks.hpp). */
@@ -49,11 +52,16 @@ public:
     using clock_fn = std::function<std::chrono::steady_clock::time_point()>;
 
     /* `slots` is the session's one table of waiting answers, shared with the read side: the receive thread settles a slot
-       without caring which half asked, and the channel fails and expires them for both. `max_photo_bytes` is the cap the
-       session already downloads an image under (`media.max_image_bytes`), so a profile photo is checked against the same
-       number a photo send is. */
+       without caring which half asked, and the channel fails and expires them for both. `downloads` is the session's one
+       table of file completions, shared the same way, so a transfer this half waits for is settled by the same
+       `updateFile` the read side's downloads are. `telemetry` is how a completed transfer's bytes reach
+       `media_transfer_bytes`. `max_image_bytes` is the cap the session already downloads an image under
+       (`media.max_image_bytes`), so a profile photo and a transfer's image kind are checked against the same number a
+       photo send is; `max_file_bytes` is the generic cap, `media.max_file_bytes`. */
     ChannelManagement(std::shared_ptr<ConfirmationGate> gate, send_fn send, clock_fn clock,
-                      std::shared_ptr<PendingQueries> slots, std::uint64_t max_photo_bytes);
+                      std::shared_ptr<PendingQueries> slots, std::shared_ptr<PendingDownloads> downloads,
+                      std::shared_ptr<core::ITelemetry> telemetry, std::uint64_t max_image_bytes,
+                      std::uint64_t max_file_bytes);
     ChannelManagement(const ChannelManagement&) = delete;
     ChannelManagement& operator=(const ChannelManagement&) = delete;
 
@@ -104,6 +112,12 @@ public:
     [[nodiscard]] aw::tpl::threading::tasks::Task<core::ManagementResponse>
     send_message(core::SendMessageCommand call) override;
 
+    [[nodiscard]] aw::tpl::threading::tasks::Task<core::ManagementResponse>
+    upload_media(core::UploadMediaCommand call) override;
+
+    [[nodiscard]] aw::tpl::threading::tasks::Task<core::ManagementResponse>
+    download_media(core::DownloadMediaCommand call) override;
+
     /* The session is gone — stopped, or destroyed without a stop: no further request is sent by this half. Its waiting
        slots are the channel's to fail, because both halves wait in the same table. Idempotent. */
     void close();
@@ -123,56 +137,74 @@ private:
     /* ----- the operations themselves, each one bounded request: no log — the gate answers for a write, the read's own
        method logs once, and a profile value refused here names its field in one Warn ----- */
 
-    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<void, core::Error>>
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<management_answer, core::Error>>
     add(core::TraceId trace_id, core::UserId user_id, core::ContactDraft contact);
 
-    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<void, core::Error>> remove(core::TraceId trace_id,
-                                                                                           core::UserId user_id);
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<management_answer, core::Error>>
+    remove(core::TraceId trace_id, core::UserId user_id);
 
-    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<void, core::Error>>
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<management_answer, core::Error>>
     import(core::TraceId trace_id, std::vector<core::ContactDraft> contacts);
 
-    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<void, core::Error>>
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<management_answer, core::Error>>
     set_blocked(core::TraceId trace_id, core::UserId user_id, bool blocked);
 
     /* The profile's three. Each checks its value first — Telegram's bounds, or the file a photo send would accept — and
        refuses with `invalid_operation` before one TDLib object is built. */
-    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<void, core::Error>> rename(core::TraceId trace_id,
-                                                                                           std::string username);
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<management_answer, core::Error>>
+    rename(core::TraceId trace_id, std::string username);
 
-    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<void, core::Error>> write_bio(core::TraceId trace_id,
-                                                                                              std::string bio);
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<management_answer, core::Error>>
+    write_bio(core::TraceId trace_id, std::string bio);
 
-    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<void, core::Error>> upload_photo(core::TraceId trace_id,
-                                                                                                 std::string path);
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<management_answer, core::Error>>
+    upload_photo(core::TraceId trace_id, std::string path);
 
     /* The chat's messages: each checks its ids and its text first — a positive id, one to kMaxMessageIds of them, a
        non-empty text inside Telegram's bound — and refuses with `invalid_operation` before one TDLib object is built.
        The chat scope itself was the gate's, before the nonce. */
-    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<void, core::Error>>
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<management_answer, core::Error>>
     pin(core::TraceId trace_id, core::ChatId chat_id, core::MessageId message_id);
 
-    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<void, core::Error>>
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<management_answer, core::Error>>
     remove_messages(core::TraceId trace_id, core::ChatId chat_id, std::vector<core::MessageId> ids);
 
-    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<void, core::Error>>
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<management_answer, core::Error>>
     rewrite(core::TraceId trace_id, core::ChatId chat_id, core::MessageId message_id, std::string text);
 
-    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<void, core::Error>>
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<management_answer, core::Error>>
     forward(core::TraceId trace_id, core::ChatId from_chat_id, core::ChatId to_chat_id,
             std::vector<core::MessageId> ids);
 
-    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<void, core::Error>>
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<management_answer, core::Error>>
     write(core::TraceId trace_id, core::ChatId chat_id, std::string text, core::MessageId reply_to_message_id);
+
+    /* The account's own files: a local file put into Telegram's store, and a file Telegram holds fetched back as bytes.
+       Each checks the path, the kind and the cap first — an over-cap file is refused before the request, so no byte of
+       one travels — and a download's own wait is settled by the session's shared `updateFile` table. */
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<management_answer, core::Error>>
+    upload(core::TraceId trace_id, std::string path, core::channel::MediaKind kind);
+
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<management_answer, core::Error>>
+    download(core::TraceId trace_id, core::FileId file_id, core::channel::MediaKind kind);
+
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<core::DownloadedMedia, core::Error>>
+    fetch(core::TraceId trace_id, core::FileId file_id, core::channel::MediaKind kind);
 
     std::shared_ptr<ConfirmationGate> gate_;
     std::shared_ptr<PendingQueries> slots_;
+    /* The session's one table of file completions, shared with the read side (queries/pending_downloads.hpp). */
+    std::shared_ptr<PendingDownloads> downloads_;
+    std::shared_ptr<core::ITelemetry> telemetry_;
     /* Guards transport_: read on every send, cleared once by close(). */
     mutable std::mutex gate_mutex_;
     send_fn transport_;
     clock_fn clock_;
-    /* The cap a profile photo's file is held to, from the session's media section. */
-    std::uint64_t max_photo_bytes_ = 0;
+    /* The cap a profile photo's and a transfer's image file is held to, from the session's media section
+       (`media.max_image_bytes`). */
+    std::uint64_t max_image_bytes_ = 0;
+    /* The generic transfer cap (`media.max_file_bytes`): the largest file one transfer reads or sends. */
+    std::uint64_t max_file_bytes_ = 0;
 };
 
 } // namespace aw::smlq_sfw::channel_tg
