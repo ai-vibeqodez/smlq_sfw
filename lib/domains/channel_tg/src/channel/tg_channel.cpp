@@ -38,12 +38,13 @@ TgChannel::TgChannel(std::shared_ptr<aw::tobus::IEventBus> bus, core::TelegramCo
       config_(std::move(config)),
       outbox_(std::filesystem::path{config_.tdlib_db_path} / "outbox"),
       media_(std::move(media)),
-      media_rules_{.transcriber = !media_.transcription.endpoint.empty(),
-                   .max_file_bytes = media_.max_file_bytes,
-                   .voice_max_seconds = media_.voice_max_seconds,
-                   .vision = media_.vision_enabled,
-                   .analyse_contacts = media_.analyse_contacts,
-                   .max_image_bytes = media_.max_image_bytes},
+      filter_rules_{.answer_groups = config_.answer_groups,
+                    .transcriber = !media_.transcription.endpoint.empty(),
+                    .max_file_bytes = media_.max_file_bytes,
+                    .voice_max_seconds = media_.voice_max_seconds,
+                    .vision = media_.vision_enabled,
+                    .analyse_contacts = media_.analyse_contacts,
+                    .max_image_bytes = media_.max_image_bytes},
       qr_renderer_(std::move(qr_renderer)),
       td_client_factory_(std::move(td_client_factory)),
       prompt_thread_(std::move(auth_input)),
@@ -92,7 +93,10 @@ TgChannel::TgChannel(std::shared_ptr<aw::tobus::IEventBus> bus, core::TelegramCo
             [this] { return now(); }, slots_, downloads_, telemetry_,
             /* The profile photo and a transfer's image kind are checked against the cap the filter admits an image
                under, so the two agree on what a photo is; a generic transfer is held to `media.max_file_bytes`. */
-            media_.max_image_bytes, media_.max_file_bytes);
+            media_.max_image_bytes, media_.max_file_bytes,
+            /* A moderation never names the husband, and asks the chat for the account's own status by the id getMe
+               reported: the roster is shared state, read here only when the operation runs. */
+            config_.husband_user_id, [this] { return roster_.self(); });
     }
 }
 

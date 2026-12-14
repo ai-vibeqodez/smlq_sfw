@@ -57,6 +57,7 @@ add_executable(${PROJECT_NAME}_e2e_tests EXCLUDE_FROM_ALL
     attitude_test.cpp
     channel_test.cpp
     inbound_filter_test.cpp
+    inbound_groups_test.cpp
     memory_test.cpp
     photo_test.cpp
     rate_test.cpp

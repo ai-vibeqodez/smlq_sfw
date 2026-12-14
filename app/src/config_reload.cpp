@@ -54,6 +54,7 @@ std::vector<std::string> changed_keys(const core::Config& was, const core::Confi
     note("telegram.receive_failure_limit", telegram.receive_failure_limit, new_telegram.receive_failure_limit);
     note("telegram.proxy", telegram.proxy, new_telegram.proxy);
     note("telegram.tdlib_db_key", telegram.tdlib_db_key, new_telegram.tdlib_db_key);
+    note("telegram.answer_groups", telegram.answer_groups, new_telegram.answer_groups);
     const auto rate = [&note](std::string_view prefix, const core::RateLimit& before, const core::RateLimit& after) {
         note(std::string{prefix} + ".burst", before.burst, after.burst);
         note(std::string{prefix} + ".refill_per_sec", before.refill_per_sec, after.refill_per_sec);

@@ -21,7 +21,7 @@ namespace aw::smlq_sfw::telemetry {
 
 void Telemetry::build_management_families(Impl& impl) {
     /* Every operation the contract names, by every answer the gate gives, split into the three families the path has:
-       the account's own operations, a chat's messages and the Groups phase's four. A target's id and a command's
+       the account's own operations, a chat's messages and the Groups phase's five. A target's id and a command's
        arguments are never a label, and the series exist before the first owner command. */
     auto& ops =
         prometheus::BuildCounter()
@@ -35,8 +35,8 @@ void Telemetry::build_management_families(Impl& impl) {
                          .Register(*impl.registry);
     auto& groups = prometheus::BuildCounter()
                        .Name("group_ops_total")
-                       .Help("Group and channel membership operations by operation and outcome: applied, refused, "
-                             "denied or failed")
+                       .Help("Group operations by operation and outcome — the account's memberships and a member's "
+                             "status: applied, refused, denied or failed")
                        .Register(*impl.registry);
     for (const auto op : core::kManagementOps) {
         const auto index = static_cast<std::size_t>(op);
@@ -92,12 +92,13 @@ void Telemetry::build_management_families(Impl& impl) {
                         .Register(*impl.registry);
     impl.group_membership_changes = &changes.Add({});
 
-    /* The four label-free counters: how often somebody but the owner tried, how often the server made the channel
-       wait, how often a confirmation lapsed unused, and how many membership changes applied. None carries an id, a text
-       or a delay — the count is the whole statement. */
+    /* The four label-free counters: how often the path refused for want of permission, how often the server made the
+       channel wait, how often a confirmation lapsed unused, and how many membership changes applied. None carries an id,
+       a text or a delay — the count is the whole statement. */
     auto& denied = prometheus::BuildCounter()
                        .Name("permission_denied_total")
-                       .Help("Management calls refused because the sender was not the owner")
+                       .Help("Management calls refused for want of permission: the sender was not the owner, or the "
+                             "moderation path had no standing")
                        .Register(*impl.registry);
     impl.permission_denied = &denied.Add({});
     auto& waits = prometheus::BuildCounter()

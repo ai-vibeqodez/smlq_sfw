@@ -297,6 +297,11 @@ void TgChannel::log_drop(DropReason reason, const td_api::message& msg, core::Us
         tel::Debug("channel_tg: filter drop — not a private chat chat={} msg={} chat_type={}", msg.chat_id_, msg.id_,
                    kind_name(facts.chat_kind.value()));
         break;
+    case DropReason::group_answering_off:
+        tel::Debug("channel_tg: filter drop — group answering is off chat={} msg={} chat_type={} "
+                   "(telegram.answer_groups)",
+                   msg.chat_id_, msg.id_, kind_name(facts.chat_kind.value()));
+        break;
     case DropReason::non_user_sender:
         tel::Debug("channel_tg: filter drop — non-user sender chat={} msg={}", msg.chat_id_, msg.id_);
         break;
@@ -360,7 +365,7 @@ void TgChannel::log_drop(DropReason reason, const td_api::message& msg, core::Us
 std::optional<DropReason> TgChannel::accept_message(const td_api::message& msg) const {
     const auto* sender = user_sender_of(msg);
     const InboundFacts facts = facts_of(msg, sender);
-    const auto drop = decide(facts, media_rules_);
+    const auto drop = decide(facts, filter_rules_);
     if (!drop) return std::nullopt;
     log_drop(*drop, msg, sender != nullptr ? sender->user_id_ : core::UserId{0}, facts);
     return drop;

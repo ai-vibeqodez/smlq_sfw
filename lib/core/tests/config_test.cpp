@@ -86,6 +86,8 @@ TEST_CASE("config: omitted keys keep the documented defaults", "[core][config]")
     REQUIRE(tg.connect_timeout_sec == 60);
     REQUIRE(tg.connect_attempts == 5);
     REQUIRE(tg.receive_failure_limit == 3);
+    /* A reply in a group is a broadcast: the default answers none of them (RULE-CHAT-12). */
+    REQUIRE_FALSE(tg.answer_groups);
 
     /* The documented quotas: a contact 3 then one every 3 s, the husband 20 then 2 a second; one reply per chat every
        3 s with a burst of 2; 20 outbound requests a minute. */
@@ -236,6 +238,7 @@ TEST_CASE("config: config.base.json carries the defaults", "[core][config]") {
     REQUIRE(cfg->telegram.connect_attempts == filled.telegram.connect_attempts);
     REQUIRE(cfg->telegram.receive_failure_limit == filled.telegram.receive_failure_limit);
     REQUIRE(cfg->telegram.proxy == filled.telegram.proxy);
+    REQUIRE(cfg->telegram.answer_groups == filled.telegram.answer_groups);
     REQUIRE(cfg->telegram.contact_rate.burst == filled.telegram.contact_rate.burst);
     REQUIRE(cfg->telegram.contact_rate.refill_per_sec == filled.telegram.contact_rate.refill_per_sec);
     REQUIRE(cfg->telegram.husband_rate.burst == filled.telegram.husband_rate.burst);

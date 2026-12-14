@@ -422,10 +422,10 @@ private:
        first use. A directory of the session, so it is on the session's volume and nobody else's. */
     std::filesystem::path outbox_;
     /* The media section: the caps the filter applies before a download, the endpoint that turns hearing on (empty =
-       off) and seeing's switch and the contact opt-in. Declared before the rules derived from it, in the order a member
-       is initialised. */
+       off), seeing's switch and the contact opt-in. Declared before the filter's rules, cut from it and from
+       `telegram.answer_groups` once at construction, in the order a member is initialised. */
     core::MediaConfig media_;
-    MediaRules media_rules_;
+    FilterRules filter_rules_;
     qr_renderer_fn qr_renderer_;
     td_client_fn td_client_factory_;
 

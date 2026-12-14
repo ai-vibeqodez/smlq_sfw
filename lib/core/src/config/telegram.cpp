@@ -29,7 +29,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(RateLimit, burst, refill_per_sec)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(TelegramConfig, api_id, api_hash, phone, tdlib_db_path, husband_user_id,
                                                 auth_max_attempts, connect_timeout_sec, connect_attempts,
                                                 receive_failure_limit, proxy, tdlib_db_key, contact_rate, husband_rate,
-                                                message_rate, outbound_rate)
+                                                message_rate, outbound_rate, answer_groups)
 
 namespace {
 
@@ -40,7 +40,7 @@ constexpr auto kRateLimitKeys = std::to_array<std::string_view>({"burst", "refil
 constexpr auto kTelegramKeys = std::to_array<std::string_view>(
     {"api_id", "api_hash", "phone", "tdlib_db_path", "husband_user_id", "auth_max_attempts", "connect_timeout_sec",
      "connect_attempts", "receive_failure_limit", "proxy", "tdlib_db_key", "contact_rate", "husband_rate",
-     "message_rate", "outbound_rate"});
+     "message_rate", "outbound_rate", "answer_groups"});
 
 constexpr auto kTelegramIntegers = std::to_array<config_detail::IntegralField>({
     {"/api_id", std::numeric_limits<int>::min(), std::numeric_limits<int>::max()},

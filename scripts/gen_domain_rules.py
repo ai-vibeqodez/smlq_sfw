@@ -80,7 +80,7 @@ ROWS += [
     ("ACCESS", "08",
      "Telegram management operations (contacts, joins, profile, deletion, moderation, media) require an owner command, "
      "and a destructive or privileged operation additionally a second explicit confirmation "
-     "(EVENT_FLOW.md § The owner command and mvp_groups.md). Each operation is one bounded request "
+     "(EVENT_FLOW.md § The owner command). Each operation is one bounded request "
      "over the channel's own seam — a block writes the account's block list, which is Telegram's and never a list this "
      "build keeps — and asks the channel's throttle first: the flood pause of RULE-RATE-06, the quota of the chat the "
      "operation names and the method's own budget, so a 429 is never retried before the delay the server stated. A message operation acts inside the chat the owner's "
@@ -100,10 +100,16 @@ ROWS += [
      "waiting for a moderator is applied, one the chat's administration declines is `permission_denied` — and the four "
      "are counted in `group_ops_total{op,status}` and `group_membership_changes_total`. A public chat is found first by "
      "`search_public_chats`, one `searchPublicChats` and at most `channel::kMaxSearchedChats` `getChat`s answering titles "
-     "and metadata and never a message.",
+     "and metadata and never a message. A chat's member status is the last of them: `set_chat_member_status`, confirmed "
+     "like every destructive operation, one `setChatMemberStatus` whose mute is a restricted membership without a right "
+     "to write and whose ban is a banned status, each with no date — until the owner lifts it. The chat is the row's "
+     "target and the member the command's own argument; the owner is never moderated, and a chat the account does not "
+     "administer is not acted in. Both refusals are `invalid_operation` before the request, are counted by "
+     "`permission_denied_total`, and log the chat, the member, the operation and the rule's name — never a name, a "
+     "username or a word of theirs.",
      "`ConfirmationGate` and `ChannelManagement` (channel_tg/src/management/); `OutboundLimiter::allow_management`",
-     "implemented (Contacts, the profile, the message operations, the two file transfers and the Groups membership; "
-     "Groups' member status extends it)",
+     "implemented (Contacts, the profile, the message operations, the two file transfers, the Groups membership and "
+     "member status)",
      [("channel_tg: an owner command adds a contact and a confirmed one removes it", None),
       ("channel_tg: the contact list is rebuilt from Telegram's answer, at most kMaxContacts", None),
       ("channel_tg: an import writes a whole list and its target is the list itself", None),
@@ -139,6 +145,9 @@ ROWS += [
       ("channel_tg: an unusable title or roster is refused before the request and audited once", None),
       ("channel_tg: a creation past the roster bound is refused before the request", None),
       ("channel_tg: a public search answers bounded titles and nothing else", None),
+      ("channel_tg: a mute and a ban are confirmation-gated and audited", None),
+      ("channel_tg: the owner is never moderated", None),
+      ("channel_tg: a moderation needs the chat's administration", None),
       ("channel_tg: a membership call honours the flood wait and is not retried before it", None),
       ("channel_tg: a join Telegram declines is a failed operation, not a membership", None),
       ("channel_tg: a join request waiting for a moderator is an applied operation", None),
@@ -270,9 +279,20 @@ ROWS += [
      "`handle_new_message`", "implemented",
      [("channel_tg: stop_accepting() ends inbound traffic and keeps the command path", None)]),
     ("CHAT", "12",
-     "Groups and channels are answered only behind an explicit `telegram.*` setting that is off by default; a reply in "
-     "a group is a broadcast and never an accident (mvp_groups.md, Technical Decision 1).",
-     "—", "planned (Groups)", []),
+     "**Groups and channels are answered only behind the setting.** A basic group or a supergroup — and a channel, "
+     "which is a supergroup — is accepted only when `telegram.answer_groups` is on; off, which is the default, is one "
+     "named drop (`filter drop — group answering is off … (telegram.answer_groups)`) and one `filtered` count. A secret "
+     "chat is never answered, whatever the setting says. The switch opens answering only: a management operation on a "
+     "group is still the owner's command (RULE-ACCESS-08), and every later check — sender, media, backlog, dedupe — "
+     "applies to a group's message as it does to a private chat's.",
+     "`decide` (`DropReason::group_answering_off`)", "implemented",
+     [("channel_tg: a group is answered only when telegram.answer_groups is on", None),
+      ("inbound_policy: the first failing check names the drop, in the filter's fixed order",
+       "a group with the answering switch off"),
+      ("inbound_policy: the first failing check names the drop, in the filter's fixed order",
+       "a group is answered once the operator opened it"),
+      ("inbound_policy: the first failing check names the drop, in the filter's fixed order",
+       "a secret chat is not answered whatever the setting says")]),
     ("CHAT", "13",
      "**Hearing.** A voice note is transcribed only from the husband — a contact's note is dropped as `a contact's voice "
      "note is not transcribed` — only when `media.transcription.endpoint` names a transcriber (an empty endpoint is the "

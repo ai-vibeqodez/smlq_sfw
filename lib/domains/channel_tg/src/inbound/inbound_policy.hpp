@@ -1,5 +1,6 @@
 /** @file inbound_policy.hpp decide(): the first failing inbound check as a DropReason, over facts the channel
-    gathers — never logging. The media branches read RULE-CHAT-13 (a voice note) and RULE-CHAT-14 (an image) */
+    gathers — never logging. The group branch reads RULE-CHAT-12, the media branches RULE-CHAT-13 (a voice note) and
+    RULE-CHAT-14 (an image) */
 
 /* Private to channel_tg. The guard is hand-written: llvm-header-guard derives guards from include/ paths, which a
    header outside include/ does not have. */
@@ -20,11 +21,12 @@ namespace aw::smlq_sfw::channel_tg {
     backlog. */
 inline constexpr std::int64_t kBacklogToleranceSec = 0;
 
-/* The media section's rules as the channel derived them from its config: whether a transcriber is configured and the
-   two caps of a voice note, and whether vision is on, whether a contact's image is read and the cap of an image.
-   Passed beside the facts and not inside them, because this describes the build and the facts describe the
-   message. A cap of 0 never arrives — core's validation refuses one. */
-struct MediaRules {
+/* The rules the channel derived from its config: whether a group or a channel is answered at all, then the media
+   section's — whether a transcriber is configured and the two caps of a voice note, and whether vision is on, whether
+   a contact's image is read and the cap of an image. Passed beside the facts and not inside them, because this
+   describes the build and the facts describe the message. A cap of 0 never arrives — core's validation refuses one. */
+struct FilterRules {
+    bool answer_groups = false;
     bool transcriber = false;
     std::uint64_t max_file_bytes = 0;
     std::int32_t voice_max_seconds = 0;
@@ -58,12 +60,14 @@ struct InboundFacts {
     std::optional<core::channel::Attachment> media = std::nullopt;
 };
 
-/* Why an inbound message is not answered — RULE-CHAT-01…10, 13 and 14, listed in the order the filter checks them. */
+/* Why an inbound message is not answered — RULE-CHAT-01…12, 13 and 14, listed in the order the filter checks them. */
 enum class DropReason : std::uint8_t {
     outgoing,
     self_sent,
     chat_unknown,
     not_private,
+    /* The chat is a group or a channel and the operator did not open answering there (RULE-CHAT-12). */
+    group_answering_off,
     non_user_sender,
     sender_unknown,
     not_regular,
@@ -88,7 +92,7 @@ enum class DropReason : std::uint8_t {
 /* The first check the facts fail, or empty for a message to answer. The order is the contract (DOMAIN_RULES), and so
     is the strict backlog comparison: a message dated at the boundary less the tolerance is fresh, one second older is
     backlog. Decides, never logs — the channel owns every line. */
-[[nodiscard]] std::optional<DropReason> decide(const InboundFacts& facts, const MediaRules& rules);
+[[nodiscard]] std::optional<DropReason> decide(const InboundFacts& facts, const FilterRules& rules);
 
 } // namespace aw::smlq_sfw::channel_tg
 

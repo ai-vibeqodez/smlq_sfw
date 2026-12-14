@@ -104,7 +104,8 @@
         "outbound_rate": {
             "burst": 20,
             "refill_per_sec": 0.3333333333333333
-        }
+        },
+        "answer_groups": false
     },
     "telemetry_enabled": true,
     "metrics_bind": "127.0.0.1:9090"

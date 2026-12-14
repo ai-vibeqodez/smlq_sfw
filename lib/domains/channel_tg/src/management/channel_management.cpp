@@ -65,7 +65,8 @@ core::ManagementCommand profile_command(core::ManagementCommand command, core::M
 ChannelManagement::ChannelManagement(std::shared_ptr<ConfirmationGate> gate, send_fn send, clock_fn clock,
                                      std::shared_ptr<PendingQueries> slots, std::shared_ptr<PendingDownloads> downloads,
                                      std::shared_ptr<core::ITelemetry> telemetry, std::uint64_t max_image_bytes,
-                                     std::uint64_t max_file_bytes)
+                                     std::uint64_t max_file_bytes, core::UserId owner,
+                                     std::function<core::UserId()> self)
     : gate_(std::move(gate)),
       slots_(std::move(slots)),
       downloads_(std::move(downloads)),
@@ -73,7 +74,9 @@ ChannelManagement::ChannelManagement(std::shared_ptr<ConfirmationGate> gate, sen
       transport_(std::move(send)),
       clock_(std::move(clock)),
       max_image_bytes_(max_image_bytes),
-      max_file_bytes_(max_file_bytes) {}
+      max_file_bytes_(max_file_bytes),
+      owner_(owner),
+      self_(std::move(self)) {}
 
 /* ----- the reads ----- */
 

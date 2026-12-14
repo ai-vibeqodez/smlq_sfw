@@ -180,15 +180,21 @@ an `Assert` line is the delta over that case's Action; a `==` is its absolute va
   - log: one `Info` line `accepted msg chat=403 msg=1901`, and no drop line at any level for `message_id` `1901`
   - db: one row in `conversation_messages` for `chat_id=403` and `message_id` `1901` with `kind` `forwarded`
 
+### E2E-CHAT-17 — A group is answered only behind `telegram.answer_groups`
+- **Tag:** [auto-e2e] · drive=graph · source: RULE-CHAT-12, [CONFIGURATION § Keys](../CONFIGURATION.md#keys) (`telegram.answer_groups`), [EVENT_FLOW § 1](../EVENT_FLOW.md#1-the-channel-receives-and-filters)
+- **Setup:** two graph runs of their own, each on a fresh temp DB, `getContacts` answered with nobody and `updateUser` naming the husband `1000` `userTypeRegular`: (1) the documented default, `telegram.answer_groups` `false`; (2) `telegram.answer_groups=true`. Each run's fake client names chat `900` — a supergroup in the first, a basic group in the second.
+- **Action:** the fake client injects one `messageText` from `1000` into chat `900` — `message_id` `1901` in the first run and `1902` in the second, both dated `1700000000`.
+- **Assert:**
+  - log: run (1) has one `Debug` line `group answering is off chat=900 msg=1901` with `chat_type=supergroup` and `telegram.answer_groups`; run (2) has no drop line at any level
+  - metrics: run (1) `tg_messages_received_total{status="filtered"} += 1` and `tg_messages_received_total{status="accepted"} += 0`; run (2) `tg_messages_received_total{status="accepted"} += 1` and `tg_messages_received_total{status="filtered"} += 0`
+  - db: run (1) no row in `conversation_messages` for `900`/`1901`; run (2) one row for `chat_id=900` and `message_id` `1902`, which is the published event the writer stored
+
 ## Notes
 
-- Three quoted lines carry the catalog's own ellipsis: `sender type not known yet … sender={u}`,
-  `filter drop — sender is not a regular user … user_type={kind}` and `contact removed …`. A runner matches the quoted
-  fragments byte-for-byte plus the placeholder bindings, never a tail the catalog does not spell out.
+- Three quoted lines carry the catalog's own ellipsis — `sender type not known yet … sender={u}`, `filter drop — sender is
+  not a regular user … user_type={kind}`, `contact removed …` — matched byte-for-byte plus the bindings, never a tail.
 - A drop is one log line — `Debug` for the access, kind and media checks, `Trace` for outgoing, non-text and duplicate.
   The self-sent, backlog and cap refusals are quoted only by their reason or `DropReason`, so those cases assert the
   count, the `filtered` delta and the absence of a reply instead of wording the catalog does not give.
-- RULE-CHAT-12 (groups behind an explicit `telegram.*` setting) is `planned`: its cases arrive with the phase that
-  ships a caller, per the catalog's rule that it covers implemented behaviour only.
 - A terminal `channel_connection_fail` stops the process with exit `2` (RUNTIME § Exit codes), which no `drive=graph`
   run has; E2E-CHAT-07 asserts the failure, and the exit code belongs to the live pages.

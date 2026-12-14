@@ -1,5 +1,5 @@
 /** @file channel_management.hpp ChannelManagement — the contacts, the block list, the profile, a chat's messages, the
-    account's own files and its membership of a chat, over the session's requests */
+    account's own files, its membership of a chat and a member's status there, over the session's requests */
 
 /* Private to channel_tg. The guard is hand-written: llvm-header-guard derives guards from include/ paths, which a
    header outside include/ does not have. */
@@ -60,11 +60,13 @@ public:
        `updateFile` the read side's downloads are. `telemetry` is how a completed transfer's bytes reach
        `media_transfer_bytes`. `max_image_bytes` is the cap the session already downloads an image under
        (`media.max_image_bytes`), so a profile photo and a transfer's image kind are checked against the same number a
-       photo send is; `max_file_bytes` is the generic cap, `media.max_file_bytes`. */
+       photo send is; `max_file_bytes` is the generic cap, `media.max_file_bytes`. `owner` is the husband's user id — the
+       member a moderation never names — and `self` answers the account's own id, which `getChatMember` asks by: the
+       channel's roster holds it, and a session that has not reported it yet answers 0. */
     ChannelManagement(std::shared_ptr<ConfirmationGate> gate, send_fn send, clock_fn clock,
                       std::shared_ptr<PendingQueries> slots, std::shared_ptr<PendingDownloads> downloads,
                       std::shared_ptr<core::ITelemetry> telemetry, std::uint64_t max_image_bytes,
-                      std::uint64_t max_file_bytes);
+                      std::uint64_t max_file_bytes, core::UserId owner, std::function<core::UserId()> self);
     ChannelManagement(const ChannelManagement&) = delete;
     ChannelManagement& operator=(const ChannelManagement&) = delete;
 
@@ -135,6 +137,9 @@ public:
 
     [[nodiscard]] aw::tpl::threading::tasks::Task<core::ManagementResponse>
     create_supergroup_chat(core::CreateSupergroupCommand call) override;
+
+    [[nodiscard]] aw::tpl::threading::tasks::Task<core::ManagementResponse>
+    set_member_status(core::SetChatMemberStatusCommand call) override;
 
     /* The session is gone — stopped, or destroyed without a stop: no further request is sent by this half. Its waiting
        slots are the channel's to fail, because both halves wait in the same table. Idempotent. */
@@ -223,6 +228,12 @@ private:
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<management_answer, core::Error>>
     create_supergroup(core::TraceId trace_id, std::string title, bool is_channel);
 
+    /* A chat's member status (RULE-ACCESS-08): the owner is never the member, the account must administer the chat, and
+       only then is the one `setChatMemberStatus` sent — a refusal logs the chat, the member and the operation and buys no
+       request. */
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<management_answer, core::Error>>
+    moderate(core::TraceId trace_id, core::ChatId chat_id, core::UserId user_id, core::MemberModeration moderation);
+
     std::shared_ptr<ConfirmationGate> gate_;
     std::shared_ptr<PendingQueries> slots_;
     /* The session's one table of file completions, shared with the read side (queries/pending_downloads.hpp). */
@@ -237,6 +248,10 @@ private:
     std::uint64_t max_image_bytes_ = 0;
     /* The generic transfer cap (`media.max_file_bytes`): the largest file one transfer reads or sends. */
     std::uint64_t max_file_bytes_ = 0;
+    /* The husband's user id, the one member a moderation refuses, and the account's own id, which the administrator
+       check names. */
+    core::UserId owner_ = 0;
+    std::function<core::UserId()> self_;
 };
 
 } // namespace aw::smlq_sfw::channel_tg

@@ -70,6 +70,10 @@ struct TelegramConfig {
     RateLimit message_rate{2.0, 1.0 / 3.0};
     /* Process-wide ceiling on every throttled outbound TDLib request (messages, typing, read receipts): 20 a minute. */
     RateLimit outbound_rate{20.0, 20.0 / 60.0};
+    /* Whether a message in a group or a channel is answered at all. Off by default: a reply in a group is a broadcast,
+       never an accident (RULE-CHAT-12). It opens answering only — a management operation is the owner's command
+       whatever it says. Restart-only on a reload: the filter's rules are cut when the channel is built. */
+    bool answer_groups = false;
 };
 
 /** Parses a proxy share link: tg://proxy?…, tg://socks?…, or the same paths under https://t.me/. The error names the

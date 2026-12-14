@@ -237,8 +237,12 @@ TEST_CASE("channel_tg: chat and sender types come from TDLib, never from the id"
         f.feed_unannounced(-300, kHusband, "hi");
         REQUIRE(f.published().empty());
         REQUIRE(f.telemetry->received() == std::vector<ReceiveStatus>(3, ReceiveStatus::filtered));
-        REQUIRE(logs.line_containing(spdlog::level::debug, "not a private chat chat=-200 msg=")
+        /* A group is its own named drop while answering there is off (RULE-CHAT-12); a secret chat is simply not
+           answered. Both lines name the type TDLib gave the chat. */
+        REQUIRE(logs.line_containing(spdlog::level::debug, "group answering is off chat=-200 msg=")
                     .contains("chat_type=supergroup"));
+        REQUIRE(logs.line_containing(spdlog::level::debug, "not a private chat chat=-300 msg=")
+                    .contains("chat_type=secret"));
     }
     SECTION("a chat TDLib has not named is dropped until updateNewChat says it is private") {
         Fixture f;
@@ -274,6 +278,38 @@ TEST_CASE("channel_tg: chat and sender types come from TDLib, never from the id"
         REQUIRE(logs.line_containing(spdlog::level::debug, "sender type not known yet").contains("sender=77"));
         f.know_user(77);
         REQUIRE(f.feed_accepts(k, 77, "hi"));
+    }
+}
+
+/* A reply in a group is a broadcast: it happens only when the operator says so, and the setting is off by default.
+   The group is one TDLib kind for a supergroup and its channel, and the message goes through every later check —
+   sender, media, backlog, dedupe — as a private chat's does. */
+TEST_CASE("channel_tg: a group is answered only when telegram.answer_groups is on",
+          "[channel_tg][filter][RULE-CHAT-12][log]") {
+    constexpr std::int64_t kGroupChat = -200;
+
+    SECTION("off by default: a group message is a named drop and nothing is published") {
+        LogCapture logs;
+        Fixture f;
+        f.authorize();
+        f.know_chat(kGroupChat, td_api::make_object<td_api::chatTypeSupergroup>());
+        f.feed_unannounced(kGroupChat, kHusband, "hi");
+        REQUIRE(f.published().empty());
+        REQUIRE(f.telemetry->received() == std::vector<ReceiveStatus>{ReceiveStatus::filtered});
+        const auto line = logs.line_containing(spdlog::level::debug, "group answering is off");
+        REQUIRE(line.contains("chat_type=supergroup"));
+        REQUIRE(line.contains("telegram.answer_groups"));
+    }
+    SECTION("on: the husband's group message is published like a private chat's") {
+        TelegramConfig config = husband_config();
+        config.answer_groups = true;
+        Fixture f{config};
+        f.authorize();
+        f.know_chat(kGroupChat, td_api::make_object<td_api::chatTypeBasicGroup>());
+        REQUIRE(f.feed_accepts(kGroupChat, kHusband, "hi"));
+        REQUIRE(f.published().at(0).message.chat_id == kGroupChat);
+        /* The switch opens the chat: the next message is answered too, by the same rules as a private chat's. */
+        REQUIRE(f.feed_accepts(kGroupChat, kHusband, "still there"));
     }
 }
 

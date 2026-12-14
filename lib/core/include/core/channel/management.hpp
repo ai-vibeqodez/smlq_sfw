@@ -210,6 +210,35 @@ struct CreateSupergroupCommand {
     bool is_channel = false;
 };
 
+/* ----- a chat's members: the status one person holds there, muted or banned, and never a message ----- */
+
+/* What a moderation does to one member of a chat: a mute is a restricted membership that keeps them in the chat and bars
+   them from writing, and a ban removes them and bars them from coming back. Telegram's own two status objects, both
+   permanent until the owner lifts them — the command carries no clock. */
+enum class MemberModeration : std::uint8_t { mute, ban };
+
+/* The one spelling of each moderation, for a log line: it is never a metric label, because `group_ops_total` already has
+   the operation. */
+[[nodiscard]] constexpr std::string_view member_moderation_name(MemberModeration moderation) noexcept {
+    switch (moderation) {
+    case MemberModeration::mute:
+        return "mute";
+    case MemberModeration::ban:
+        return "ban";
+    }
+    return "unknown";
+}
+
+/* Mutes or bans one member of the chat the command names. Destructive — it takes a person out of a chat, or out of
+   writing in one — so the second confirmation. The chat is the target, whose id is the row's and the scope the account
+   must administer; the member is the command's own argument, named by a user id, and their name, username or a message
+   of theirs is in no row and no line. */
+struct SetChatMemberStatusCommand {
+    ManagementCommand command;
+    UserId user_id{};
+    MemberModeration moderation = MemberModeration::mute;
+};
+
 /* The contract every management operation obeys, and the seam the owner's command handler and a tool hold. One method
    per operation arrives with the phase that ships it, each a typed command of its own, so a caller cannot name an
    operation the interface does not have and cannot forget the confirmation of one that needs it. The channel is the
@@ -333,6 +362,12 @@ public:
     /* Creates a supergroup or a channel. Destructive and confirmed for the same reason. */
     [[nodiscard]] virtual aw::tpl::threading::tasks::Task<ManagementResponse>
     create_supergroup_chat(CreateSupergroupCommand call) = 0;
+
+    /* Mutes or bans one member of the chat the command names. Destructive, so the second confirmation, and the channel
+       refuses a moderation the owner's own rule or the chat's administration withholds: the owner is never moderated,
+       and the account must administer the chat. Both refusals are `invalid_operation` before any request. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<ManagementResponse>
+    set_member_status(SetChatMemberStatusCommand call) = 0;
 };
 
 } // namespace aw::smlq_sfw::core

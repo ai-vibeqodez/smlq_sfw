@@ -86,11 +86,13 @@ enum class RequestKind : std::uint8_t {
     management_download, /* downloadFile */
     /* The Groups phase's four and the search that finds the chat one of them names, likewise coroutine-answered: a
        membership call names one chat, and the title and the invitees of a creation ride in the request alone. */
-    join_chat,           /* joinChat */
-    leave_chat,          /* leaveChat */
-    create_basic_group,  /* createNewBasicGroupChat */
-    create_supergroup,   /* createNewSupergroupChat */
-    search_public_chats, /* searchPublicChats — the read that finds a public chat to join */
+    join_chat,             /* joinChat */
+    leave_chat,            /* leaveChat */
+    create_basic_group,    /* createNewBasicGroupChat */
+    create_supergroup,     /* createNewSupergroupChat */
+    search_public_chats,   /* searchPublicChats — the read that finds a public chat to join */
+    get_chat_member,       /* getChatMember — the account's own status, before a moderation */
+    set_chat_member_status /* setChatMemberStatus */
 };
 
 struct PendingRequest {
@@ -206,6 +208,10 @@ struct PendingRequest {
         return "createNewSupergroupChat";
     case RequestKind::search_public_chats:
         return "searchPublicChats";
+    case RequestKind::get_chat_member:
+        return "getChatMember";
+    case RequestKind::set_chat_member_status:
+        return "setChatMemberStatus";
     }
     return "unknown";
 }
@@ -267,6 +273,7 @@ struct PendingRequest {
     case RequestKind::get_user:
     case RequestKind::get_contacts:
     case RequestKind::search_public_chats:
+    case RequestKind::get_chat_member:
         return core::ErrorCode::channel_query_fail;
     /* A management write is a change of Telegram's state, so a refusal is the operation's own failure: the audit row
        records this code and the caller reads it. */
@@ -287,6 +294,7 @@ struct PendingRequest {
     case RequestKind::leave_chat:
     case RequestKind::create_basic_group:
     case RequestKind::create_supergroup:
+    case RequestKind::set_chat_member_status:
         return core::ErrorCode::channel_send_fail;
     /* A transfer's refusal is neither a query's nor a send's: it has the transfer's own code, and the operation's row
        records it. */

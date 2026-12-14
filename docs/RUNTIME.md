@@ -179,10 +179,10 @@ Every label value is a fixed enum:
   mood and the query text never become a label;
 - `management_ops_total{op="add_contact|delete_contacts|import_contacts|block|unblock|set_username|set_bio|set_profile_photo|upload_media|download_media",status="applied|refused|denied|failed"}`,
   `message_ops_total{op="pin_message|delete_messages|edit_message_text|forward_messages|send_message",status="applied|refused|denied|failed"}`
-  and `group_ops_total{op="join_chat|leave_chat|create_basic_group_chat|create_supergroup_chat",status="applied|refused|denied|failed"}`
+  and `group_ops_total{op="join_chat|leave_chat|create_basic_group_chat|create_supergroup_chat|set_chat_member_status",status="applied|refused|denied|failed"}`
   with `management_latency_seconds{op}` spanning all three — the one owner-command path, its account operations (the two
-  file transfers included), a chat's messages and the account's memberships as three families, by the operation's bounded
-  label and answer; its target's id, a chat's title and the command's arguments never become a label, and
+  file transfers included), a chat's messages, and the Groups phase's five — the account's memberships and a member's
+  status — as three families, by the operation's bounded label and answer; its target's id, a chat's title and the command's arguments never become a label, and
   `group_membership_changes_total`, `permission_denied_total`, `flood_wait_total`, `confirmation_expiry_total` and
   `media_transfer_bytes{direction="upload|download"}` carry none but their own bounded direction;
 - `brain_messages_dropped_total{reason="lane_full|inflight"}`;
@@ -395,23 +395,25 @@ reaches either ([Event flow § The deferred turn](EVENT_FLOW.md#the-deferred-tur
 
 `management_ops_total{op,status}`, `message_ops_total{op,status}` and `group_ops_total{op,status}` count the
 owner-command path's answers, split by operation family: the account's own — contacts, the block list, the profile and the
-two file transfers — a chat's messages, and the account's memberships, so a dashboard reads how many deletes without a
-filter over operations that cannot delete anything. The statuses are the same four:
+two file transfers — a chat's messages, and the Groups phase's five — the account's memberships and a member's status — so
+a dashboard reads how many deletes without a filter over operations that cannot delete anything. The statuses are the same four:
 `applied` (the operation ran and Telegram took it), `refused` (the confirmation, the channel's throttle, the command's
 chat scope or its own fields stopped it before anything ran), `denied` (the sender is not the owner) and `failed` (the
-operation or its audit row failed). `management_latency_seconds{op}` spans both families: the operation's own time,
+operation or its audit row failed). `management_latency_seconds{op}` spans all three families: the operation's own time,
 from the audit claim to its answer, and a refused, denied or replayed call reports nothing there. A replay of a recorded
 idempotency key moves no counter: the operation ran once, and its answer is the row's. `permission_denied_total` counts
-the denials, `flood_wait_total` the server's flood waits the channel honoured and `confirmation_expiry_total` the nonces
-that lapsed unused — none carries an id, a text or a delay. A confirmation nobody repeats is never consumed, so an
+the refusals for want of permission — a command from anybody but the owner, and a moderation the owner's own rule or the
+chat's administration withholds — `flood_wait_total` the server's flood waits the channel honoured and
+`confirmation_expiry_total` the nonces that lapsed unused — none carries an id, a text or a delay. A confirmation nobody repeats is never consumed, so an
 expiry is counted when the next confirmation's opening sweeps the row, which is the moment it is observable at all.
 `media_transfer_bytes{direction}` is the bytes one of the two file transfers moved — an upload's checked file, a
 download's completed bytes — counted once per completed transfer and never by the file: its path, its kind and
 Telegram's handle are in no label. A transfer is bounded before it moves: the file's declared kind picks the cap —
 `media.max_file_bytes`, and `media.max_image_bytes` for an image — so a file over it is refused before the upload request
-and before the download starts, and a refused or failed transfer moves nothing here. `group_membership_changes_total` is the one count of what the membership family applied — a join, a leave, or a group or
+and before the download starts, and a refused or failed transfer moves nothing here. `group_membership_changes_total` is the one count of what the four memberships applied — a join, a leave, or a group or
 a channel the account made — so a dashboard answers "how often did it change chats" without summing four series; a
-refused, denied or replayed call moves nothing. A join the chat's administration declines is a failed operation under
+refused, denied or replayed call moves nothing, and a member's status moves nothing either, because it changes who may
+speak in a chat and not which chats the account is in. A join the chat's administration declines is a failed operation under
 `permission_denied` (106) and counts as no membership. The claim, the confirmation's 300 s expiry and the audit row's columns are
 [Memory § The management audit](MEMORY.md#the-management-audit).
 

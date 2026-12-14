@@ -7,17 +7,29 @@
 
 namespace aw::smlq_sfw::channel_tg {
 
-std::optional<DropReason> decide(const InboundFacts& facts, const MediaRules& rules) {
+std::optional<DropReason> decide(const InboundFacts& facts, const FilterRules& rules) {
     /* Our own messages echo back as updateNewMessage; one from another TDLib session or device is still the account
        itself talking, not somebody to answer. */
     if (facts.is_outgoing) return DropReason::outgoing;
     if (facts.is_self) return DropReason::self_sent;
 
     /* A chat is what TDLib said it is in updateNewChat, which it guarantees to send before the chat id appears in
-       any message; a chat it has not named is dropped, never guessed at from the id. Only a private chat is
-       answered: a reply in a group or a channel is a broadcast, and a secret chat is not Alpha 1's scope. */
+       any message; a chat it has not named is dropped, never guessed at from the id. A private chat is answered; a
+       group or a channel — one kind to TDLib, a supergroup being either — is answered only when the operator opened
+       it, because a reply there is a broadcast and never an accident (RULE-CHAT-12). A secret chat is not a scope this
+       build answers, whatever the setting says. */
     if (!facts.chat_kind) return DropReason::chat_unknown;
-    if (*facts.chat_kind != ChatKind::private_chat) return DropReason::not_private;
+    switch (*facts.chat_kind) {
+    case ChatKind::private_chat:
+        break;
+    case ChatKind::basic_group:
+    case ChatKind::supergroup:
+        if (!rules.answer_groups) return DropReason::group_answering_off;
+        break;
+    case ChatKind::secret:
+    case ChatKind::unknown:
+        return DropReason::not_private;
+    }
 
     /* Default-deny: only a user sender that is the husband or a loaded contact passes. The husband is in the set
        from construction, so the filter is never open while contacts load. */

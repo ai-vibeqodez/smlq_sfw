@@ -121,6 +121,15 @@ back as bytes (`getFile` with the `downloadFile` it starts), bounded by the medi
 every operation, and counted in `media_transfer_bytes{direction}` — the bytes never ride the bus and never reach Brain
 ([Event flow § The owner command](EVENT_FLOW.md#the-owner-command), [RULE-ACCESS-08](DOMAIN_RULES.md)).
 
+**Groups** — she works with groups and channels on the same owner command: `join_chat` and `leave_chat` on the one word,
+`create_basic_group_chat` and `create_supergroup_chat` behind the confirmation — a creation's row naming `chat:0`, the id
+Telegram assigns — and a public chat found first through `search_public_chats`; a member is muted or banned with
+`set_chat_member_status`, confirmed like every destructive call and refused for the husband or for a chat the account does
+not administer before any request. A group's message is answered only behind `telegram.answer_groups` (off by default), so
+a broadcast is never an accident; the five are counted in `group_ops_total{op,status}` and the four memberships in
+`group_membership_changes_total` ([Event flow § The owner command](EVENT_FLOW.md#the-owner-command),
+[RULE-ACCESS-08](DOMAIN_RULES.md), [RULE-CHAT-12](DOMAIN_RULES.md#chat--which-inbound-messages-are-answered)).
+
 The flow is [Event flow](EVENT_FLOW.md), the reply's request and acceptance are the [LLM reply contract](LLM.md#the-reply-contract), and the rules are cataloged by `RULE-*` ID in [DOMAIN_RULES.md](DOMAIN_RULES.md). A delivered phase's plan is removed once its lasting decisions have a home in `docs/`: the bounded prompt and the conversation store now live in [MEMORY.md](MEMORY.md), Recall's embeddings and semantic section in [MEMORY.md § Recall](MEMORY.md#recall), the facts' store, extraction and prompt section in [MEMORY.md § Facts](MEMORY.md#facts), History import's command and cursor in [MEMORY.md § History import](MEMORY.md#history-import), Personality's profile, engine and typos in [MEMORY.md § Personality](MEMORY.md#personality), Live reload's watcher, reloadable set and thread in [RUNTIME § Live reload](RUNTIME.md#live-reload) and [CONFIGURATION § What a reload applies](CONFIGURATION.md#what-a-reload-applies), Mood's state, engine, proposal and prompt section in [MEMORY.md § Mood](MEMORY.md#mood), Initiative's policy, intent and turn in [Event flow § The proactive turn](EVENT_FLOW.md#the-proactive-turn) and [CONFIGURATION § Keys](CONFIGURATION.md#keys), and Presence's activity state, sleep gate and deferred queue in [Event flow § The deferred turn](EVENT_FLOW.md#the-deferred-turn), [MEMORY § Schema](MEMORY.md#schema) and [CONFIGURATION § Keys](CONFIGURATION.md#keys), Hearing's transcription client, transcript field and fallback in [LLM § Hearing: the speech client](LLM.md#hearing-the-speech-client) and [MEMORY § Prompt](MEMORY.md#prompt), and Seeing's describer, description field and fallback in [LLM § Seeing: the describer](LLM.md#seeing-the-describer), [MEMORY § Prompt](MEMORY.md#prompt) and [RULE-CHAT-14](DOMAIN_RULES.md#chat--which-inbound-messages-are-answered), Live replies' stream, cuts and
 delivery in [LLM § Streaming](LLM.md#streaming) and [Event flow § A reply sent while it is
 written](EVENT_FLOW.md#a-reply-sent-while-it-is-written), and Tools' loop, exposure, retrieval and notes in [Event flow §
@@ -133,7 +142,9 @@ and [§ Drawing: the photo](LLM.md#drawing-the-photo), and Voice's synthesizer, 
 Web's allowlisted ingestion, chunks and prompt section in [Event flow § A web document](EVENT_FLOW.md#a-web-document)
 and [MEMORY § Prompt](MEMORY.md#prompt), and Contacts' seam, nonce and rows in [Event flow § The owner
 command](EVENT_FLOW.md#the-owner-command) and [MEMORY § The management audit](MEMORY.md#the-management-audit), and Messages' five message operations and two file
-transfers and Groups' membership operations in [Event flow § The owner command](EVENT_FLOW.md#the-owner-command).
+transfers and Groups' membership operations, its member status and the group-answering switch in [Event flow § The owner
+command](EVENT_FLOW.md#the-owner-command), [RULE-CHAT-12](DOMAIN_RULES.md#chat--which-inbound-messages-are-answered) and
+[CONFIGURATION § Keys](CONFIGURATION.md#keys).
 
 ## Planned phases
 
@@ -142,7 +153,6 @@ Each phase is one release: one major feature, its tests, its docs, and the remov
 | # | Phase | Release delivers |
 |---|---|---|
 | 1 | [MCP](../todo/mvp_mcp.md) | configured MCP servers contribute tools without MCP details reaching Brain |
-| 4 | [Groups](../todo/mvp_groups.md) | groups and channels she joins and moderates |
 | — | [Release](../todo/mvp_release.md) | the production deployment of all of it |
 
 Presence landed before Tools, so the tool loop and the live-reply chunks are stages of the one pipeline the deferred

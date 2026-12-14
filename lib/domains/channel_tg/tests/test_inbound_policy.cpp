@@ -20,8 +20,8 @@ namespace core = aw::smlq_sfw::core;
 using ctg::ChatKind;
 using ctg::decide;
 using ctg::DropReason;
+using ctg::FilterRules;
 using ctg::InboundFacts;
-using ctg::MediaRules;
 using ctg::SenderKind;
 
 constexpr std::int64_t kBoundary = 1000;
@@ -29,8 +29,9 @@ constexpr std::int64_t kBoundary = 1000;
 /* The media section as an operator configures it: a transcriber named, vision on and the two documented caps. */
 constexpr std::uint64_t kMaxFileBytes = std::uint64_t{20} * 1024U * 1024U;
 
-MediaRules media_rules() {
-    return {.transcriber = true,
+FilterRules filter_rules() {
+    return {.answer_groups = false,
+            .transcriber = true,
             .max_file_bytes = kMaxFileBytes,
             .voice_max_seconds = 300,
             .vision = true,
@@ -82,10 +83,10 @@ InboundFacts passing_image() {
     return facts;
 }
 
-/* One way to break the facts per check, in the filter's order: each breaks exactly one check. Two pairs write one
-    field (chat_kind: chat_unknown / not_private; sender_kind: sender_unknown / not_regular), which the order
-    section below accounts for. The two media branches' reasons are pinned by their own sections below, because they
-    change the facts' shape rather than one field. */
+/* One way to break the facts per check, in the filter's order: each breaks exactly one check. A triplet writes one
+    field (chat_kind: chat_unknown / not_private / group_answering_off; sender_kind: sender_unknown / not_regular),
+    which the order section below accounts for. The two media branches' reasons are pinned by their own sections below,
+    because they change the facts' shape rather than one field. */
 struct Break {
     DropReason reason;
     void (*break_it)(InboundFacts&);
@@ -96,6 +97,7 @@ constexpr std::array kBreaks{
     Break{DropReason::self_sent, [](InboundFacts& f) { f.is_self = true; }},
     Break{DropReason::chat_unknown, [](InboundFacts& f) { f.chat_kind = std::nullopt; }},
     Break{DropReason::not_private, [](InboundFacts& f) { f.chat_kind = ChatKind::secret; }},
+    Break{DropReason::group_answering_off, [](InboundFacts& f) { f.chat_kind = ChatKind::basic_group; }},
     Break{DropReason::non_user_sender, [](InboundFacts& f) { f.user_sender = false; }},
     Break{DropReason::sender_unknown, [](InboundFacts& f) { f.sender_kind = std::nullopt; }},
     Break{DropReason::not_regular, [](InboundFacts& f) { f.sender_kind = SenderKind::bot; }},
@@ -105,7 +107,7 @@ constexpr std::array kBreaks{
     Break{DropReason::backlog, [](InboundFacts& f) { --f.date; }},
     Break{DropReason::duplicate, [](InboundFacts& f) { f.duplicate = true; }},
 };
-static_assert(kBreaks.size() == 12);
+static_assert(kBreaks.size() == 13);
 
 /* The passing facts with the one check that names `reason` broken. */
 InboundFacts broken(DropReason reason) {
@@ -120,8 +122,8 @@ InboundFacts broken(DropReason reason) {
 
 TEST_CASE("inbound_policy: the first failing check names the drop, in the filter's fixed order",
           "[channel_tg][unit][RULE-CHAT-01][RULE-CHAT-02][RULE-CHAT-03][RULE-CHAT-04][RULE-CHAT-05][RULE-CHAT-06]"
-          "[RULE-CHAT-09][RULE-CHAT-10][RULE-CHAT-13][RULE-CHAT-14]") {
-    const auto rules = media_rules();
+          "[RULE-CHAT-09][RULE-CHAT-10][RULE-CHAT-12][RULE-CHAT-13][RULE-CHAT-14]") {
+    const auto rules = filter_rules();
 
     SECTION("every check passes: nothing to drop") {
         CHECK(decide(passing_facts(), rules) == std::nullopt);
@@ -137,6 +139,9 @@ TEST_CASE("inbound_policy: the first failing check names the drop, in the filter
     }
     SECTION("not a private chat") {
         CHECK(decide(broken(DropReason::not_private), rules) == DropReason::not_private);
+    }
+    SECTION("a group with the answering switch off") {
+        CHECK(decide(broken(DropReason::group_answering_off), rules) == DropReason::group_answering_off);
     }
     SECTION("non-user sender") {
         CHECK(decide(broken(DropReason::non_user_sender), rules) == DropReason::non_user_sender);
@@ -179,6 +184,33 @@ TEST_CASE("inbound_policy: the first failing check names the drop, in the filter
         }
     }
 
+    /* The group branch: a group or a channel is a named drop until the operator opens answering, then every later
+       check applies to it as it does to a private chat. A secret chat stays out of scope whatever the setting says. */
+    SECTION("a group is a named drop while the answering switch is off") {
+        auto off = filter_rules();
+        for (const auto kind : {ChatKind::basic_group, ChatKind::supergroup}) {
+            auto facts = passing_facts();
+            facts.chat_kind = kind;
+            CHECK(decide(facts, off) == DropReason::group_answering_off);
+        }
+    }
+    SECTION("a group is answered once the operator opened it") {
+        auto open = filter_rules();
+        open.answer_groups = true;
+        for (const auto kind : {ChatKind::basic_group, ChatKind::supergroup}) {
+            auto facts = passing_facts();
+            facts.chat_kind = kind;
+            CHECK(decide(facts, open) == std::nullopt);
+        }
+    }
+    SECTION("a secret chat is not answered whatever the setting says") {
+        auto open = filter_rules();
+        open.answer_groups = true;
+        auto facts = passing_facts();
+        facts.chat_kind = ChatKind::secret;
+        CHECK(decide(facts, open) == DropReason::not_private);
+    }
+
     /* The two media branches, each in its own order: a message with no text and a voice note, or an image, from the
        husband passes; each later check of a branch is reached by a message that passed the earlier ones. */
     SECTION("a voice note from the husband passes when a transcriber is configured") {
@@ -191,7 +223,7 @@ TEST_CASE("inbound_policy: the first failing check names the drop, in the filter
     }
     SECTION("no transcriber is a name, not an apology") {
         auto facts = passing_voice();
-        auto off = media_rules();
+        auto off = filter_rules();
         off.transcriber = false;
         CHECK(decide(facts, off) == DropReason::media_disabled);
     }
@@ -249,13 +281,13 @@ TEST_CASE("inbound_policy: the first failing check names the drop, in the filter
     SECTION("a contact's image passes once the operator opted in") {
         auto facts = passing_image();
         facts.husband = false;
-        auto opted_in = media_rules();
+        auto opted_in = filter_rules();
         opted_in.analyse_contacts = true;
         CHECK(decide(facts, opted_in) == std::nullopt);
     }
     SECTION("vision off is a name, not an apology") {
         auto facts = passing_image();
-        auto off = media_rules();
+        auto off = filter_rules();
         off.vision = false;
         CHECK(decide(facts, off) == DropReason::vision_disabled);
     }
@@ -281,7 +313,7 @@ TEST_CASE("inbound_policy: the first failing check names the drop, in the filter
 
 TEST_CASE("inbound_policy: a message dated at the boundary passes and one a second before is backlog",
           "[channel_tg][unit][RULE-CHAT-08]") {
-    const auto rules = media_rules();
+    const auto rules = filter_rules();
     auto facts = passing_facts();
     const auto boundary = kBoundary - ctg::kBacklogToleranceSec;
 

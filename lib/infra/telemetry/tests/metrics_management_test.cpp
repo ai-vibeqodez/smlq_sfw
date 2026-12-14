@@ -48,6 +48,7 @@ TEST_CASE("telemetry: the management families exist at zero and follow their cal
         REQUIRE(has(text, R"(group_ops_total{op="leave_chat",status="refused"} 0)"));
         REQUIRE(has(text, R"(group_ops_total{op="create_basic_group_chat",status="denied"} 0)"));
         REQUIRE(has(text, R"(group_ops_total{op="create_supergroup_chat",status="failed"} 0)"));
+        REQUIRE(has(text, R"(group_ops_total{op="set_chat_member_status",status="refused"} 0)"));
         REQUIRE(has(text, R"(management_latency_seconds_count{op="join_chat"} 0)"));
         /* Nothing of the membership family is counted as the account's own operation or as a message. */
         REQUIRE_FALSE(has(text, R"(management_ops_total{op="join_chat")"));

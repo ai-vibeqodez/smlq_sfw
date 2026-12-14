@@ -44,6 +44,7 @@ enum class ManagementOp : std::uint8_t {
     leave_chat,
     create_basic_group_chat,
     create_supergroup_chat,
+    set_chat_member_status,
 };
 
 /* Every operation this build has, in the enum's own order: the audit store reads a stored row's name back through this
@@ -67,7 +68,8 @@ inline constexpr std::array kManagementOps{ManagementOp::add_contact,
                                            ManagementOp::join_chat,
                                            ManagementOp::leave_chat,
                                            ManagementOp::create_basic_group_chat,
-                                           ManagementOp::create_supergroup_chat};
+                                           ManagementOp::create_supergroup_chat,
+                                           ManagementOp::set_chat_member_status};
 
 /* The one spelling of each operation, shared by the metric label, the audit row and a log line. */
 [[nodiscard]] constexpr std::string_view management_op_name(ManagementOp op) noexcept {
@@ -110,6 +112,8 @@ inline constexpr std::array kManagementOps{ManagementOp::add_contact,
         return "create_basic_group_chat";
     case ManagementOp::create_supergroup_chat:
         return "create_supergroup_chat";
+    case ManagementOp::set_chat_member_status:
+        return "set_chat_member_status";
     }
     return "unknown";
 }
@@ -140,26 +144,29 @@ inline constexpr std::array kManagementOps{ManagementOp::add_contact,
     case ManagementOp::leave_chat:
     case ManagementOp::create_basic_group_chat:
     case ManagementOp::create_supergroup_chat:
+    case ManagementOp::set_chat_member_status:
         return false;
     }
     return false;
 }
 
-/* Whether an operation changes which chats the account is in: the Groups phase's four, which have their own counter
-   family (`group_ops_total`) and move the membership count once they apply. A join and a leave name one chat; a creation
-   names none until Telegram has made it. */
+/* Whether an operation works on a group: the Groups phase's four membership changes and the member status. All of them
+   have their own counter family (`group_ops_total`) and draw the named chat's quota, and the four memberships move the
+   membership count once they apply. A join and a leave name one chat; a creation names none until Telegram has made it;
+   a moderation names the chat it acts in. */
 [[nodiscard]] constexpr bool is_group_op(ManagementOp op) noexcept {
     return op == ManagementOp::join_chat || op == ManagementOp::leave_chat ||
-           op == ManagementOp::create_basic_group_chat || op == ManagementOp::create_supergroup_chat;
+           op == ManagementOp::create_basic_group_chat || op == ManagementOp::create_supergroup_chat ||
+           op == ManagementOp::set_chat_member_status;
 }
 
 /* Whether an operation needs the second explicit confirmation: the destructive ones — a contact list's removal, an
    import that writes a whole list, a chat's message deleted, rewritten or forwarded elsewhere, a group or a channel
-   created with the owner as its head — and the privileged ones — the account's block list and its own profile. Adding a
-   contact, pinning a message, sending one, the two file transfers and a join or a leave are neither: each is the owner's
-   own reversible write — a membership Telegram lets the account leave again — so the owner command alone is the
-   confirmation. The default is the refusing one, so an operation a later phase adds without deciding here is confirmed
-   rather than executed on one word. */
+   created with the owner as its head, a member muted or banned — and the privileged ones — the account's block list and
+   its own profile. Adding a contact, pinning a message, sending one, the two file transfers and a join or a leave are
+   neither: each is the owner's own reversible write — a membership Telegram lets the account leave again — so the owner
+   command alone is the confirmation. The default is the refusing one, so an operation a later phase adds without
+   deciding here is confirmed rather than executed on one word. */
 [[nodiscard]] constexpr bool requires_confirmation(ManagementOp op) noexcept {
     switch (op) {
     case ManagementOp::add_contact:
@@ -182,6 +189,7 @@ inline constexpr std::array kManagementOps{ManagementOp::add_contact,
     case ManagementOp::forward_messages:
     case ManagementOp::create_basic_group_chat:
     case ManagementOp::create_supergroup_chat:
+    case ManagementOp::set_chat_member_status:
         return true;
     }
     return true;

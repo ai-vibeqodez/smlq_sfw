@@ -807,8 +807,8 @@ tables are the channel's own — it asks `core::IAuditStore` and never `IMemoryS
   rather than repeated. A refused or denied call claims nothing, so the owner's corrected attempt with the same key
   still runs.
 - **The second step.** A destructive or privileged operation — deleting contacts, an import, the block list, a profile
-  change, a message of a chat deleted, rewritten or forwarded, and a group or a channel created — is requested first: the
-  call without a nonce stores
+  change, a message of a chat deleted, rewritten or forwarded, a group or a channel created, and a member muted or
+  banned — is requested first: the call without a nonce stores
   one in `pending_confirmations` and answers `confirmation_required` (107) with it. The nonce is 16 hexadecimal characters from the channel's trace-id source,
   lives `kConfirmationTtl` = 300 s from `created_at`, and is deleted by the call that consumes it, so the same command
   cannot execute twice. The deletion is one predicate over the nonce, the operation and the target the row was opened

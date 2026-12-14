@@ -19,7 +19,7 @@ deleting the marker and regenerating this page in the same commit, so the row go
 | `token_budget.hpp` | `lib/domains/brain/src/prompt/token_budget.hpp:15` | a byte estimate, not a tokenizer | a SentencePiece model if the budget ever binds. |
 | `turn_pipeline.cpp` | `lib/domains/brain/src/turn/turn_pipeline.cpp:194` | a deferred image reads as typed text to the morning turn and both tails | a kind on the queue's row |
 | `turn_pipeline_reply.cpp` | `lib/domains/brain/src/turn/turn_pipeline_reply.cpp:32` | the delivery loop polls the chunker every 10 ms | a wake-up from the stream's thread if that ever shows |
-| `tg_channel.cpp` | `lib/domains/channel_tg/src/channel/tg_channel.cpp:75` | the system wall clock | a seam only if a test must move a confirmation past its expiry here. |
+| `tg_channel.cpp` | `lib/domains/channel_tg/src/channel/tg_channel.cpp:76` | the system wall clock | a seam only if a test must move a confirmation past its expiry here. |
 | `tg_channel_auth.cpp` | `lib/domains/channel_tg/src/channel/tg_channel_auth.cpp:264` | TDLib and the tty keep their own copies | mlock/PR_SET_DUMPABLE if a core dump enters scope. |
 | `tg_channel_factory.hpp` | `lib/domains/channel_tg/src/channel/tg_channel_factory.hpp:42` | 3 s is a fixed value | a telegram.* setting only if an operator must tune the stop timeout. |
 | `tg_channel_impl.hpp` | `lib/domains/channel_tg/src/channel/tg_channel_impl.hpp:103` | no send is queued, so a third part in the burst window is lost | queue it if a feature needs more. |

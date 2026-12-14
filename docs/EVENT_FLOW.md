@@ -9,7 +9,8 @@ them are one turn.
 
 **TgChannel** receives a TDLib update and filters it:
 
-- a private chat, by `updateNewChat`, and a regular sender, by `updateUser` — never the id's sign (`RULE-CHAT-03/04`);
+- a private chat — or a group or a channel, once `telegram.answer_groups` opens it (`RULE-CHAT-12`) — by
+  `updateNewChat`, and a regular sender, by `updateUser` — never the id's sign (`RULE-CHAT-03/04`);
 - the husband plus the contacts Telegram names;
 - text — or the husband's voice note (`RULE-CHAT-13`), under the media caps and only with a transcriber configured;
 - an image (`RULE-CHAT-14`): his photo, sticker or video-note thumbnail under the image cap and only with vision on —
@@ -31,7 +32,7 @@ to `aw::tobus::InProcessBus`.
 
 `received_at` is the message's TDLib `date` (UTC) and `sender_user_id` is always a regular user, because the filter in
 step 1 has already dropped everything else — so the message carries no `is_self` / `is_private_chat` flag: a published
-message is from a person in a private chat and not self-sent by construction, and it is either text or one of the
+message is from a person in a private chat, or in a group the operator opened, and not self-sent by construction, and it is either text or one of the
 media the delivered rules admit.
 
 `attachment` is that medium, carried as Telegram's file handle (`file_id`), its session-independent `unique_id` and
@@ -430,8 +431,8 @@ the operation runs, its outcome is written into the claimed row (`applied`, or `
 and the answer is the same status. A store that cannot claim, consume or finish answers the operation `failed` with the
 store's code — a destructive call never looks applied past an audit it could not write. The operation's own time is
 `management_latency_seconds{op}`, its answer is `management_ops_total{op,status}` — or `message_ops_total{op,status}` for
-one of the five message operations, which the same gate answers, or `group_ops_total{op,status}` for one of the four
-membership operations — and a replay moves neither. A confirmation nobody
+one of the five message operations, which the same gate answers, or `group_ops_total{op,status}` for one of the five
+group operations — the four memberships and a member's status — and a replay moves neither. A confirmation nobody
 repeats is never consumed, so its lapse is counted where it becomes visible: `confirmation_expiry_total` moves by the
 rows the next confirmation's opening swept.
 
@@ -497,6 +498,16 @@ the chat's administration declined — or one a guard bot must still approve —
 permission the account did not have, and it counts as no membership. The four are counted in
 `group_ops_total{op,status}` and move `group_membership_changes_total` once each — on the applied operation and never on
 a replay — and neither counts the search below.
+
+A chat's member status is the Groups phase's fifth operation: `set_chat_member_status`, one `setChatMemberStatus` — a
+`chatMemberStatusRestricted` with no right to write for a mute, a `chatMemberStatusBanned` for a ban, each with no date,
+so until the owner lifts it — and destructive like a creation, so confirmed. The chat is the row's target and the member
+is the command's own argument; before the request the channel asks `getChatMember` for its own status there and refuses
+with `invalid_operation` when it is neither the creator nor an administrator, and it refuses the owner as a member without
+asking anything. Both refusals move `permission_denied_total`, and their line names the chat, the member, the operation and
+the rule's name; the applied line names the first three. The operation counts in `group_ops_total{op,status}`, draws the
+chat's quota and the method's budget, and moves no membership count — it changes who may speak in a chat, not which chats
+the account is in.
 
 A public chat is found before one is joined: `search_public_chats` is the seam's one read for it, one `searchPublicChats`
 over Telegram's public directory with no type filter, then one `getChat` per id, at most `channel::kMaxSearchedChats` of
