@@ -167,6 +167,12 @@ void TgChannel::handle_request_success(const PendingRequest& request, td_api::Ob
     case RequestKind::upload_media:
     case RequestKind::download_file_info:
     case RequestKind::management_download:
+    /* The groups', and the public search that precedes a join: answered into the slot table, never applied here. */
+    case RequestKind::join_chat:
+    case RequestKind::leave_chat:
+    case RequestKind::create_basic_group:
+    case RequestKind::create_supergroup:
+    case RequestKind::search_public_chats:
         break;
     case RequestKind::proxy_add:
         if (const auto* added = expect<td_api::addedProxy>(result, request)) {

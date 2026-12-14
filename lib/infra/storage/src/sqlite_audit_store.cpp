@@ -52,13 +52,10 @@ constexpr const char* kConsumeConfirmation =
     "DELETE FROM pending_confirmations WHERE nonce = ? AND operation = ? AND target_type = ? AND target_id = ? AND "
     "expires_at > ?";
 
-constexpr std::array kOperations{core::ManagementOp::add_contact,     core::ManagementOp::delete_contacts,
-                                 core::ManagementOp::import_contacts, core::ManagementOp::block,
-                                 core::ManagementOp::unblock,         core::ManagementOp::set_username,
-                                 core::ManagementOp::set_bio,         core::ManagementOp::set_profile_photo};
-
 std::optional<core::ManagementOp> operation_of(std::string_view name) {
-    for (const auto op : kOperations) {
+    /* Every operation the build has, from core's own list: a row of any operation reads back, so a retried key answers
+       from its record whoever wrote it. */
+    for (const auto op : core::kManagementOps) {
         if (core::management_op_name(op) == name) return op;
     }
     return std::nullopt;

@@ -45,10 +45,10 @@ private:
 
 /* One operation's claim: a destructive contact removal, the confirmation nonce consumed, pending until its outcome
    is written. */
-core::AuditRecord draft(std::string key) {
+core::AuditRecord draft(std::string key, core::ManagementOp op = core::ManagementOp::delete_contacts) {
     return core::AuditRecord{.trace_id = testing::trace(),
                              .actor = 42,
-                             .op = core::ManagementOp::delete_contacts,
+                             .op = op,
                              .target = {.kind = core::ManagementTarget::Kind::user, .id = 555},
                              .idempotency_key = std::move(key),
                              .confirmation_id = "0123456789abcdef",
@@ -144,6 +144,32 @@ TEST_CASE("storage: a management operation is claimed once and its outcome writt
     sqlite3* raw = testing::open_raw(scratch.path());
     REQUIRE(row_count(raw, "management_audit") == 1);
     sqlite3_close(raw);
+}
+
+/* Every operation a phase ships reads back as itself: the store's names are core's own list, so a row of an operation
+   the enum has but the store's table forgot would be unreadable — and a retried key of it could not answer from its
+   record at all. */
+TEST_CASE("storage: a row of every operation reads back as that operation", "[storage]") {
+    ScratchStore scratch{"operations"};
+    auto telemetry = std::make_shared<testing::RecordingTelemetry>();
+    auto store = storage::create_audit_store(scratch.path(), telemetry);
+    REQUIRE(store);
+
+    std::size_t index = 0;
+    for (const auto op : core::kManagementOps) {
+        const auto key = "cmd:" + std::to_string(index++);
+        auto claimed = (*store)->claim(draft(key, op)).result();
+        REQUIRE(claimed);
+        REQUIRE_FALSE(claimed->has_value());
+    }
+    index = 0;
+    for (const auto op : core::kManagementOps) {
+        auto found = (*store)->find(testing::trace(), "cmd:" + std::to_string(index++)).result();
+        REQUIRE(found);
+        REQUIRE(found->has_value());
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access) — the two REQUIREs above are the check; Catch2's macro is opaque
+        REQUIRE(found->value().op == op);
+    }
 }
 
 /* A confirmation is open only inside its 300 s and only for the step it was opened for: the row is deleted by the call

@@ -3,13 +3,13 @@
 
 #include "management/channel_management.hpp"
 
+#include "management/answers.hpp"
 #include "management/value_checks.hpp"
 
 #include "outbound/outbound_photo.hpp"
 #include "queries/chat_meta.hpp"
 
 #include "core/error.hpp"
-#include "telemetry/logger.hpp"
 
 #include <fmt/core.h>
 
@@ -17,41 +17,12 @@
 #include <expected>
 #include <utility>
 
-namespace tel = aw::smlq_sfw::telemetry;
-
 namespace aw::smlq_sfw::channel_tg {
 
 namespace {
 
 namespace tasks = aw::tpl::threading::tasks;
 namespace channel = aw::smlq_sfw::core::channel;
-
-/* The one type an answer is read as: a request has a returning type of its own, and anything else is a protocol
-   surprise this class refuses rather than casts. */
-template <typename Result>
-[[nodiscard]] const Result* as_result(const td_api::Object& object) {
-    if (object.get_id() != Result::ID) return nullptr;
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast) — TDLib has no RTTI
-    return &static_cast<const Result&>(object);
-}
-
-/* One failed read, and its one log line: the trace, the request and the code — never a phone number, a name or an
-   answer's text. A write's failure is logged by the command path that answers for it, so it does not come here. */
-[[nodiscard]] std::unexpected<core::Error> read_failed(RequestKind kind, core::Error error) {
-    tel::Error("channel_tg: management read failed trace_id={} request={} error_code={} ({}): {}", error.trace_id,
-               request_name(kind), static_cast<int>(error.code), error.code_name(), error.message);
-    return std::unexpected(std::move(error));
-}
-
-/* An answer of the wrong type is a protocol surprise, under the code the request means: a read's query failure, a
-   write's own. */
-[[nodiscard]] core::Error shape_error(RequestKind kind, const core::TraceId& trace_id, const td_api::Object& object,
-                                      std::int32_t expected) {
-    return core::Error{
-        request_error_code(kind),
-        fmt::format("{} answered with result_id={} instead of {}", request_name(kind), object.get_id(), expected),
-        trace_id};
-}
 
 /* A failure the session's slot table settled by itself — a deadline, a session that ended — carries the table's own
    `channel_query_fail`. For a write that is the wrong name: the operation did not happen, which is its own failure code,

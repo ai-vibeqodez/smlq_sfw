@@ -146,9 +146,16 @@ void Telemetry::tool_lookup(core::ToolLookupStatus status) {
 }
 
 void Telemetry::management_op(core::ManagementOp op, core::ManagementStatus status) {
-    /* One series per family: a message operation is counted where its own dashboard reads it, never in both. */
-    auto& family = core::is_message_op(op) ? impl_->message_ops : impl_->management_ops;
-    family.at(static_cast<std::size_t>(op)).at(static_cast<std::size_t>(status))->Increment();
+    /* One series per family: an operation is counted where its own dashboard reads it, never in two. */
+    const auto op_index = static_cast<std::size_t>(op);
+    const auto status_index = static_cast<std::size_t>(status);
+    if (core::is_message_op(op)) {
+        impl_->message_ops.at(op_index).at(status_index)->Increment();
+    } else if (core::is_group_op(op)) {
+        impl_->group_ops.at(op_index).at(status_index)->Increment();
+    } else {
+        impl_->management_ops.at(op_index).at(status_index)->Increment();
+    }
 }
 
 void Telemetry::observe_management_op(core::ManagementOp op, std::chrono::duration<double> elapsed) {
@@ -169,6 +176,10 @@ void Telemetry::confirmation_expired(std::size_t swept) {
 
 void Telemetry::media_transfer(core::MediaTransferDirection direction, std::uint64_t bytes) {
     impl_->media_transfers.at(static_cast<std::size_t>(direction))->Increment(static_cast<double>(bytes));
+}
+
+void Telemetry::group_membership_change() {
+    impl_->group_membership_changes->Increment();
 }
 
 void Telemetry::set_waiting_chats(std::size_t chats) {

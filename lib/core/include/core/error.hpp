@@ -23,8 +23,9 @@ enum class ErrorCode : std::uint16_t {
     /* A read-only query could not be answered: TDLib refused it, the session was gone before it was sent, or the
        implementation's own deadline passed. The caller is a tool, so the model reads an error result instead. */
     channel_query_fail = 105,
-    /* The one management command path refused a call: the sender is not `telegram.husband_user_id`, so no operation of
-       RULE-ACCESS-08 runs for it. One `Warn`, `permission_denied_total` and no request to Telegram. */
+    /* A management call refused on permission: the sender is not `telegram.husband_user_id`, so no operation of
+       RULE-ACCESS-08 runs for it — one `Warn`, `permission_denied_total` and no request to Telegram — or a membership
+       change the chat's own administration declined, which is the row's code and moves that counter not at all. */
     permission_denied = 106,
     /* A destructive or privileged management operation arrived without its second step. One confirmation is opened and
        answered with its nonce instead — nothing is executed, and the operation's audit row is not claimed until the

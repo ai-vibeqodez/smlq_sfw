@@ -1,6 +1,6 @@
 /** @file value_checks.hpp The values a management command carries, refused before anything is built: the one Warn and
-    `invalid_operation` they share, Telegram's own bounds on a username, a bio and a message's text, and the message ids
-    one operation may name */
+    `invalid_operation` they share, Telegram's own bounds on a username, a bio, a chat's title and a message's text, the
+    message ids one operation may name and the members one creation starts with */
 
 /* Private to channel_tg. The guard is hand-written: llvm-header-guard derives guards from include/ paths, which a
    header outside include/ does not have. */
@@ -107,6 +107,28 @@ namespace aw::smlq_sfw::channel_tg {
     if (size > cap)
         return std::unexpected(fmt::format("the file is {} bytes — a transfer holds at most {}", size, cap));
     return static_cast<std::uint64_t>(size);
+}
+
+/* A chat's title — the new group's or channel's — refused before one TDLib object is built: it must say something and
+   stay inside Telegram's own bound. The title itself is in no answer, no row and no line. */
+[[nodiscard]] inline std::optional<std::string> title_problem(const std::string& title) {
+    if (title.empty()) return std::string{"a chat's title cannot be empty"};
+    if (code_points(title) > core::kMaxChatTitleLength) {
+        return fmt::format("Telegram wants at most {} characters", core::kMaxChatTitleLength);
+    }
+    return std::nullopt;
+}
+
+/* The users one creation starts with: each a real user id, and at most kMaxGroupInvitees of them — a command writes one
+   roster, never a walk of the account's contacts. None is valid: a group of the account's own. */
+[[nodiscard]] inline std::optional<std::string> invitees_problem(const std::vector<core::UserId>& user_ids) {
+    if (user_ids.size() > core::kMaxGroupInvitees) {
+        return fmt::format("{} members — a new group starts with at most {}", user_ids.size(), core::kMaxGroupInvitees);
+    }
+    if (std::ranges::any_of(user_ids, [](core::UserId id) { return id <= 0; })) {
+        return std::string{"a user id is positive"};
+    }
+    return std::nullopt;
 }
 
 /* The message ids one operation names, refused before anything is built: one to kMaxMessageIds of them, each a real

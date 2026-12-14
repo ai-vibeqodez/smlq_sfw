@@ -1,5 +1,5 @@
-/** @file channel_management.hpp ChannelManagement — the contacts, the block list, the profile and a chat's messages over
-    the session's requests */
+/** @file channel_management.hpp ChannelManagement — the contacts, the block list, the profile, a chat's messages, the
+    account's own files and its membership of a chat, over the session's requests */
 
 /* Private to channel_tg. The guard is hand-written: llvm-header-guard derives guards from include/ paths, which a
    header outside include/ does not have. */
@@ -40,9 +40,12 @@ namespace aw::smlq_sfw::channel_tg {
    number goes into one request and into no log line and no audit row, and the profile's, a message's and a file's values
    are refused here first — outside Telegram's bounds, a photo the media cap rejects, a file over the transfer's cap — so a
    value it would not take never leaves either. A message operation acts inside the chat the command came from, which the gate checks before the nonce,
-   and its text is in the request alone. The operations themselves live in two translation units — channel_management.cpp
-   for the account's own, channel_management_messages.cpp for a chat's messages — over the checks both share
-   (management/value_checks.hpp). */
+   and its text is in the request alone. The operations themselves live in four translation units —
+   channel_management.cpp for the account's own, channel_management_messages.cpp for a chat's messages,
+   channel_management_files.cpp for the two transfers and channel_management_groups.cpp for the membership — over the
+   checks they all share (management/value_checks.hpp) and the answers they all read (management/answers.hpp). A
+   membership is the one operation whose target id may be Telegram's to assign: a creation's row names the chat the
+   account was about to make, id 0, and a join answers a pending request as readily as a membership. */
 class ChannelManagement final : public core::IChannelManagement {
 public:
     /* Registers `request` under `slot` and sends it; false when the session cannot send it, which the read answers without
@@ -73,6 +76,9 @@ public:
 
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::vector<core::ContactInfo>, core::Error>>
     get_contacts(core::TraceId trace_id) override;
+
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::vector<core::channel::ChatInfo>, core::Error>>
+    search_public_chats(core::TraceId trace_id, std::string query) override;
 
     [[nodiscard]] aw::tpl::threading::tasks::Task<core::ManagementResponse>
     add_contact(core::AddContactCommand call) override;
@@ -117,6 +123,18 @@ public:
 
     [[nodiscard]] aw::tpl::threading::tasks::Task<core::ManagementResponse>
     download_media(core::DownloadMediaCommand call) override;
+
+    [[nodiscard]] aw::tpl::threading::tasks::Task<core::ManagementResponse>
+    join_chat(core::ManagementCommand call) override;
+
+    [[nodiscard]] aw::tpl::threading::tasks::Task<core::ManagementResponse>
+    leave_chat(core::ManagementCommand call) override;
+
+    [[nodiscard]] aw::tpl::threading::tasks::Task<core::ManagementResponse>
+    create_basic_group_chat(core::CreateBasicGroupCommand call) override;
+
+    [[nodiscard]] aw::tpl::threading::tasks::Task<core::ManagementResponse>
+    create_supergroup_chat(core::CreateSupergroupCommand call) override;
 
     /* The session is gone — stopped, or destroyed without a stop: no further request is sent by this half. Its waiting
        slots are the channel's to fail, because both halves wait in the same table. Idempotent. */
@@ -190,6 +208,20 @@ private:
 
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<core::DownloadedMedia, core::Error>>
     fetch(core::TraceId trace_id, core::FileId file_id, core::channel::MediaKind kind);
+
+    /* The account's membership of a chat (RULE-ACCESS-08): a join and a leave name one chat, and a creation names the
+       chat Telegram is about to make, so its title and its invitees are checked here first and its target stays id 0. */
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<management_answer, core::Error>>
+    join(core::TraceId trace_id, core::ChatId chat_id);
+
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<management_answer, core::Error>>
+    leave(core::TraceId trace_id, core::ChatId chat_id);
+
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<management_answer, core::Error>>
+    create_basic(core::TraceId trace_id, std::string title, std::vector<core::UserId> user_ids);
+
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<management_answer, core::Error>>
+    create_supergroup(core::TraceId trace_id, std::string title, bool is_channel);
 
     std::shared_ptr<ConfirmationGate> gate_;
     std::shared_ptr<PendingQueries> slots_;

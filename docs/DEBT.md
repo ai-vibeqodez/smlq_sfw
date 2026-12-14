@@ -25,7 +25,7 @@ deleting the marker and regenerating this page in the same commit, so the row go
 | `tg_channel_impl.hpp` | `lib/domains/channel_tg/src/channel/tg_channel_impl.hpp:103` | no send is queued, so a third part in the burst window is lost | queue it if a feature needs more. |
 | `tg_channel_media.cpp` | `lib/domains/channel_tg/src/channel/tg_channel_media.cpp:82` | one thumbnail stands for a moving image | frame extraction through a media dependency |
 | `tg_channel_photo.cpp` | `lib/domains/channel_tg/src/channel/tg_channel_photo.cpp:31` | any file a command names is sent | confine the path to image.output_dir when a second producer appears. |
-| `outbound_limiter.hpp` | `lib/domains/channel_tg/src/limits/outbound_limiter.hpp:71` | a fixed budget per method | a telegram.* setting only if an operator must tune it. |
+| `outbound_limiter.hpp` | `lib/domains/channel_tg/src/limits/outbound_limiter.hpp:74` | a fixed budget per method | a telegram.* setting only if an operator must tune it. |
 | `outbound_voice.cpp` | `lib/domains/channel_tg/src/outbound/outbound_voice.cpp:34` | a run killed mid-upload leaves its note in the outbox | sweep the directory at open if crashes ever accumulate them |
 | `pending_downloads.hpp` | `lib/domains/channel_tg/src/queries/pending_downloads.hpp:27` | 30 s is a fixed value | a media.* setting only if an operator must tune it. |
 | `pending_queries.hpp` | `lib/domains/channel_tg/src/queries/pending_queries.hpp:32` | 5 s is a fixed value | a telegram.* setting only if an operator must tune it. |

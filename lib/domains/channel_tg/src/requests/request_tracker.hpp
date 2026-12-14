@@ -84,6 +84,13 @@ enum class RequestKind : std::uint8_t {
     upload_media,        /* preliminaryUploadFile */
     download_file_info,  /* getFile — a transfer's metadata, apart from the read side's `file_info` */
     management_download, /* downloadFile */
+    /* The Groups phase's four and the search that finds the chat one of them names, likewise coroutine-answered: a
+       membership call names one chat, and the title and the invitees of a creation ride in the request alone. */
+    join_chat,           /* joinChat */
+    leave_chat,          /* leaveChat */
+    create_basic_group,  /* createNewBasicGroupChat */
+    create_supergroup,   /* createNewSupergroupChat */
+    search_public_chats, /* searchPublicChats — the read that finds a public chat to join */
 };
 
 struct PendingRequest {
@@ -189,6 +196,16 @@ struct PendingRequest {
         return "getFile";
     case RequestKind::management_download:
         return "downloadFile";
+    case RequestKind::join_chat:
+        return "joinChat";
+    case RequestKind::leave_chat:
+        return "leaveChat";
+    case RequestKind::create_basic_group:
+        return "createNewBasicGroupChat";
+    case RequestKind::create_supergroup:
+        return "createNewSupergroupChat";
+    case RequestKind::search_public_chats:
+        return "searchPublicChats";
     }
     return "unknown";
 }
@@ -249,6 +266,7 @@ struct PendingRequest {
     case RequestKind::download:
     case RequestKind::get_user:
     case RequestKind::get_contacts:
+    case RequestKind::search_public_chats:
         return core::ErrorCode::channel_query_fail;
     /* A management write is a change of Telegram's state, so a refusal is the operation's own failure: the audit row
        records this code and the caller reads it. */
@@ -265,6 +283,10 @@ struct PendingRequest {
     case RequestKind::edit_message_text:
     case RequestKind::forward_messages:
     case RequestKind::management_send:
+    case RequestKind::join_chat:
+    case RequestKind::leave_chat:
+    case RequestKind::create_basic_group:
+    case RequestKind::create_supergroup:
         return core::ErrorCode::channel_send_fail;
     /* A transfer's refusal is neither a query's nor a send's: it has the transfer's own code, and the operation's row
        records it. */

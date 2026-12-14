@@ -80,7 +80,9 @@ TgChannel::TgChannel(std::shared_ptr<aw::tobus::IEventBus> bus, core::TelegramCo
                 return std::chrono::time_point_cast<std::chrono::milliseconds>(std::chrono::system_clock::now());
             },
             core::make_random_trace_id_fn(),
-            [this](core::ManagementOp op) { return outbound_limiter_.allow_management(op); });
+            [this](core::ManagementOp op, core::ChatId chat_id) {
+                return outbound_limiter_.allow_management(op, chat_id);
+            });
         management_ = std::make_shared<ChannelManagement>(
             std::move(gate),
             [this](RequestKind kind, const core::TraceId& trace, std::uint64_t slot,

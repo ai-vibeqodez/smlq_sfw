@@ -116,6 +116,10 @@ public:
        and a download's bytes once the caller has them. A refused or failed transfer moves nothing here, and the file's
        path, its kind and its handle are never a label. */
     virtual void media_transfer(MediaTransferDirection /*direction*/, std::uint64_t /*bytes*/) {}
+    /* One membership change the account applied — a join, a leave, or a group or a channel it created — counted once by the
+       operation that performed it. A refused, denied, failed or replayed call moves nothing, and the chat, the title and
+       the members are never a label. */
+    virtual void group_membership_change() {}
     /* The confirmation nonces the store swept because they lapsed unused — the count is its answer to the open that
        swept them. A nonce nobody repeats is never consumed, so the sweep is the one moment its expiry is visible at
        all; no nonce, operation or target is a label. */

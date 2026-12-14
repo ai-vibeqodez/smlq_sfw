@@ -61,6 +61,7 @@ process, so every case is `drive=process` except the one pass state no double ca
   - metrics: `tool_calls_total` only the build's own tool enum — one value per shipped tool, `find_tools` for Brain's metatool, plus `unknown` — with `ok`, `refused` or `error`
   - metrics: `tool_lookup_total` only `status="ok"`, `status="empty"` or `status="fallback"`
   - metrics: `media_transfer_bytes` only `direction="upload"` or `direction="download"`, and no file handle, path or size is a label
+  - metrics: `group_ops_total` only `op="join_chat|leave_chat|create_basic_group_chat|create_supergroup_chat"` with `status="applied|refused|denied|failed"`, and `group_membership_changes_total` is one bare count — no chat id and no title is a label
   - metrics: no label value anywhere in the text equals the run's chat id or `telegram.husband_user_id`
 
 ### E2E-OBS-05 — Each histogram runs to the bound of its own path and no further

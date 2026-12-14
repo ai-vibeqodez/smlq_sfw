@@ -106,9 +106,12 @@ aw::tpl::threading::tasks::Task<core::ManagementResponse> ConfirmationGate::run(
     if (found->has_value()) co_return replay(trace, **found);
 
     /* The channel's own throttle, once per operation and after the recorded outcome: a retry with a row answers from it
-       without needing a token, and a rate-limited call opens no nonce and claims no row — nothing ran. */
+       without needing a token, and a rate-limited call opens no nonce and claims no row — nothing ran. A group operation
+       spends the chat it names as well as its method's budget; every other operation names no chat (a creation's id is 0
+       until Telegram makes it), so it passes 0. */
     if (throttle_) {
-        if (const auto refusal = throttle_(call.op); refusal.has_value()) {
+        const auto chat_id = core::is_group_op(call.op) ? call.target.id : 0;
+        if (const auto refusal = throttle_(call.op, chat_id); refusal.has_value()) {
             telemetry_->management_op(call.op, core::ManagementStatus::refused);
             tel::Warn("channel: management throttled trace_id={} op={} — {} ({}ms left)", trace, op_name, refusal->gate,
                       refusal->wait.count());

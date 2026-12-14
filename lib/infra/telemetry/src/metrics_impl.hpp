@@ -130,18 +130,22 @@ struct Telemetry::Impl {
     std::array<prometheus::Counter*, kToolNames.size()> tool_scope_refused{};
     /* The retrieval metatool's own family: one series per ranking outcome. */
     std::array<prometheus::Counter*, kToolLookupStatuses.size()> tool_lookups{};
-    /* The management path: two counter families by an operation's bounded label and outcome — the account's own
-       operations and a chat's messages — the operation's own time, the counters with no label: the owner check's
-       refusals, the flood waits honoured and the confirmations that lapsed unused, and the bytes of a file transfer by
-       its direction. */
-    std::array<std::array<prometheus::Counter*, kManagementStatuses.size()>, kOperations.size()> management_ops{};
-    std::array<std::array<prometheus::Counter*, kManagementStatuses.size()>, kOperations.size()> message_ops{};
-    std::array<prometheus::Histogram*, kOperations.size()> management_latency{};
+    /* The management path: three counter families by an operation's bounded label and outcome — the account's own
+       operations, a chat's messages and the Groups phase's membership changes — the operation's own time, the counters
+       with no label: the owner check's refusals, the flood waits honoured and the confirmations that lapsed unused, the
+       bytes of a file transfer by its direction, and the membership changes that were applied. */
+    std::array<std::array<prometheus::Counter*, kManagementStatuses.size()>, core::kManagementOps.size()>
+        management_ops{};
+    std::array<std::array<prometheus::Counter*, kManagementStatuses.size()>, core::kManagementOps.size()> message_ops{};
+    std::array<std::array<prometheus::Counter*, kManagementStatuses.size()>, core::kManagementOps.size()> group_ops{};
+    std::array<prometheus::Histogram*, core::kManagementOps.size()> management_latency{};
     prometheus::Counter* permission_denied = nullptr;
     prometheus::Counter* flood_wait = nullptr;
     prometheus::Counter* confirmation_expiry = nullptr;
     /* One series per transfer direction: the bytes moved, counted once a transfer is over. */
     std::array<prometheus::Counter*, kMediaTransferDirections.size()> media_transfers{};
+    /* One series with no label: the membership changes the account applied, whoever asked which of the four. */
+    prometheus::Counter* group_membership_changes = nullptr;
     /* Declared last: the HTTP server stops first, before anything it reads is destroyed. */
     std::unique_ptr<prometheus::Exposer> exposer;
 };

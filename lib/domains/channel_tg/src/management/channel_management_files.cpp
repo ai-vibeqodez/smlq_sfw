@@ -4,6 +4,7 @@
 
 #include "management/channel_management.hpp"
 
+#include "management/answers.hpp"
 #include "management/value_checks.hpp"
 
 #include "core/error.hpp"
@@ -26,24 +27,6 @@ namespace {
 
 namespace tasks = aw::tpl::threading::tasks;
 namespace channel = aw::smlq_sfw::core::channel;
-
-/* The one type an answer is read as: a request has a returning type of its own, and anything else is a protocol surprise
-   this class refuses rather than casts. */
-template <typename Result>
-[[nodiscard]] const Result* as_result(const td_api::Object& object) {
-    if (object.get_id() != Result::ID) return nullptr;
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast) — TDLib has no RTTI
-    return &static_cast<const Result&>(object);
-}
-
-/* An answer of the wrong type is a protocol surprise, under the request's own failure code. */
-[[nodiscard]] core::Error shape_error(RequestKind kind, const core::TraceId& trace_id, const td_api::Object& object,
-                                      std::int32_t expected) {
-    return core::Error{
-        request_error_code(kind),
-        fmt::format("{} answered with result_id={} instead of {}", request_name(kind), object.get_id(), expected),
-        trace_id};
-}
 
 /* What the declared kind names in TDLib's store: the file type an upload is stored under, so a later send of the same
    file resolves it from the right place. `unknown` never reaches here — the operation refuses it first. */

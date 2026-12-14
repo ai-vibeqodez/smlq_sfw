@@ -18,6 +18,7 @@ aw_smlq_sfw__add_domain(channel_tg
         src/management/channel_management.cpp
         src/management/channel_management_messages.cpp
         src/management/channel_management_files.cpp
+        src/management/channel_management_groups.cpp
         src/queries/chat_meta.cpp
         src/queries/channel_queries.cpp
         src/queries/pending_downloads.cpp
@@ -55,6 +56,7 @@ aw_smlq_sfw__add_domain(channel_tg
         tests/test_management_profile.cpp
         tests/test_management_messages.cpp
         tests/test_management_files.cpp
+        tests/test_management_groups.cpp
         tests/test_shutdown_race.cpp
         tests/test_receive_boundary.cpp
         tests/test_connection.cpp

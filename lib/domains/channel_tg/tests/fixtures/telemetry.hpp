@@ -119,6 +119,15 @@ struct RecordingTelemetry final : aw::smlq_sfw::core::ITelemetry {
         std::scoped_lock lock(m_);
         return transfers_;
     }
+    /* The membership changes the four applied: one count with no label, whatever the operation was. */
+    void group_membership_change() override {
+        std::scoped_lock lock(m_);
+        ++membership_changes_;
+    }
+    [[nodiscard]] std::size_t membership_changes() const {
+        std::scoped_lock lock(m_);
+        return membership_changes_;
+    }
 
 private:
     mutable std::mutex m_;
@@ -134,6 +143,7 @@ private:
     std::size_t flood_waits_ = 0;
     std::size_t confirmation_expiries_ = 0;
     std::vector<std::pair<aw::smlq_sfw::core::MediaTransferDirection, std::uint64_t>> transfers_;
+    std::size_t membership_changes_ = 0;
 };
 
 } // namespace channel_tg_test

@@ -317,7 +317,7 @@ CREATE INDEX pending_confirmations_expiry ON pending_confirmations (expires_at);
   instead of repeating a destructive call. `status` is `pending` from the claim, then `applied` or `failed`, with the
   `ErrorCode` name in `code`; `confirmation_id` is the nonce the confirmed call consumed, and `created_at` is the
   caller's clock at the claim. The columns are the ids and the bounded names only — no phone number, name, message text,
-  username, bio or file path has one ([§ The management audit](#the-management-audit)).
+  username, bio, chat title or file path has one ([§ The management audit](#the-management-audit)).
 - `pending_confirmations` is one open nonce per destructive or privileged operation, the nonce being the key:
   `expires_at` is 300 s after `created_at`, in the fixed-width text form the sweep's index compares, and the row is
   deleted by the call that consumes it or swept by the next confirmation opened after it
@@ -807,7 +807,8 @@ tables are the channel's own — it asks `core::IAuditStore` and never `IMemoryS
   rather than repeated. A refused or denied call claims nothing, so the owner's corrected attempt with the same key
   still runs.
 - **The second step.** A destructive or privileged operation — deleting contacts, an import, the block list, a profile
-  change, and a message of a chat deleted, rewritten or forwarded — is requested first: the call without a nonce stores
+  change, a message of a chat deleted, rewritten or forwarded, and a group or a channel created — is requested first: the
+  call without a nonce stores
   one in `pending_confirmations` and answers `confirmation_required` (107) with it. The nonce is 16 hexadecimal characters from the channel's trace-id source,
   lives `kConfirmationTtl` = 300 s from `created_at`, and is deleted by the call that consumes it, so the same command
   cannot execute twice. The deletion is one predicate over the nonce, the operation and the target the row was opened
@@ -821,7 +822,9 @@ tables are the channel's own — it asks `core::IAuditStore` and never `IMemoryS
   the trace: no phone number, name or message text has a column to be written to, and the store's test pins the column
   set so a phase that adds one adds its redaction in the same commit. The two file transfers are one row of it too: the
   operation, the account's `profile:0` target and the result — a local path, Telegram's handle and the bytes have no
-  column and no line, as a phone number does not.
+  column and no line, as a phone number does not. A creation's target is the chat Telegram is about to make, whose id it
+  assigns when it answers, so that row names `chat:0` — the same honest value an import's list has — and a chat's title
+  and its invitees have no column either.
 - **The channel's only database seam.** Its failures are `management_store_failed` (409) for a statement that could not
   run and `memory_schema_error` (403) for a row this build did not write, each one `Error` line and one
   `sqlite_errors_total{kind}`; an audit the channel could not write answers the operation `failed` instead of letting a

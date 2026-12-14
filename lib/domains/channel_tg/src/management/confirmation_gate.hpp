@@ -40,9 +40,10 @@ using management_answer = std::optional<core::DownloadedMedia>;
 using management_action =
     std::function<aw::tpl::threading::tasks::Task<std::expected<management_answer, core::Error>>()>;
 
-/* The channel's own throttle for one operation (RULE-ACCESS-08): the flood pause and the method's budget. Empty means
-   unthrottled, which only a test passes — the channel always hands over `OutboundLimiter::allow_management`. */
-using throttle_fn = std::function<std::optional<Refusal>(core::ManagementOp)>;
+/* The channel's own throttle for one operation (RULE-ACCESS-08): the flood pause, the method's budget and the quota of
+   the chat the operation names (0 for one that names none). Empty means unthrottled, which only a test passes — the
+   channel always hands over `OutboundLimiter::allow_management`. */
+using throttle_fn = std::function<std::optional<Refusal>(core::ManagementOp, core::ChatId)>;
 
 /* The one path a management operation takes, in this order: the owner check, the idempotency key's recorded outcome, the
    channel's throttle, the confirmation (open on the first call, consumed on the second), the audit claim, the operation,

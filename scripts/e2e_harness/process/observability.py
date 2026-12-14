@@ -67,6 +67,12 @@ def obs_04_labels_are_fixed_enums(sandbox: support.Sandbox) -> None:
                            ("ok", "unavailable", "timeout", "rate_limited", "invalid_response")) for line in llm)
     transfers = [line for line in text.splitlines() if line.startswith("media_transfer_bytes{")]
     assert transfers and all('direction="upload"' in line or 'direction="download"' in line for line in transfers)
+    groups = [line for line in text.splitlines() if line.startswith("group_ops_total{")]
+    assert groups and all(any(f'op="{op}"' in line for op in
+                              ("join_chat", "leave_chat", "create_basic_group_chat", "create_supergroup_chat")) and
+                          any(f'status="{status}"' in line for status in
+                              ("applied", "refused", "denied", "failed")) for line in groups)
+    assert "group_membership_changes_total " in text
     assert "chat_id=" not in text and "user_id=" not in text
 
 

@@ -43,6 +43,16 @@ TEST_CASE("telemetry: the management families exist at zero and follow their cal
         REQUIRE(has(text, R"(management_latency_seconds_count{op="upload_media"} 0)"));
         REQUIRE(has(text, R"(media_transfer_bytes{direction="upload"} 0)"));
         REQUIRE(has(text, R"(media_transfer_bytes{direction="download"} 0)"));
+        /* The Groups phase's four are the third family: their own series, and the shared latency covers them too. */
+        REQUIRE(has(text, R"(group_ops_total{op="join_chat",status="applied"} 0)"));
+        REQUIRE(has(text, R"(group_ops_total{op="leave_chat",status="refused"} 0)"));
+        REQUIRE(has(text, R"(group_ops_total{op="create_basic_group_chat",status="denied"} 0)"));
+        REQUIRE(has(text, R"(group_ops_total{op="create_supergroup_chat",status="failed"} 0)"));
+        REQUIRE(has(text, R"(management_latency_seconds_count{op="join_chat"} 0)"));
+        /* Nothing of the membership family is counted as the account's own operation or as a message. */
+        REQUIRE_FALSE(has(text, R"(management_ops_total{op="join_chat")"));
+        REQUIRE_FALSE(has(text, R"(message_ops_total{op="join_chat")"));
+        REQUIRE(has(text, "group_membership_changes_total 0\n"));
         REQUIRE(has(text, "permission_denied_total 0\n"));
         REQUIRE(has(text, "flood_wait_total 0\n"));
         REQUIRE(has(text, "confirmation_expiry_total 0\n"));
@@ -64,6 +74,10 @@ TEST_CASE("telemetry: the management families exist at zero and follow their cal
         telemetry.media_transfer(core::MediaTransferDirection::upload, 40);
         telemetry.media_transfer(core::MediaTransferDirection::download, 12);
         telemetry.media_transfer(core::MediaTransferDirection::download, 8);
+        telemetry.management_op(core::ManagementOp::join_chat, core::ManagementStatus::applied);
+        telemetry.observe_management_op(core::ManagementOp::join_chat, std::chrono::milliseconds(10));
+        telemetry.group_membership_change();
+        telemetry.group_membership_change();
         const auto text = telemetry.render();
         REQUIRE(has(text, R"(management_ops_total{op="add_contact",status="applied"} 1)"));
         REQUIRE(has(text, R"(management_ops_total{op="delete_contacts",status="refused"} 2)"));
@@ -80,5 +94,10 @@ TEST_CASE("telemetry: the management families exist at zero and follow their cal
         /* The bytes, by direction: the counter's value and never a label. */
         REQUIRE(has(text, R"(media_transfer_bytes{direction="upload"} 40)"));
         REQUIRE(has(text, R"(media_transfer_bytes{direction="download"} 20)"));
+        /* A membership operation moves its family, the shared time, and the label-free count of the changes applied. */
+        REQUIRE(has(text, R"(group_ops_total{op="join_chat",status="applied"} 1)"));
+        REQUIRE(has(text, R"(group_ops_total{op="join_chat",status="refused"} 0)"));
+        REQUIRE(has(text, R"(management_latency_seconds_count{op="join_chat"} 1)"));
+        REQUIRE(has(text, "group_membership_changes_total 2\n"));
     }
 }

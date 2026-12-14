@@ -57,30 +57,34 @@ std::optional<Refusal> OutboundLimiter::allow(std::optional<core::ChatId> chat_i
     const auto t = now();
     if (const auto left = time_left(flood_until_, t)) return Refusal{"flood-wait cooldown", *left};
     if (chat_id) {
-        /* The chat's quota, full on first use. */
-        auto it = chat_buckets_.find(*chat_id);
-        if (it == chat_buckets_.end()) {
-            if (chat_buckets_.size() >= kMaxChatBuckets) chat_buckets_.erase(chat_buckets_.begin());
-            it = chat_buckets_.emplace(*chat_id, TokenBucket(message_rate_, t)).first;
-        }
-        if (const auto wait = it->second.try_acquire(t)) return Refusal{"chat quota", *wait};
+        if (const auto wait = chat_bucket(*chat_id, t).try_acquire(t)) return Refusal{"chat quota", *wait};
     }
     if (const auto wait = outbound_bucket_.try_acquire(t)) return Refusal{"global ceiling", *wait};
     return std::nullopt;
 }
 
-/* The owner-command path's own throttle: the flood pause refuses before the operation is claimed, and each method spends
-   only its own tokens. The flood pause is checked here as well as before a message, because a management operation asks
-   TDLib something the account-wide pause covers too. */
-std::optional<Refusal> OutboundLimiter::allow_management(core::ManagementOp op) {
+/* The owner-command path's own throttle: the flood pause refuses before the operation is claimed, a chat the operation
+   names spends that chat's quota, and each method spends only its own tokens. The flood pause is checked here as well as
+   before a message, because a management operation asks TDLib something the account-wide pause covers too. */
+std::optional<Refusal> OutboundLimiter::allow_management(core::ManagementOp op, core::ChatId chat_id) {
     std::scoped_lock lock(mutex_);
     const auto t = now();
     if (const auto left = time_left(flood_until_, t)) return Refusal{"flood-wait cooldown", *left};
+    if (chat_id > 0) {
+        if (const auto wait = chat_bucket(chat_id, t).try_acquire(t)) return Refusal{"chat quota", *wait};
+    }
     /* The method's budget, full on first use. */
     auto it = op_buckets_.find(op);
     if (it == op_buckets_.end()) it = op_buckets_.emplace(op, TokenBucket(kManagementRate, t)).first;
     if (const auto wait = it->second.try_acquire(t)) return Refusal{"management quota", *wait};
     return std::nullopt;
+}
+
+TokenBucket& OutboundLimiter::chat_bucket(core::ChatId chat_id, std::chrono::steady_clock::time_point t) {
+    auto it = chat_buckets_.find(chat_id);
+    if (it != chat_buckets_.end()) return it->second;
+    if (chat_buckets_.size() >= kMaxChatBuckets) chat_buckets_.erase(chat_buckets_.begin());
+    return chat_buckets_.emplace(chat_id, TokenBucket(message_rate_, t)).first->second;
 }
 
 /* A flood wait throttles the whole account: every outbound request waits for the stated time. A wait already in

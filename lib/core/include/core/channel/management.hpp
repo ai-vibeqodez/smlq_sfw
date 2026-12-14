@@ -1,5 +1,5 @@
-/** @file management.hpp IChannelManagement, the management command's types and the confirmation flow every
-    destructive or privileged operation goes through */
+/** @file management.hpp IChannelManagement, the typed commands every operation takes and the confirmation flow a
+    destructive or privileged one goes through — over the call's own vocabulary, management_command.hpp */
 
 #ifndef CORE_CHANNEL_MANAGEMENT_HPP
 #define CORE_CHANNEL_MANAGEMENT_HPP
@@ -11,6 +11,7 @@
    never a `td_api` type. Brain never calls this seam directly instead of a tool's executor; the tool and the owner's
    command arrive at the same code. */
 
+#include "core/channel/management_command.hpp"
 #include "core/channel/management_transfer.hpp"
 #include "core/channel/message.hpp"
 #include "core/channel/queries.hpp"
@@ -28,202 +29,6 @@
 #include <vector>
 
 namespace aw::smlq_sfw::core {
-
-/* Every operation a management command can carry, listed in the phase that ships it. The values are the `op` label of
-   `management_ops_total` and the `operation` column of an audit row, so a later phase appends its own names and never
-   reorders the ones already stored. A read (`get_user`, `get_chat`, `get_contacts`) changes nothing, so it needs no
-   confirmation and leaves no audit row: it is a method here because it belongs to the same adapter, not because it is
-   an operation. */
-enum class ManagementOp : std::uint8_t {
-    add_contact,
-    delete_contacts,
-    import_contacts,
-    block,
-    unblock,
-    set_username,
-    set_bio,
-    set_profile_photo,
-    pin_message,
-    delete_messages,
-    edit_message_text,
-    forward_messages,
-    send_message,
-    upload_media,
-    download_media,
-};
-
-/* The one spelling of each operation, shared by the metric label, the audit row and a log line. */
-[[nodiscard]] constexpr std::string_view management_op_name(ManagementOp op) noexcept {
-    switch (op) {
-    case ManagementOp::add_contact:
-        return "add_contact";
-    case ManagementOp::delete_contacts:
-        return "delete_contacts";
-    case ManagementOp::import_contacts:
-        return "import_contacts";
-    case ManagementOp::block:
-        return "block";
-    case ManagementOp::unblock:
-        return "unblock";
-    case ManagementOp::set_username:
-        return "set_username";
-    case ManagementOp::set_bio:
-        return "set_bio";
-    case ManagementOp::set_profile_photo:
-        return "set_profile_photo";
-    case ManagementOp::pin_message:
-        return "pin_message";
-    case ManagementOp::delete_messages:
-        return "delete_messages";
-    case ManagementOp::edit_message_text:
-        return "edit_message_text";
-    case ManagementOp::forward_messages:
-        return "forward_messages";
-    case ManagementOp::send_message:
-        return "send_message";
-    case ManagementOp::upload_media:
-        return "upload_media";
-    case ManagementOp::download_media:
-        return "download_media";
-    }
-    return "unknown";
-}
-
-/* Whether an operation acts on a chat's messages rather than on the account's own lists, profile and files. The five are
-   the Messages phase's message half, and the difference is a contract's: each names messages and the chat the owner's
-   command came from, while the account's own operations — the two transfers included — name a user, the profile or a
-   file and no chat at all. */
-[[nodiscard]] constexpr bool is_message_op(ManagementOp op) noexcept {
-    switch (op) {
-    case ManagementOp::pin_message:
-    case ManagementOp::delete_messages:
-    case ManagementOp::edit_message_text:
-    case ManagementOp::forward_messages:
-    case ManagementOp::send_message:
-        return true;
-    case ManagementOp::add_contact:
-    case ManagementOp::delete_contacts:
-    case ManagementOp::import_contacts:
-    case ManagementOp::block:
-    case ManagementOp::unblock:
-    case ManagementOp::set_username:
-    case ManagementOp::set_bio:
-    case ManagementOp::set_profile_photo:
-    case ManagementOp::upload_media:
-    case ManagementOp::download_media:
-        return false;
-    }
-    return false;
-}
-
-/* Whether an operation needs the second explicit confirmation: the destructive ones — a contact list's removal, an
-   import that writes a whole list, a chat's message deleted, rewritten or forwarded elsewhere — and the privileged ones
-   — the account's block list and its own profile. Adding a contact, pinning a message, sending one and the two file
-   transfers are neither: each is the owner's own reversible write, and a download changes nothing at all, so the owner
-   command alone is the confirmation. The default is the refusing one,
-   so an operation a later phase adds without deciding here is confirmed rather than executed on one word. */
-[[nodiscard]] constexpr bool requires_confirmation(ManagementOp op) noexcept {
-    switch (op) {
-    case ManagementOp::add_contact:
-    case ManagementOp::pin_message:
-    case ManagementOp::send_message:
-    case ManagementOp::upload_media:
-    case ManagementOp::download_media:
-        return false;
-    case ManagementOp::delete_contacts:
-    case ManagementOp::import_contacts:
-    case ManagementOp::block:
-    case ManagementOp::unblock:
-    case ManagementOp::set_username:
-    case ManagementOp::set_bio:
-    case ManagementOp::set_profile_photo:
-    case ManagementOp::delete_messages:
-    case ManagementOp::edit_message_text:
-    case ManagementOp::forward_messages:
-        return true;
-    }
-    return true;
-}
-
-/* What an operation acts on: one contact, one chat, or the account's own profile, whose id is 0. The audit row and the
-   metric keep this and no argument: a phone number, a name, a message's text, a file's path and its bytes have no field
-   here. */
-struct ManagementTarget {
-    enum class Kind : std::uint8_t { user, chat, profile };
-    Kind kind = Kind::user;
-    std::int64_t id = 0;
-};
-
-/* The one spelling of each target kind, for the audit row and a log line. */
-[[nodiscard]] constexpr std::string_view management_target_name(ManagementTarget::Kind kind) noexcept {
-    switch (kind) {
-    case ManagementTarget::Kind::user:
-        return "user";
-    case ManagementTarget::Kind::chat:
-        return "chat";
-    case ManagementTarget::Kind::profile:
-        return "profile";
-    }
-    return "unknown";
-}
-
-/* Whether an operation names one user and so needs that user's id before it runs. A bulk import is the exception: it
-   writes a list Telegram resolves, so the target it is asked with is the list itself and its id is 0 — the audit row's
-   honest value, since the command carries no resolved user and the phone numbers in it are not recorded anywhere. */
-[[nodiscard]] constexpr bool needs_target_id(ManagementOp op) noexcept {
-    return op != ManagementOp::import_contacts;
-}
-
-/* What became of one management call, for `management_ops_total{op,status}` and the caller's answer: `applied` = the
-   operation ran and Telegram took it; `refused` = the confirmation or another check stopped it before anything ran;
-   `denied` = the sender is not the owner; `failed` = the operation or its audit row failed. A replay of a recorded
-   key answers the recorded status and moves no counter again — the operation ran once. */
-enum class ManagementStatus : std::uint8_t { applied, refused, denied, failed };
-
-/* The one spelling of each status, shared by the metric label and a log line. */
-[[nodiscard]] constexpr std::string_view management_status_name(ManagementStatus status) noexcept {
-    switch (status) {
-    case ManagementStatus::applied:
-        return "applied";
-    case ManagementStatus::refused:
-        return "refused";
-    case ManagementStatus::denied:
-        return "denied";
-    case ManagementStatus::failed:
-        return "failed";
-    }
-    return "unknown";
-}
-
-/* How long a confirmation nonce stays usable. The owner types the second command minutes after the first, so five
-   minutes is long enough for a person and short enough that a leaked nonce is stale by the next conversation; the
-   expiry is measured on the channel's injected wall clock, never on the store's. */
-inline constexpr std::chrono::seconds kConfirmationTtl{300};
-
-/* The second step of a destructive or privileged operation: the nonce the first call answered with and the instant it
-   stops being usable. One call consumes it, so the same command repeated cannot execute twice. */
-struct Confirmation {
-    std::string nonce;
-    Timestamp expires_at;
-};
-
-/* One management call. `actor` is who asked — a management operation is the owner's alone. `target` is what it acts on,
-   typed and bounded, and `idempotency_key` identifies one command from the owner: an at-least-once retry carrying the
-   same key returns the recorded outcome instead of running the operation again. `confirmation_nonce` is empty on the
-   first call of a destructive or privileged operation and carries the nonce that call answered with on the second; a
-   call that needs none ignores it. `trigger_chat_id` is the chat the owner's command came from: a message operation may
-   act inside that chat only (a forward, whose `target` is the chat its messages land in, reads them from there), and a
-   command naming another chat as the one it acts in is `invalid_operation` before the store is asked anything. It is 0
-   for every operation that is not about a chat's messages. */
-struct ManagementCommand {
-    TraceId trace_id;
-    UserId actor{};
-    ManagementOp op = ManagementOp::add_contact;
-    ManagementTarget target;
-    ChatId trigger_chat_id = 0;
-    std::string idempotency_key;
-    std::string confirmation_nonce;
-};
 
 /* What one call answers its caller: the status, the `ErrorCode` name a refusal or a failure carries (empty for an
    applied operation), and — when a second step is needed — the confirmation to repeat it with; a download also carries
@@ -376,6 +181,35 @@ struct DownloadMediaCommand {
     channel::MediaKind kind = channel::MediaKind::document;
 };
 
+/* ----- the account's membership of a chat: the Groups phase's four, neither a message nor a file ----- */
+
+/* A chat's title as a command gives it — the new group's or channel's, never a message's — checked before anything is
+   built and in no audit row and no log line: the row names the chat Telegram is about to make, and its id is Telegram's
+   to assign. */
+inline constexpr std::size_t kMaxChatTitleLength = 128;
+
+/* How many users one creation may name to start in the new group. Telegram's own groups hold many more, but a command
+   that writes a roster is refused before one TDLib object is built: the members are added one by one, never in hundreds
+   of one call. */
+inline constexpr std::size_t kMaxGroupInvitees = 50;
+
+/* A basic group Telegram makes with the account as its head, and the users who start in it (none for a group of the
+   account's own). Destructive — it creates a chat and puts the owner's name on it — so the second confirmation. The
+   target is the chat Telegram will make, whose id is 0 until it answers (`needs_target_id`). */
+struct CreateBasicGroupCommand {
+    ManagementCommand command;
+    std::string title;
+    std::vector<UserId> user_ids;
+};
+
+/* A supergroup, or the channel a supergroup is: `is_channel` is Telegram's own distinction, and both are one request.
+   Destructive and targetless for the same reason a basic group is. */
+struct CreateSupergroupCommand {
+    ManagementCommand command;
+    std::string title;
+    bool is_channel = false;
+};
+
 /* The contract every management operation obeys, and the seam the owner's command handler and a tool hold. One method
    per operation arrives with the phase that ships it, each a typed command of its own, so a caller cannot name an
    operation the interface does not have and cannot forget the confirmation of one that needs it. The channel is the
@@ -405,6 +239,11 @@ public:
        merged with an earlier one. */
     [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<std::vector<ContactInfo>, Error>>
     get_contacts(TraceId trace_id) = 0;
+
+    /* The public chats whose title or username matches the query, at most channel::kMaxSearchedChats of them: titles and
+       Telegram's metadata, never a message and never a TDLib object. This is how the chat a `join_chat` names is found. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<std::vector<channel::ChatInfo>, Error>>
+    search_public_chats(TraceId trace_id, std::string query) = 0;
 
     /* ----- the writes: the one command path ----- */
 
@@ -476,6 +315,24 @@ public:
        the recorded row and reads the file Telegram holds again rather than transferring it into an answer nobody kept. */
     [[nodiscard]] virtual aw::tpl::threading::tasks::Task<ManagementResponse>
     download_media(DownloadMediaCommand call) = 0;
+
+    /* ----- the account's membership of a chat: the same path, one chat or one new group ----- */
+
+    /* Joins the chat the command names — one Telegram already knows, found through `search_public_chats` first.
+       Reversible, so the owner command alone confirms it; a chat whose administration wants the owner's approval
+       answers a failed operation, not a membership. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<ManagementResponse> join_chat(ManagementCommand call) = 0;
+
+    /* Leaves the chat the command names. Reversible for the same reason: the account can join again. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<ManagementResponse> leave_chat(ManagementCommand call) = 0;
+
+    /* Creates a basic group with the account as its head. Destructive: it needs the second confirmation. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<ManagementResponse>
+    create_basic_group_chat(CreateBasicGroupCommand call) = 0;
+
+    /* Creates a supergroup or a channel. Destructive and confirmed for the same reason. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<ManagementResponse>
+    create_supergroup_chat(CreateSupergroupCommand call) = 0;
 };
 
 } // namespace aw::smlq_sfw::core

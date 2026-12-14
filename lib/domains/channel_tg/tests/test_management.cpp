@@ -135,7 +135,7 @@ public:
 
 private:
     /* The gate always asks a throttle; this one always lets the operation through. */
-    static std::optional<tg::Refusal> no_throttle(core::ManagementOp) { return std::nullopt; }
+    static std::optional<tg::Refusal> no_throttle(core::ManagementOp, core::ChatId) { return std::nullopt; }
 
     std::shared_ptr<testing::FakeAuditStore> store_;
     std::shared_ptr<channel_tg_test::RecordingTelemetry> telemetry_;

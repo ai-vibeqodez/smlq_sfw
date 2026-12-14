@@ -104,6 +104,7 @@ public:
     void flood_wait() override;
     void confirmation_expired(std::size_t swept) override;
     void media_transfer(core::MediaTransferDirection direction, std::uint64_t bytes) override;
+    void group_membership_change() override;
     void set_waiting_chats(std::size_t chats) override;
     void brain_message_dropped(core::BrainDropReason reason) override;
     void memory_save(core::MemoryStatus status) override;

@@ -56,10 +56,13 @@ public:
     [[nodiscard]] FloodWait pause_for(const std::string& tdlib_message);
 
     /* One management operation's turn at the account (RULE-ACCESS-08): the flood pause first — a paused account refuses
-       the operation before it is even claimed — then that method's own budget. Each method has its own, so the two calls
-       of one confirmed operation pass together and a burst of one cannot spend another's; there is no chat quota here,
-       because a management operation acts on a user or the account's own profile, not on a chat. */
-    [[nodiscard]] std::optional<Refusal> allow_management(core::ManagementOp op);
+       the operation before it is even claimed — then that method's own budget, and then, when the operation names one
+       chat (a join or a leave), that chat's quota. Each method has its own budget, so the two calls of one confirmed
+       operation pass together and a burst of one cannot spend another's; a chat's quota is the one a message to it draws
+       (RULE-RATE-03), because joining and leaving one chat is traffic to that chat and a loop of joins must not look like
+       one conversation. `chat_id` is 0 for an operation that names no chat — a contact, the profile, the files and a
+       creation, which has no id until Telegram makes one. */
+    [[nodiscard]] std::optional<Refusal> allow_management(core::ManagementOp op, core::ChatId chat_id = 0);
 
     /* The longest a 429 may silence the bot: Telegram states any number, and one absurd value would block every
        answer for years. An hour of flood wait is already an account in trouble. */
@@ -76,6 +79,10 @@ public:
 
 private:
     [[nodiscard]] std::chrono::steady_clock::time_point now() const;
+
+    /* The chat's quota, full on first use, and past kMaxChatBuckets the smallest id forgotten so the map cannot lean on
+       the allowlist. The caller holds the lock. */
+    [[nodiscard]] TokenBucket& chat_bucket(core::ChatId chat_id, std::chrono::steady_clock::time_point t);
 
     std::function<std::chrono::steady_clock::time_point()> clock_;
     core::RateLimit message_rate_;

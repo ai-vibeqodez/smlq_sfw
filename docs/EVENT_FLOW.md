@@ -415,9 +415,10 @@ status and code, so a retried command — the outcome of a crash or a timeout un
 row still `pending` is a claim whose process did not finish, and the operation is refused with `invalid_operation`
 rather than repeated.
 
-The channel's throttle is asked next, once per operation: the account-wide flood pause of RULE-RATE-06 and the
-operation's own budget (burst 2, one every fifteen seconds) refuse the call with `channel_rate_limit` (103) before a
-nonce is opened or a row claimed — nothing ran, so a retry keeps its key. A 429 the account was told about pauses every
+The channel's throttle is asked next, once per operation: the account-wide flood pause of RULE-RATE-06, the chat's own
+quota when the operation names one (a join or a leave), and the operation's own budget (burst 2, one every fifteen
+seconds) refuse the call with `channel_rate_limit` (103) before a nonce is opened or a row claimed — nothing ran, so a
+retry keeps its key. A 429 the account was told about pauses every
 method and is the one case the operation is recorded for: the call that received it is answered and audited `failed`
 with that code, and no operation is retried before the pause ends.
 
@@ -429,13 +430,14 @@ the operation runs, its outcome is written into the claimed row (`applied`, or `
 and the answer is the same status. A store that cannot claim, consume or finish answers the operation `failed` with the
 store's code — a destructive call never looks applied past an audit it could not write. The operation's own time is
 `management_latency_seconds{op}`, its answer is `management_ops_total{op,status}` — or `message_ops_total{op,status}` for
-one of the five message operations, which the same gate answers — and a replay moves neither. A confirmation nobody
+one of the five message operations, which the same gate answers, or `group_ops_total{op,status}` for one of the four
+membership operations — and a replay moves neither. A confirmation nobody
 repeats is never consumed, so its lapse is counted where it becomes visible: `confirmation_expiry_total` moves by the
 rows the next confirmation's opening swept.
 
-The seam's reads — `get_user`, `get_chat` and `get_contacts` — take no gate step, because nothing changes: each is one
-bounded answer as a `core::ContactInfo` or `core::channel::ChatInfo`, at most `kMaxContacts` of them, with no row and no
-counter. A phone number travels one way only: into the request an add or an import makes. The audit row has no column
+The seam's reads — `get_user`, `get_chat`, `get_contacts` and `search_public_chats` — take no gate step, because nothing
+changes: each is one bounded answer as a `core::ContactInfo` or a `core::channel::ChatInfo`, at most `kMaxContacts` of
+them (one search answers at most `channel::kMaxSearchedChats`), with no row and no counter. A phone number travels one way only: into the request an add or an import makes. The audit row has no column
 for it, the answer reports that the account holds one and never its digits, and no log line names it.
 
 The profile is three operations of the same path: `set_username`, `set_bio` and `set_profile_photo`, one `setUsername`,
@@ -479,6 +481,27 @@ log carry the operation and the account's `profile:0` target, as the profile's t
 and the bytes are in neither, and the two directions are counted in `media_transfer_bytes{direction}`, never by the file.
 A replay of a recorded key answers from its row: the upload stores nothing again, and the download reads the file TDLib
 already holds, because the row keeps a status and not the bytes the first call answered with.
+
+The account's membership of a chat is the Groups phase's four more: `join_chat`, `leave_chat`,
+`create_basic_group_chat` and `create_supergroup_chat`, one `joinChat`, `leaveChat`, `createNewBasicGroupChat` or
+`createNewSupergroupChat` request each, and all four of them in the one `management/` area behind the same gate. A join
+and a leave are the owner's own reversible writes — Telegram lets the account leave what it joined — so the one command
+confirms both, and each row names the chat it acts on. A creation is destructive, because it makes a chat in the owner's
+name, so it is confirmed and its nonce buys one row; its target is the chat Telegram is about to make, whose id is
+Telegram's to assign, so the row records `chat:0` — the honest value, as a bulk import's target records the list it
+writes — and the title and the invitees are the command's own arguments, in the one request and in no row and no line.
+The title is held to Telegram's bound and the roster to `kMaxGroupInvitees` before anything is built, so a value Telegram
+would refuse is `invalid_operation` in the operation's row and never a request. What decides `applied` is Telegram's own
+answer: a join it answers as a membership, or as a request waiting for a moderator, is the operation applied, while one
+the chat's administration declined — or one a guard bot must still approve — is `permission_denied` in the row, the
+permission the account did not have, and it counts as no membership. The four are counted in
+`group_ops_total{op,status}` and move `group_membership_changes_total` once each — on the applied operation and never on
+a replay — and neither counts the search below.
+
+A public chat is found before one is joined: `search_public_chats` is the seam's one read for it, one `searchPublicChats`
+over Telegram's public directory with no type filter, then one `getChat` per id, at most `channel::kMaxSearchedChats` of
+them — so the answer is a bounded list of titles and metadata, never a chat's message and never a TDLib object. It takes
+no gate step, claims no row and moves no counter, because nothing changes.
 
 ## A web document
 
