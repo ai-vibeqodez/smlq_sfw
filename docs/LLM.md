@@ -521,7 +521,7 @@ store for the chat's newest eight messages, each cut to 160 code points and read
 **The engineering.** One side call with the `photo_prompt` schema over an instruction, the brief, the conversation and
 the request: the model writes the two prompts the generator takes — the identity core in every prompt, the scene modules
 the request needs, the mirroring rules applied literally — each cut to the generator's 2,000-code-point bound. The bound
-is the reply's 45 s with one retry and 512 tokens.
+is the reply's 45 s with one retry and 1,024 tokens.
 
 **The picture, the description, the verdict.** The picture is generated from `portrait_v1`, the one template this build
 asks for, with a seed of the client's own per attempt; it is described once under the tool's instruction — an inventory

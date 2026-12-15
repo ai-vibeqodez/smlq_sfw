@@ -196,7 +196,7 @@ TEST_CASE("tools: the husband's photo request is engineered, generated, judged a
     REQUIRE(engineered.response_schema == llm::ResponseSchema::photo_prompt);
     REQUIRE(engineered.bound.has_value());
     const auto bound = engineered.bound.value_or(llm::GenerateBound{});
-    REQUIRE(bound.max_tokens == 512);
+    REQUIRE(bound.max_tokens == 1024);
     REQUIRE(bound.retries == 1);
     const auto& engineering_text = engineered.messages.at(1).content;
     REQUIRE(engineering_text.contains(h.spec->brief));

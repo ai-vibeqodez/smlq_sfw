@@ -25,9 +25,9 @@ namespace {
 namespace llm = aw::smlq_sfw::core::llm;
 using nlohmann::json;
 
-/* The two calls' bounds: the reply's deadline with one retry for the engineering — a prompt is the length of a short
-   reply — and a short one for a two-field verdict; each reserve is what its answer needs. */
-constexpr llm::GenerateBound kEngineerBound{std::chrono::milliseconds{45'000}, 1, 512};
+/* The two calls' bounds: the reply's deadline with one retry for the engineering — two prompt fields can need the
+   reply's whole reserve — and a short one for a two-field verdict; each reserve is what its answer needs. */
+constexpr llm::GenerateBound kEngineerBound{std::chrono::milliseconds{45'000}, 1, 1024};
 constexpr llm::GenerateBound kVerdictBound{std::chrono::milliseconds{20'000}, 1, 64};
 
 /* The most each half of the answer is kept at, in code points: the generator's own bound on a prompt. A model that
