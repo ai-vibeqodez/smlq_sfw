@@ -58,6 +58,8 @@ def cli_13_eval_turn(sandbox: support.Sandbox) -> None:
     payload = json.loads(lines[0][len(RESULT_PREFIX):])
     assert payload["reply"] == SUCCESS, payload
     assert payload["tool_calls"] == [], payload
+    assert payload["tool_call_details"] == [], payload
+    assert payload["tool_results"] == [], payload
     assert payload["state"] == "SEND", payload
     calls = completions()
     assert len(calls) == 1, calls

@@ -26,8 +26,9 @@
 
 namespace aw::smlq_sfw::app {
 
-/* What the eval's one turn asked the model for: the reply's calls, in order, and the usage of the reply generations.
-   The pipeline's own loop decides whether a call runs; this is the GenerateResponse side of that decision. */
+/* What the eval's one turn asked the model for: the reply's calls with their arguments, the distinct tool results the
+   next generation was asked to read, and the usage of the reply generations. The pipeline's own loop decides whether a
+   call runs; this is the GenerateResponse side of that decision. */
 class EvalLlm final : public core::llm::ILLMClient {
 public:
     explicit EvalLlm(std::shared_ptr<core::llm::ILLMClient> inner)
@@ -42,13 +43,15 @@ public:
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::vector<float>, core::Error>>
     rerank(core::llm::RerankRequest request) override;
 
-    [[nodiscard]] std::vector<std::string> tool_calls() const;
+    [[nodiscard]] std::vector<core::ToolCall> calls() const;
+    [[nodiscard]] std::vector<std::string> tool_results() const;
     [[nodiscard]] std::pair<std::int64_t, std::int64_t> tokens() const;
 
 private:
     std::shared_ptr<core::llm::ILLMClient> inner_;
     mutable std::mutex mu_;
-    std::vector<std::string> tool_calls_;
+    std::vector<core::ToolCall> calls_;
+    std::vector<std::string> tool_results_;
     std::int64_t tokens_in_ = 0;
     std::int64_t tokens_out_ = 0;
 };

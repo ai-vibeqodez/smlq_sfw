@@ -47,12 +47,12 @@ either of them together with `--import-history` or `--approve-personality` is re
 
 `--eval-turn` runs one synthetic eval case through the production turn graph with no Telegram session: the graph gets
 a fake channel, an empty read side, an in-memory owner-command half and a temporary SQLite store, and the command
-prints one `EVAL_TURN_RESULT` JSON line (the reply, the model's real tool calls, the checkpoint state and token
-counts), then exits. The pipeline is the one the bot runs; the reply model is configured as usual, while the eval's
-embedding, mood and photo generations are neutral answers. `--temperature` and `--max-tokens` apply to that turn. The
-case path is checked before the graph is built; a malformed case, an unknown tool or a turn that does not finish is
-exit `3`, and the command is refused together with any other operator command. The suite's page describes the case
-format and the two modes ([AI evals](EVALS.md)).
+prints one `EVAL_TURN_RESULT` JSON line (the reply, the model's real tool calls and their arguments, the tool results
+the model was asked to read, the checkpoint state and token counts), then exits. The pipeline is the one the bot runs;
+the reply model is configured as usual, while the eval's embedding, mood and photo generations are neutral answers.
+`--temperature` and `--max-tokens` apply to that turn. The case path is checked before the graph is built; a malformed
+case, an unknown tool or a turn that does not finish is exit `3`, and the command is refused together with any other
+operator command. The suite's page describes the case format and the two modes ([AI evals](EVALS.md)).
 
 Example output:
 

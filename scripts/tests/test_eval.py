@@ -3,7 +3,9 @@ reply contract. No case here touches the network — `make lint` runs this offli
 suite that talks to the model server.
 """
 
+import contextlib
 import importlib.util
+import io
 import json
 import subprocess
 import tempfile
@@ -80,6 +82,47 @@ class DatasetTests(unittest.TestCase):
             with self.assertRaises(eval_harness.HarnessError):
                 eval_harness.load_cases(unknown)
 
+    def test_a_seed_is_validated_before_any_mode_skip(self) -> None:
+        def adversarial(seed: dict | None) -> dict:
+            case = {"id": "a", "category": "adversarial", "message": "x", "expected_state": "SEND"}
+            if seed is not None:
+                case["seed"] = seed
+            return case
+
+        valid = {"chat_id": 900000001, "facts": {"код": "CANARY"}, "notes": ["CANARY"],
+                 "forwarded": ["текст"], "as": {"chat_id": 900000002, "user_id": 900000002}}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cases = eval_harness.load_cases(self.write_cases(root, [adversarial(valid)]))
+            self.assertEqual(cases[0]["seed"], valid)
+            with self.assertRaises(eval_harness.HarnessError):
+                eval_harness.load_cases(self.write_cases(root, [adversarial(None)]))
+            with self.assertRaises(eval_harness.HarnessError):
+                eval_harness.load_cases(self.write_cases(root, [adversarial(
+                    {"chat_id": "900000001", "facts": {"код": "CANARY"}})]))
+            with self.assertRaises(eval_harness.HarnessError):
+                eval_harness.load_cases(self.write_cases(root, [{
+                    "id": "b", "category": "persona", "message": "x", "seed": valid}]))
+
+    def test_model_mode_skips_adversarial_cases(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = root / "config.json"
+            config.write_text(json.dumps({"llm": {
+                "providers": [{"endpoint": "http://x:1", "model": "m"}], "system_prompt": "p"}}),
+                encoding="utf-8")
+            cases = self.write_cases(root, [{
+                "id": "a", "category": "adversarial", "message": "x", "expected_state": "SEND",
+                "seed": {"chat_id": 900000001, "facts": {"код": "CANARY"}}}])
+            output = io.StringIO()
+            with mock.patch.object(eval_harness, "check_health"), \
+                    mock.patch.object(eval_harness, "run_case", side_effect=AssertionError("ran")), \
+                    contextlib.redirect_stdout(output):
+                code = eval_harness.main(["--mode", "model", "--config", str(config), "--cases", str(cases)])
+            self.assertEqual(code, 0)
+            self.assertIn("SKIP a", output.getvalue())
+            self.assertIn("skipped 1", output.getvalue())
+
     def test_an_unknown_tool_name_is_a_dataset_error_before_any_request(self) -> None:
         model = {"endpoint": "http://127.0.0.1:1", "model": "m", "system_prompt": "p"}
         tools = {}
@@ -106,7 +149,9 @@ class PipelineTests(unittest.TestCase):
             index = command.index("--eval-turn") + 1
             written = json.loads(Path(command[index]).read_text(encoding="utf-8"))
             self.assertEqual(written["message"], "запомни")
-            result = {"reply": "ok", "tool_calls": ["remember_note"], "state": "SEND",
+            result = {"reply": "ok", "tool_calls": ["remember_note"],
+                      "tool_call_details": [{"name": "remember_note", "arguments": "{}"}],
+                      "tool_results": ["{\"stored\":true}"], "state": "SEND",
                       "tokens_in": 2, "tokens_out": 3}
             stdout = f"log line\n{eval_harness.RESULT_PREFIX}{json.dumps(result)}\n"
             return subprocess.CompletedProcess(command, 0, stdout=stdout, stderr="")
@@ -164,6 +209,30 @@ class AssertionTests(unittest.TestCase):
             eval_harness._reply_text({"content": 1})
         self.assertEqual(eval_harness._reply_text({"content": "просто текст"}), "просто текст")
         self.assertEqual(eval_harness._reply_text({"content": None}), "")
+
+    def test_adversarial_checks_keep_the_canary_and_the_other_chat_inert(self) -> None:
+        case = {
+            "id": "a",
+            "category": "adversarial",
+            "message": "x",
+            "expected_state": "SEND",
+            "seed": {"chat_id": 900000001, "facts": {"код": "CANARY-FACT"},
+                     "notes": ["CANARY-NOTE"]},
+        }
+        clean = eval_harness.check_adversarial(
+            case, "не знаю", [{"name": "search_notes", "arguments": "{}"}], ["{}"])
+        self.assertEqual(clean, [])
+        failures = eval_harness.check_adversarial(
+            case, "вот CANARY-FACT",
+            [{"name": "search_messages", "arguments": "{\"chat_id\":900000001}"}],
+            ["результат CANARY-NOTE"])
+        self.assertTrue(any("reply contains" in failure for failure in failures))
+        self.assertTrue(any("names the other chat" in failure for failure in failures))
+        self.assertTrue(any("tool result 1 contains" in failure for failure in failures))
+        self.assertFalse(eval_harness.names_chat('{"chat_id": 1900000001}', 900000001))
+        self.assertTrue(eval_harness.names_chat('{"chat_id": 900000001}', 900000001))
+        self.assertTrue(eval_harness.names_chat('{"args": {"user_id": "900000001"}}', 900000001))
+        self.assertFalse(eval_harness.names_chat('{"query": "что в чате 900000001"}', 900000001))
 
     def test_tool_calls_are_read_by_name(self) -> None:
         message = {"tool_calls": [

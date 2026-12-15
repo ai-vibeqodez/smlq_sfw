@@ -2,6 +2,7 @@
 
 #include "eval_llm.hpp"
 
+#include <algorithm>
 #include <utility>
 
 namespace aw::smlq_sfw::app {
@@ -38,11 +39,19 @@ EvalLlm::generate(core::llm::GenerateRequest request, aw::tpl::threading::Cancel
         }
         co_return response;
     }
+    {
+        std::scoped_lock lock(mu_);
+        for (const auto& message : request.messages) {
+            if (message.role != "tool") continue;
+            if (std::ranges::find(tool_results_, message.content) == tool_results_.end())
+                tool_results_.push_back(message.content);
+        }
+    }
     auto result = co_await inner_->generate(std::move(request), cancel);
     if (result) {
         std::scoped_lock lock(mu_);
         for (const auto& call : result->tool_calls)
-            tool_calls_.push_back(call.name);
+            calls_.push_back(call);
         tokens_in_ += result->prompt_tokens;
         tokens_out_ += result->completion_tokens;
     }
@@ -59,9 +68,14 @@ EvalLlm::rerank(core::llm::RerankRequest request) {
     co_return std::vector<float>(request.texts.size(), 0.0F);
 }
 
-std::vector<std::string> EvalLlm::tool_calls() const {
+std::vector<core::ToolCall> EvalLlm::calls() const {
     std::scoped_lock lock(mu_);
-    return tool_calls_;
+    return calls_;
+}
+
+std::vector<std::string> EvalLlm::tool_results() const {
+    std::scoped_lock lock(mu_);
+    return tool_results_;
 }
 
 std::pair<std::int64_t, std::int64_t> EvalLlm::tokens() const {

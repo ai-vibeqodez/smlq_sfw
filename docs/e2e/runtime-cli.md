@@ -179,7 +179,7 @@ TDLib show the exit-2 family, so those legs are an operator checklist.
 - **Setup:** the sandbox's `config.json` with `llm.use_mock=true` and the double's no-marker mapping `chat-completions-success.json`; a one-case JSON file naming the message `привет`; no Telegram session and no database in the sandbox
 - **Action:** run the installed binary with `--config cfg.json --eval-turn case.json --temperature 0.0 --max-tokens 128`
 - **Assert:**
-  - exit: `== 0`, and stdout carries one `EVAL_TURN_RESULT` line whose reply is the double's plain `message.content`, whose tool call list is empty and whose state is `SEND`
+  - exit: `== 0`, and stdout carries one `EVAL_TURN_RESULT` line whose reply is the double's plain `message.content`, whose tool call list, call-detail list and tool-result list are empty and whose state is `SEND`
   - action: the double's request log holds one plain-text completion, with no `response_format` and no `tools`; no TDLib session directory and no configured `storage.path` database exist after the run
 
 ### E2E-CLI-12 — The Compose entry points: the release image read-only with state on volumes, scraped on `0.0.0.0`

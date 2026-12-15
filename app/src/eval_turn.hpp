@@ -5,8 +5,9 @@
 
 /* The headless eval command's whole job: read one case, seed a temporary store with its fixtures, run one turn through
    the real graph with the real tool executor, and report what the turn left — the outbound reply, the model's real
-   tool calls, the checkpoint's state and the reply's token usage. The only collaborators a caller may inject are the
-   model client (the offline test's scripted one), the temperature and the reply's output reserve. */
+   tool calls with their arguments, the tool results replayed to it, the checkpoint's state and the reply's token
+   usage. The only collaborators a caller may inject are the model client (the offline test's scripted one), the
+   temperature and the reply's output reserve. */
 
 #include "core/config.hpp"
 #include "core/error.hpp"
@@ -33,6 +34,9 @@ struct EvalTurnDeps {
 struct EvalTurnResult {
     std::string reply;
     std::vector<std::string> tool_calls;
+    /* The same calls with the arguments the model wrote, plus the results the next generation was asked to read. */
+    std::vector<core::ToolCall> tool_call_details;
+    std::vector<std::string> tool_results;
     /* "CONFIRM" when the turn's checkpoint interrupted a destructive proposal, "SEND" for an ordinary reply. */
     std::string state;
     std::int64_t tokens_in = 0;
