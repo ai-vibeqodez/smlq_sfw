@@ -90,6 +90,16 @@ std::expected<app::TraceCommand, aw::smlq_sfw::core::Error> parse_trace(std::vec
     return app::trace_command(std::span<char*>{argv});
 }
 
+/* eval_turn_command over a synthetic argv, the same way. */
+std::expected<app::EvalTurnCommand, aw::smlq_sfw::core::Error> parse_eval(std::vector<std::string> args) {
+    args.insert(args.begin(), "smlq_sfw");
+    std::vector<char*> argv;
+    argv.reserve(args.size());
+    for (auto& arg : args)
+        argv.push_back(arg.data());
+    return app::eval_turn_command(std::span<char*>{argv});
+}
+
 } // namespace
 
 TEST_CASE("cli: baked build metadata has the documented shape", "[app][cli]") {
@@ -258,6 +268,46 @@ TEST_CASE("cli: the trace commands name one journal query", "[app][cli]") {
           std::vector<std::string>{"--traces", "--limit", "0"}, std::vector<std::string>{"--traces", "--limit", "501"},
           std::vector<std::string>{"--traces", "--limit", "5x"}, std::vector<std::string>{"--traces", "--limit"}}) {
         const auto refused = parse_trace(args);
+        REQUIRE_FALSE(refused.has_value());
+        REQUIRE(refused.error().code == aw::smlq_sfw::core::ErrorCode::config_read_fail);
+    }
+}
+
+/* The headless eval command: one case path, the two sampling values, and the same usage refusals as the other
+   operator commands. */
+TEST_CASE("cli: --eval-turn names one case and its sampling bounds", "[app][cli]") {
+    ScratchCwd cwd;
+    const auto case_path = cwd.dir / "case.json";
+    std::ofstream{case_path} << R"({"message":"привет"})";
+    const std::string file = case_path.string();
+    const auto absent = parse_eval({});
+    REQUIRE(absent.has_value());
+    REQUIRE_FALSE(absent->case_path.has_value());
+    REQUIRE(absent->temperature == 0.0);
+    REQUIRE(absent->max_tokens == 512);
+
+    for (const auto& args :
+         {std::vector<std::string>{"--eval-turn", file}, std::vector<std::string>{"--eval-turn=" + file},
+          std::vector<std::string>{"--config", "x.json", "--eval-turn", file, "--temperature", "0.2", "--max-tokens",
+                                   "64"}}) {
+        const auto parsed = parse_eval(args);
+        REQUIRE(parsed.has_value());
+        REQUIRE(parsed->case_path == std::optional<std::string>{file});
+    }
+    const auto tuned = parse_eval({"--eval-turn", file, "--temperature", "0.2", "--max-tokens", "64"});
+    REQUIRE(tuned->temperature == 0.2);
+    REQUIRE(tuned->max_tokens == 64);
+
+    for (const auto& args :
+         {std::vector<std::string>{"--eval-turn"}, std::vector<std::string>{"--eval-turn="},
+          std::vector<std::string>{"--eval-turn", (cwd.dir / "missing.json").string()},
+          std::vector<std::string>{"--temperature", "0.2"}, std::vector<std::string>{"--max-tokens", "64"},
+          std::vector<std::string>{"--eval-turn", file, "--temperature", "-1"},
+          std::vector<std::string>{"--eval-turn", file, "--temperature", "nan"},
+          std::vector<std::string>{"--eval-turn", file, "--temperature", "0.2x"},
+          std::vector<std::string>{"--eval-turn", file, "--max-tokens", "0"},
+          std::vector<std::string>{"--eval-turn", file, "--max-tokens", "64x"}}) {
+        const auto refused = parse_eval(args);
         REQUIRE_FALSE(refused.has_value());
         REQUIRE(refused.error().code == aw::smlq_sfw::core::ErrorCode::config_read_fail);
     }

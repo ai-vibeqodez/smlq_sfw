@@ -48,7 +48,7 @@ namespace tel = aw::smlq_sfw::telemetry;
 namespace aw::smlq_sfw::app::wiring {
 
 std::expected<std::unique_ptr<Graph>, int> build_graph(const core::Config& config, ChannelFactory channel_factory,
-                                                       const std::shared_ptr<RunState>& state) {
+                                                       const std::shared_ptr<RunState>& state, const GraphDeps& deps) {
     std::shared_ptr<core::ITelemetry> telemetry = std::make_shared<core::ITelemetry>();
     if (config.telemetry_enabled) {
         auto metrics = telemetry::Telemetry::create(config.metrics_bind.str());
@@ -96,13 +96,18 @@ std::expected<std::unique_ptr<Graph>, int> build_graph(const core::Config& confi
     graph->deferred = std::move(*deferred);
 
     /* The debug journal shares the file but not the store's connection: its writer is asynchronous, and a journal it
-       cannot open costs the run its traces and nothing else — a Warn, then the bot runs untraced. */
-    auto trace_writer = infra::storage::create_turn_trace_writer(config.storage.path, graph->telemetry);
-    if (!trace_writer) {
-        tel::Warn("app: turn trace journal unavailable [{}]: {} — running untraced", trace_writer.error().code_name(),
-                  trace_writer.error().message);
+       cannot open costs the run its traces and nothing else — a Warn, then the bot runs untraced. A host that
+       already owns a writer keeps it in place of the file. */
+    if (deps.trace_writer) {
+        graph->trace_writer = deps.trace_writer;
     } else {
-        graph->trace_writer = std::move(*trace_writer);
+        auto trace_writer = infra::storage::create_turn_trace_writer(config.storage.path, graph->telemetry);
+        if (!trace_writer) {
+            tel::Warn("app: turn trace journal unavailable [{}]: {} — running untraced",
+                      trace_writer.error().code_name(), trace_writer.error().message);
+        } else {
+            graph->trace_writer = std::move(*trace_writer);
+        }
     }
 
     /* The management audit and its confirmations live in the same file as the rest of the state. This connection is
@@ -138,44 +143,53 @@ std::expected<std::unique_ptr<Graph>, int> build_graph(const core::Config& confi
         });
 
     /* The reply path: the LLM client is the one collaborator the composition root picks for Brain (it depends on
-       core::llm::ILLMClient, never on libcurl). libcurl failing to start is a configuration fault, not a crash. */
-    auto transport = infra::http::make_curl_transport([] { return std::chrono::steady_clock::now(); });
-    if (!transport) {
-        tel::Critical("app: libcurl could not be initialised");
-        return std::unexpected(kExitConfig);
-    }
-    infra::llm::LlamaClientOptions llm_options;
-    /* The one switch covers both arrays: under the integration profile the double answers completions and embeddings
-       alike, while the configured providers keep naming the real servers. The mock needs no credential, so a key is
-       left behind there rather than handed to a test double. */
-    const auto provider_options = [&config](const core::ProviderConfig& setting) {
-        infra::llm::ProviderOptions provider;
-        provider.name = setting.name;
-        provider.endpoint = config.llm.use_mock ? config.http_mock.endpoint.str() : setting.endpoint;
-        if (!config.llm.use_mock) provider.api_key = platform::SecretString{setting.api_key};
-        provider.model = setting.model;
-        provider.dimension = setting.dimension;
-        provider.daily_token_cap = setting.daily_token_cap;
-        provider.daily_cost_micros = setting.daily_cost_micros;
-        provider.input_cost_micros_per_mtok = setting.input_cost_micros_per_mtok;
-        provider.output_cost_micros_per_mtok = setting.output_cost_micros_per_mtok;
-        return provider;
-    };
-    for (const auto& setting : config.llm.providers)
-        llm_options.providers.push_back(provider_options(setting));
-    for (const auto& setting : config.llm.embedding_providers)
-        llm_options.embedding_providers.push_back(provider_options(setting));
+       core::llm::ILLMClient, never on libcurl). libcurl failing to start is a configuration fault, not a crash. The
+       primary server's address is needed either way, because the describer and the speech family are built beside it. */
+    const auto& reply_setting = config.llm.providers.front();
+    const auto reply_endpoint = config.llm.use_mock ? config.http_mock.endpoint.str() : reply_setting.endpoint;
+    const auto reply_model = reply_setting.model;
     /* The reranker is off under the double: the WireMock profile answers completions and embeddings, and a rerank is
        fail-open anyway, so a mock run simply keeps cosine order without spending a call on a 404. */
-    llm_options.rerank_endpoint = config.llm.use_mock ? std::string{} : config.llm.rerank_endpoint;
-    llm_options.rerank_model = config.llm.rerank_model;
-    const bool rerank_enabled = !llm_options.rerank_endpoint.empty();
-    /* The describer talks to the primary reply server, under the same mock switch: kept before the options move. */
-    const auto reply_endpoint = llm_options.providers.front().endpoint;
-    const auto reply_model = llm_options.providers.front().model;
-    auto llm_client =
-        std::make_shared<infra::llm::LlamaClient>(std::move(transport), std::move(llm_options), 2, graph->telemetry,
-                                                  graph->memory, [] { return std::chrono::system_clock::now(); });
+    const bool rerank_enabled = !(config.llm.use_mock ? std::string{} : config.llm.rerank_endpoint).empty();
+    std::shared_ptr<core::llm::ILLMClient> llm_client;
+    if (deps.llm) {
+        llm_client = deps.llm;
+    } else {
+        auto transport = infra::http::make_curl_transport([] { return std::chrono::steady_clock::now(); });
+        if (!transport) {
+            tel::Critical("app: libcurl could not be initialised");
+            return std::unexpected(kExitConfig);
+        }
+        infra::llm::LlamaClientOptions llm_options;
+        /* The one switch covers both arrays: under the integration profile the double answers completions and
+           embeddings alike, while the configured providers keep naming the real servers. The mock needs no credential,
+           so a key is left behind there rather than handed to a test double. */
+        const auto provider_options = [&config](const core::ProviderConfig& setting) {
+            infra::llm::ProviderOptions provider;
+            provider.name = setting.name;
+            provider.endpoint = config.llm.use_mock ? config.http_mock.endpoint.str() : setting.endpoint;
+            if (!config.llm.use_mock) provider.api_key = platform::SecretString{setting.api_key};
+            provider.model = setting.model;
+            provider.dimension = setting.dimension;
+            provider.daily_token_cap = setting.daily_token_cap;
+            provider.daily_cost_micros = setting.daily_cost_micros;
+            provider.input_cost_micros_per_mtok = setting.input_cost_micros_per_mtok;
+            provider.output_cost_micros_per_mtok = setting.output_cost_micros_per_mtok;
+            return provider;
+        };
+        for (const auto& setting : config.llm.providers)
+            llm_options.providers.push_back(provider_options(setting));
+        for (const auto& setting : config.llm.embedding_providers)
+            llm_options.embedding_providers.push_back(provider_options(setting));
+        llm_options.rerank_endpoint = config.llm.use_mock ? std::string{} : config.llm.rerank_endpoint;
+        llm_options.rerank_model = config.llm.rerank_model;
+        if (deps.llm_temperature) llm_options.temperature = *deps.llm_temperature;
+        if (deps.llm_max_tokens) llm_options.max_tokens = *deps.llm_max_tokens;
+        llm_client =
+            std::make_shared<infra::llm::LlamaClient>(std::move(transport), std::move(llm_options), 2, graph->telemetry,
+                                                      graph->memory, [] { return std::chrono::system_clock::now(); });
+    }
+    if (deps.wrap_llm) llm_client = deps.wrap_llm(std::move(llm_client));
     graph->llm = llm_client;
     /* The system prompt the reply is built on, behind the holder the reload thread writes: one value, so a swap is
        what the next generation reads rather than a second copy nothing updates. */
@@ -345,6 +359,7 @@ std::expected<std::unique_ptr<Graph>, int> build_graph(const core::Config& confi
                                      config.telegram.husband_user_id},
                                     {graph->tts, config.voice.max_chars, config.telegram.husband_user_id},
                                     {graph->mcp, [] { return std::chrono::steady_clock::now(); }}, {parts.management});
+    if (deps.wrap_tools) graph->tools = deps.wrap_tools(std::move(graph->tools));
     auto created = brain::create_orchestrator(
         graph->bus, graph->telemetry, std::move(traced_llm), graph->memory, graph->deferred, graph->tools,
         graph->prompt_source, config.telegram.husband_user_id, config.facts, config.brain, config.proactive,
@@ -353,7 +368,7 @@ std::expected<std::unique_ptr<Graph>, int> build_graph(const core::Config& confi
                                                  above — empty when the feature is off. */
         parts.queries, std::move(transcriber),
         /* Seeing's client, empty when vision is off. */
-        std::move(describer), /*deps*/ {}, rerank_enabled, graph->trace_writer, parts.confirmations);
+        std::move(describer), deps.orchestrator, rerank_enabled, graph->trace_writer, parts.confirmations);
     graph->orchestrator = std::move(created.orchestrator);
     graph->proactive = std::move(created.proactive);
     /* The intake subscribes before anything publishes: the channel's messages and the engine's intents are translated

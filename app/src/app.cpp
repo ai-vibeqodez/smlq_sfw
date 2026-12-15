@@ -9,7 +9,9 @@
 #include "app/personality.hpp"
 #include "app/runtime.hpp"
 #include "app/traces.hpp"
+#include "eval_turn.hpp"
 #include "channel_tg/tg_channel.hpp"
+#include "core/types.hpp"
 #include "telemetry/logger.hpp"
 
 #include <cstddef>
@@ -54,6 +56,7 @@ int run(std::span<char*> argv, ChannelFactory channel_factory) {
         auto import_path = import_history_flag(argv);
         auto approve_path = approve_personality_flag(argv);
         auto trace = trace_command(argv);
+        auto eval_turn = eval_turn_command(argv);
         if (!cfg) {
             tel::Critical("app: config error [{}]: {}", cfg.error().code_name(), cfg.error().message);
             code = kExitConfig;
@@ -68,9 +71,15 @@ int run(std::span<char*> argv, ChannelFactory channel_factory) {
         } else if (!trace) {
             tel::Critical("app: trace error [{}]: {}", trace.error().code_name(), trace.error().message);
             code = kExitConfig;
+        } else if (!eval_turn) {
+            tel::Critical("app: eval error [{}]: {}", eval_turn.error().code_name(), eval_turn.error().message);
+            code = kExitConfig;
         } else if ((trace->list || trace->trace) && (*import_path || *approve_path)) {
             /* One operator command per run: two would have one silently win. */
             tel::Critical("app: --traces/--trace and --import-history/--approve-personality are one run each");
+            code = kExitConfig;
+        } else if (eval_turn->case_path && (trace->list || trace->trace || *import_path || *approve_path)) {
+            tel::Critical("app: --eval-turn is one command per run — it cannot be combined with another command");
             code = kExitConfig;
         } else {
             /* Nothing below needs the secrets: the guard wipes the config's copies once the run is over. */
@@ -85,6 +94,21 @@ int run(std::span<char*> argv, ChannelFactory channel_factory) {
                 /* The approval is its own command: it appends a version and leaves, so the bot is started by the
                    next invocation and reads what was just approved. */
                 code = approve_personality(*cfg, **approve_path);
+            } else if (eval_turn->case_path) {
+                /* The eval command is also its own run: one case, one headless turn, then exit. Its own warnings are
+                   enough on the console; the result line is what the Python harness reads. */
+                telemetry::Logger::SetLevel(core::LogLevel::Warn);
+                EvalTurnDeps deps;
+                deps.temperature = eval_turn->temperature;
+                deps.max_tokens = eval_turn->max_tokens;
+                auto result = run_eval_turn(*cfg, *eval_turn->case_path, deps);
+                if (!result) {
+                    tel::Critical("app: eval error [{}]: {}", result.error().code_name(), result.error().message);
+                    code = kExitFatal;
+                } else {
+                    fmt::print("EVAL_TURN_RESULT {}\n", eval_turn_json(*result));
+                    code = kExitOk;
+                }
             } else {
                 RunOptions options;
                 options.import_history = *import_path;

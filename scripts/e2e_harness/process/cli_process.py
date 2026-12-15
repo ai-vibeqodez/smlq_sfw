@@ -1,11 +1,15 @@
-"""The CLI cases that answer before any graph: versions, help and the start-up metadata."""
+"""The CLI cases that answer before any graph: versions, help, the start-up metadata and the headless eval turn."""
 
 from __future__ import annotations
 
+import json
 import re
 
 from e2e_harness import support
+from e2e_harness.process.common import SUCCESS, body, completions
 from e2e_harness.registry import case
+
+RESULT_PREFIX = "EVAL_TURN_RESULT "
 
 
 @case("E2E-CLI-01")
@@ -37,3 +41,27 @@ def cli_02_metadata_matches_startup(sandbox: support.Sandbox) -> None:
     assert f"revision={revision_match.group(1)}" in line, line
     sandbox.stop()
     assert sandbox.process is None
+
+
+@case("E2E-CLI-13")
+def cli_13_eval_turn(sandbox: support.Sandbox) -> None:
+    support.MOCK.start()
+    support.MOCK.clear()
+    sandbox.write_config({})
+    case_path = sandbox.dir / "case.json"
+    case_path.write_text(json.dumps({"id": "persona", "category": "persona", "message": "привет"}), encoding="utf-8")
+    result = sandbox.run_args(["--config", str(sandbox.config_path), "--eval-turn", str(case_path),
+                               "--temperature", "0.0", "--max-tokens", "128"])
+    assert result.returncode == 0, result.stdout + result.stderr
+    lines = [line for line in result.stdout.splitlines() if line.startswith(RESULT_PREFIX)]
+    assert len(lines) == 1, result.stdout
+    payload = json.loads(lines[0][len(RESULT_PREFIX):])
+    assert payload["reply"] == SUCCESS, payload
+    assert payload["tool_calls"] == [], payload
+    assert payload["state"] == "SEND", payload
+    calls = completions()
+    assert len(calls) == 1, calls
+    request = body(calls[0])
+    assert "response_format" not in request and "tools" not in request, request
+    assert not (sandbox.dir / "tdlib").exists(), "the eval turn opened a Telegram session"
+    assert not (sandbox.dir / "state.sqlite3").exists(), "the eval turn used the configured database"

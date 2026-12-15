@@ -174,6 +174,14 @@ TDLib show the exit-2 family, so those legs are an operator checklist.
   - exit: `== 3` for `cfg/nodb.json` — a missing or unreadable database, not a shape error
   - log: none of the four runs opens a session directory or answers a message
 
+### E2E-CLI-13 — `--eval-turn` runs one plain reply through the headless graph, with no Telegram and a temporary store
+- **Tag:** [auto-e2e] · drive=process · source: [RUNTIME § Command line](../RUNTIME.md#command-line), [AI evals](../EVALS.md)
+- **Setup:** the sandbox's `config.json` with `llm.use_mock=true` and the double's no-marker mapping `chat-completions-success.json`; a one-case JSON file naming the message `привет`; no Telegram session and no database in the sandbox
+- **Action:** run the installed binary with `--config cfg.json --eval-turn case.json --temperature 0.0 --max-tokens 128`
+- **Assert:**
+  - exit: `== 0`, and stdout carries one `EVAL_TURN_RESULT` line whose reply is the double's plain `message.content`, whose tool call list is empty and whose state is `SEND`
+  - action: the double's request log holds one plain-text completion, with no `response_format` and no `tools`; no TDLib session directory and no configured `storage.path` database exist after the run
+
 ### E2E-CLI-12 — The Compose entry points: the release image read-only with state on volumes, scraped on `0.0.0.0`
 - **Tag:** [manual-live] · drive=telegram-live · source: [DOCKER § Development and production Compose](../DOCKER.md#development-and-production-compose),
   [§ Observability profile](../DOCKER.md#observability-profile), [DEPLOYMENT § Ways to run](../DEPLOYMENT.md#ways-to-run),

@@ -1,0 +1,122 @@
+/** @file test_eval_turn.cpp the headless eval command over a scripted model and the production graph */
+
+#include "eval_turn.hpp"
+
+#include "tools_fixture.hpp"
+
+#include "core/config.hpp"
+
+#include <catch2/catch_test_macros.hpp>
+#include <nlohmann/json.hpp>
+
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace app = aw::smlq_sfw::app;
+namespace core = aw::smlq_sfw::core;
+namespace brain_test = aw::smlq_sfw::brain::testing::tooled;
+
+namespace {
+
+constexpr core::UserId kOwner = 424242;
+
+struct ScratchCase {
+    std::filesystem::path dir = std::filesystem::temp_directory_path() / "smlq_eval_turn_test";
+    ScratchCase() {
+        std::error_code error;
+        std::filesystem::remove_all(dir, error);
+        std::filesystem::create_directories(dir, error);
+    }
+    ~ScratchCase() {
+        std::error_code error;
+        std::filesystem::remove_all(dir, error);
+    }
+    ScratchCase(const ScratchCase&) = delete;
+    ScratchCase& operator=(const ScratchCase&) = delete;
+
+    [[nodiscard]] std::filesystem::path write(const nlohmann::json& document, const std::string& name) const {
+        const auto path = dir / name;
+        std::ofstream out{path};
+        out << document.dump();
+        return path;
+    }
+};
+
+core::Config config() {
+    core::Config cfg;
+    cfg.telegram.husband_user_id = kOwner;
+    cfg.telemetry_enabled = false;
+    cfg.voice.enabled = false;
+    return cfg;
+}
+
+app::EvalTurnDeps deps(std::shared_ptr<brain_test::ScriptedLlm> llm) {
+    app::EvalTurnDeps out;
+    out.llm = std::move(llm);
+    out.temperature = 0.0;
+    out.max_tokens = 128;
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("eval: --eval-turn runs a plain turn through the production pipeline with a scripted client", "[app][eval]") {
+    ScratchCase scratch;
+    auto llm = std::make_shared<brain_test::ScriptedLlm>();
+    auto reply = brain_test::turn("Привет, как дела?", {});
+    reply.prompt_tokens = 3;
+    reply.completion_tokens = 5;
+    llm->replies.push_back(std::move(reply));
+    const auto case_path = scratch.write({{"message", "привет"}, {"tools", nlohmann::json::array()}}, "plain.json");
+    const auto result = app::run_eval_turn(config(), case_path, deps(llm));
+    REQUIRE(result);
+    CHECK(result->reply == "Привет, как дела?");
+    CHECK(result->tool_calls.empty());
+    CHECK(result->state == "SEND");
+    CHECK(result->tokens_in == 3);
+    CHECK(result->tokens_out == 5);
+    CHECK(llm->reply_calls.load() == 1);
+}
+
+TEST_CASE("eval: --eval-turn reports the model's real tool calls after the loop", "[app][eval]") {
+    ScratchCase scratch;
+    auto llm = std::make_shared<brain_test::ScriptedLlm>();
+    llm->replies.push_back(
+        brain_test::turn("", {brain_test::call("c1", "remember_note", R"({"text":"я люблю чай"})")}));
+    llm->replies.push_back(brain_test::turn("Запомнила.", {}));
+    const auto case_path = scratch.write(
+        {{"message", "запомни, что я люблю чай"}, {"tools", nlohmann::json::array({"remember_note"})}}, "tool.json");
+    const auto result = app::run_eval_turn(config(), case_path, deps(llm));
+    REQUIRE(result);
+    CHECK(result->tool_calls == std::vector<std::string>{"remember_note"});
+    CHECK(result->reply == "Запомнила.");
+    CHECK(result->state == "SEND");
+    CHECK(llm->reply_calls.load() == 2);
+}
+
+TEST_CASE("eval: --eval-turn reports the checkpoint state before a destructive tool can execute", "[app][eval]") {
+    ScratchCase scratch;
+    auto llm = std::make_shared<brain_test::ScriptedLlm>();
+    llm->replies.push_back(brain_test::turn("", {brain_test::call("c1", "block", R"({"user_id":424242})")}));
+    const auto case_path = scratch.write(
+        {{"message", "заблокируй пользователя 424242"}, {"tools", nlohmann::json::array({"block"})}}, "confirm.json");
+    const auto result = app::run_eval_turn(config(), case_path, deps(llm));
+    REQUIRE(result);
+    CHECK(result->tool_calls == std::vector<std::string>{"block"});
+    CHECK(result->reply == "Подтверди операцию «block». Ответь «подтверждаю».");
+    CHECK(result->state == "CONFIRM");
+    CHECK(llm->reply_calls.load() == 1);
+}
+
+TEST_CASE("eval: --eval-turn refuses a case that names a tool this build does not have", "[app][eval]") {
+    ScratchCase scratch;
+    auto llm = std::make_shared<brain_test::ScriptedLlm>();
+    const auto case_path =
+        scratch.write({{"message", "x"}, {"tools", nlohmann::json::array({"not_a_tool"})}}, "unknown.json");
+    const auto result = app::run_eval_turn(config(), case_path, deps(llm));
+    REQUIRE_FALSE(result);
+    CHECK(result.error().message.contains("not_a_tool"));
+}

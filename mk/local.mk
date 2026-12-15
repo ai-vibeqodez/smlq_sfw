@@ -106,13 +106,14 @@ trace: build
 	$(SMLQ_BIN) --trace $(TRACE) --config $(or $(SMLQ_CONFIG_PATH),app/config.local.json)
 
 # The on-demand AI regression suite. It needs the local llama.cpp server (make local, or the Compose brain service), so
-# it is never part of local-gate; its own unit tests under scripts/tests are. `EVAL_ARGS` passes through to the script,
-# e.g. EVAL_ARGS='--only tool-' or EVAL_ARGS='--skip-judge'.
+# it is never part of local-gate; its own unit tests under scripts/tests are. The default mode runs each case through
+# the installed binary's headless turn pipeline, so the target builds it first. `EVAL_ARGS` passes through to the
+# script, e.g. EVAL_ARGS='--only tool-', EVAL_ARGS='--skip-judge' or EVAL_ARGS='--mode model'.
 # make eval
 # make eval EVAL_ARGS='--only tool-'
 # make eval CONFIG=app/config.local.json CASES=tools/evals/cases.jsonl
-eval:
-	$(PYTHON) scripts/eval.py --config $(or $(CONFIG),app/config.local.json) \
+eval: build
+	$(PYTHON) scripts/eval.py --config $(or $(CONFIG),app/config.local.json) --bin $(abspath $(SMLQ_BIN)) \
 		$(if $(CASES),--cases $(CASES),) $(if $(TOOLS),--tools $(TOOLS),) $(EVAL_ARGS)
 
 # The libFuzzer smoke run: its own sanitizer tree (the preset carries -fsanitize=fuzzer,address,undefined), built only

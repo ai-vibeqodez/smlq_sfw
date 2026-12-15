@@ -31,17 +31,17 @@
       }
     }
   },
-  "play_music_by_mood": {
+  "remember_note": {
     "type": "function",
     "function": {
-      "name": "play_music_by_mood",
-      "description": "Включить музыку, подобранную под настроение разговора.",
+      "name": "remember_note",
+      "description": "Сохранить заметку в этом чате: текст 1–2000 символов.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["mood"],
+        "required": ["text"],
         "properties": {
-          "mood": {"type": "string", "enum": ["sad", "neutral", "happy"]}
+          "text": {"type": "string", "description": "Текст заметки."}
         }
       }
     }
@@ -61,11 +61,11 @@
       }
     }
   },
-  "block_user": {
+  "block": {
     "type": "function",
     "function": {
-      "name": "block_user",
-      "description": "Заблокировать пользователя Telegram. Необратимое действие: требует явного подтверждения.",
+      "name": "block",
+      "description": "Заблокировать пользователя в Telegram. Требует подтверждения владельца.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,

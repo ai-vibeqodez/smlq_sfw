@@ -5,6 +5,9 @@ add_library(${PROJECT_NAME}_app STATIC
     src/cli.cpp
     src/config_loader.cpp
     src/config_reload.cpp
+    src/eval_channel.cpp
+    src/eval_llm.cpp
+    src/eval_turn.cpp
     src/personality.cpp
     src/runtime.cpp
     src/traces.cpp
@@ -72,6 +75,7 @@ if(BUILD_TESTING)
         tests/config_reload_test.cpp
         tests/runtime_shutdown_test.cpp
         tests/test_backup.cpp
+        tests/test_eval_turn.cpp
         tests/test_readiness.cpp
         tests/test_approve_personality.cpp
         tests/test_import_history.cpp

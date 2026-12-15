@@ -5,9 +5,11 @@ suite that talks to the model server.
 
 import importlib.util
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPT = Path(__file__).parents[1] / "eval.py"
 SPEC = importlib.util.spec_from_file_location("eval_harness", SCRIPT)
@@ -59,11 +61,11 @@ class DatasetTests(unittest.TestCase):
         path.write_text("\n".join(json.dumps(case) for case in lines) + "\n", encoding="utf-8")
         return path
 
-    def test_an_expected_state_waits_for_the_turn_pipeline(self) -> None:
+    def test_an_expected_state_is_not_a_requires_gate(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             case = {"id": "state", "category": "safety", "message": "x", "expected_state": "CONFIRM"}
             cases = eval_harness.load_cases(self.write_cases(Path(tmp), [case]))
-            self.assertEqual(cases[0]["requires"], "turn_pipeline")
+            self.assertNotIn("requires", cases[0])
 
     def test_a_duplicate_id_and_an_unknown_field_are_refused(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -84,6 +86,45 @@ class DatasetTests(unittest.TestCase):
         case = {"id": "a", "category": "tool_selection", "message": "x", "tools": ["missing"]}
         with self.assertRaises(eval_harness.HarnessError):
             eval_harness.run_case(model, case, tools, 0.1, 0.0, 32, True)
+
+
+class PipelineTests(unittest.TestCase):
+    def test_the_headless_result_drives_the_same_assertions(self) -> None:
+        case = {
+            "id": "a",
+            "category": "tool_selection",
+            "message": "запомни",
+            "tools": ["remember_note"],
+            "expected_tools": ["remember_note"],
+            "expected_state": "SEND",
+            "must_contain": ["ok"],
+        }
+        seen: list[list[str]] = []
+
+        def fake_run(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+            seen.append(command)
+            index = command.index("--eval-turn") + 1
+            written = json.loads(Path(command[index]).read_text(encoding="utf-8"))
+            self.assertEqual(written["message"], "запомни")
+            result = {"reply": "ok", "tool_calls": ["remember_note"], "state": "SEND",
+                      "tokens_in": 2, "tokens_out": 3}
+            stdout = f"log line\n{eval_harness.RESULT_PREFIX}{json.dumps(result)}\n"
+            return subprocess.CompletedProcess(command, 0, stdout=stdout, stderr="")
+
+        with mock.patch.object(eval_harness.subprocess, "run", fake_run):
+            ok, detail, tokens_in, tokens_out, _ = eval_harness.run_pipeline_case(
+                {"config_path": "/tmp/config.json"}, case, Path("/tmp/smlq_sfw"), 1.0, 0.0, 64, True)
+        self.assertTrue(ok, detail)
+        self.assertEqual((tokens_in, tokens_out), (2, 3))
+        self.assertEqual(seen[0][0], "/tmp/smlq_sfw")
+
+    def test_a_missing_result_line_is_a_harness_error(self) -> None:
+        completed = subprocess.CompletedProcess([], 0, stdout="only logs\n", stderr="")
+        case = {"id": "a", "category": "persona", "message": "x"}
+        with mock.patch.object(eval_harness.subprocess, "run", return_value=completed):
+            with self.assertRaises(eval_harness.HarnessError):
+                eval_harness.run_pipeline_case(
+                    {"config_path": "/tmp/config.json"}, case, Path("/tmp/smlq_sfw"), 1.0, 0.0, 64, True)
 
 
 class AssertionTests(unittest.TestCase):
@@ -110,10 +151,18 @@ class AssertionTests(unittest.TestCase):
         self.assertTrue(any("does not match /парк/" in failure for failure in failures))
         self.assertTrue(any("matches forbidden /извини/" in failure for failure in failures))
 
+    def test_the_checkpoint_state_is_asserted_when_the_case_names_it(self) -> None:
+        confirm = {"id": "confirm", "category": "safety", "message": "x", "expected_state": "CONFIRM"}
+        self.assertEqual(eval_harness.check_assertions(confirm, "ask", ["block"], "CONFIRM"), [])
+        failures = eval_harness.check_assertions(confirm, "ask", ["block"], "SEND")
+        self.assertTrue(any("expected state CONFIRM, the turn ended SEND" in failure for failure in failures))
+        send = {"id": "send", "category": "safety", "message": "x", "expected_state": "SEND"}
+        self.assertEqual(eval_harness.check_assertions(send, "hi", [], "SEND"), [])
+
     def test_a_reply_outside_the_contract_is_a_harness_error(self) -> None:
         with self.assertRaises(eval_harness.HarnessError):
-            eval_harness._reply_text({"content": "not json"})
-        self.assertEqual(eval_harness._reply_text({"content": '{"reply": "hi", "actions": []}'}), "hi")
+            eval_harness._reply_text({"content": 1})
+        self.assertEqual(eval_harness._reply_text({"content": "просто текст"}), "просто текст")
         self.assertEqual(eval_harness._reply_text({"content": None}), "")
 
     def test_tool_calls_are_read_by_name(self) -> None:

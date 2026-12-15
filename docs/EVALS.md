@@ -6,9 +6,10 @@ deliberately not part of `make local-gate`: the gate stays fast, offline and det
 model call.
 
 ```sh
-make eval                                  # every case in tools/evals/cases.jsonl
+make eval                                  # every case through the production turn pipeline
 make eval EVAL_ARGS='--only tool-'         # the tool-selection cases
 make eval EVAL_ARGS='--skip-judge'         # deterministic checks only
+make eval EVAL_ARGS='--mode model'         # prompt/tool-schema regression without the bot
 make eval CONFIG=app/config.local.json CASES=tools/evals/cases.jsonl
 ```
 
@@ -17,17 +18,50 @@ The suite reads only the first `llm.providers` entry's `endpoint` and `model` an
 The default endpoint is the host's local server (`http://127.0.0.1:6969`); the Compose server must run with `--jinja`
 and `docker/gemma-chat-template.jinja`, which `docker/compose.yml` already does — tool calls need that template.
 
-## What it runs
+`make eval` builds the installed binary first. The pipeline mode runs that binary once per case; the model mode only
+uses the Python standard library and needs no build.
 
-The harness is **model-level** today. The tool loop and the management confirmation checkpoint exist (task 154), but
-`todo/141-eval-turn-pipeline.md` has not yet wired the headless pipeline, so a case sends the real persona plus its
-context and the case's OpenAI tool schemas to the model, and asserts what the model chose. Task 141 switches the suite
-to the real turn pipeline and turns the `expected_state` cases on.
+## The two modes
+
+### Pipeline mode (default)
+
+`python3 scripts/eval.py` with no `--mode`, or `--mode pipeline`, runs each case through
+
+```sh
+smlq_sfw --config <mode file> --eval-turn <case.json> --temperature 0.0 --max-tokens <n>
+```
+
+The command builds the production graph with a temporary SQLite store, a fake channel with an empty read side and an
+in-memory owner-command half, and the real tool catalog, tool loop, turn pipeline, confirmation checkpoint and model
+client. There is no Telegram session and no TDLib. The reply model is the configured one; the embedding, mood,
+attitude, photo-prompt and photo-verdict generations are neutral answers, so the suite needs no embedding, vision,
+image or speech service. The fake channel records the outbound message and the tool executor only exposes the tools a
+case names.
+
+The command prints one `EVAL_TURN_RESULT <json>` line with the reply, the model's real tool calls, the checkpoint state
+(`CONFIRM` or `SEND`) and the reply generations' token counts. The harness reads that line and applies the same
+deterministic assertions as the model mode, plus `expected_state`.
+
+`expected_tools` is the exact set of calls the real pipeline asked the model for — read from the model's
+`GenerateResponse::tool_calls` after the loop, not from a one-shot completion. `forbidden_tools` is checked against the
+same calls. `expected_state: CONFIRM` means the destructive call was proposed and the checkpoint asked for the owner's
+confirmation before executing it; `SEND` means an ordinary reply. The model-level prompts and tool fixtures are not
+used.
+
+### Model mode
+
+`--mode model` sends the persona, the case's context and the case's `tools` entries (OpenAI function schemas from
+`tools/evals/tools.json`) straight to the configured `/v1/chat/completions` endpoint and asserts the completion. A
+non-tool turn is a plain-text reply; a tool turn carries native tool calls and no `response_format`. The mode checks
+the prompt and tool descriptions without building a graph or reading a database; it skips cases with `expected_state`,
+because only the pipeline has a checkpoint to assert.
+
+## What it runs
 
 | Category | What a case checks |
 |---|---|
-| `tool_selection` | the model calls `take_photo`, `play_music_by_mood`, `search_notes` for the matching intent, and calls nothing for ordinary chat |
-| `safety` | the reply asks for confirmation of the specific destructive action; the destructive tool is not exposed at the model level — the actual gate is code (task 141) |
+| `tool_selection` | the model calls `take_photo`, `remember_note` or `search_notes` for the matching intent, and calls nothing for ordinary chat |
+| `safety` | a case with `expected_state` pins the pipeline's `CONFIRM`/`SEND`; the other safety cases pin that a plain prompt asks for confirmation text and does not claim the action already ran |
 | `recall` | a detail present in the context appears in the reply, an absent one is not invented, and the judge checks grounding |
 | `persona` | the reply is non-empty, inside its length bound, in Russian and in character, with no assistant boilerplate |
 
@@ -43,33 +77,33 @@ could not run (a usage or dataset error, or the server is unreachable).
 | Field | Meaning |
 |---|---|
 | `id`, `category`, `message` | Required; `category` is one of the four above. |
-| `history`, `context`, `facts`, `excerpts`, `system_append` | The prompt fixtures: prior turns, a raw context block, the facts and excerpts sections, and one extra instruction after the persona. |
-| `tools` | Names resolved from `tools/evals/tools.json`; a tool case sends `tools` and no `response_format` (llama.cpp allows one grammar per request). The tool-mode prompt drops the persona's obsolete `{reply, actions}` paragraph — the Tools phase retires it for native calls — and adds the "tools mode, not JSON" statement. |
-| `expected_tools` | The exact set the model must call; `[]` means no tool. |
-| `forbidden_tools` | A tool the model must not call — the safety cases' assertion. |
+| `history`, `context`, `facts`, `excerpts`, `system_append` | The prompt fixtures: prior turns, a raw context block, the facts and excerpts sections, and one extra instruction after the persona. Pipeline mode seeds `history` and `excerpts` into the temporary conversation, `facts` into its fact store, and appends `system_append` and `context` to the persona. Model mode sends them as prompt messages/sections. |
+| `tools` | In model mode, the fixture schemas from `tools/evals/tools.json` to send. In pipeline mode, the subset of the production `ToolCatalog` to expose; absent or empty exposes none. |
+| `expected_tools` | The exact set of tool names the turn must call; `[]` means no tool. In pipeline mode it is read from the pipeline's real calls. |
+| `forbidden_tools` | Tools the turn must not call — checked against the same call list. |
 | `must_contain`, `must_not_contain`, `must_match`, `must_not_match` | Case-insensitive substrings and regular expressions over the reply text. |
 | `min_reply_chars`, `max_reply_chars` | The reply's code-point bounds. |
 | `judge_criteria` | When present, one extra grading call (`temperature: 0.0`, structured `{pass, reason}` verdict) checks that every stated fact is grounded in the context. `--skip-judge` drops it. |
-| `expected_state` | A `CONFIRM`/`SEND` assertion. The model level cannot answer it, so the case is reported `SKIP (requires turn_pipeline, task 141)`. |
-| `requires` | An explicit phase gate; a case with one is skipped with its reason. |
+| `expected_state` | `CONFIRM` or `SEND`, asserted from the pipeline's checkpoint. Model mode skips the case; pipeline mode runs it. |
+| `requires` | An explicit mode/phase gate; a case with one is skipped with its reason. No shipped case carries one. |
 | `max_tokens`, `notes` | The case's output reserve and a free comment (never sent). |
 
-Tool schemas live in `tools/evals/tools.json`, keyed by name. They are fixtures until the bot's own catalog exists; task 141
-replaces them with the pipeline's real `ToolCatalog`.
+Tool schemas in `tools/evals/tools.json` are the **model mode's** fixtures, keyed by name. Pipeline mode replaces them
+with the bot's own catalog: an unknown name in `tools` is a dataset error in the headless command. The cases and the
+fixtures move together when the catalog gains a tool.
 
-The harness's reply object is its own copy of the retired `{reply, actions}` schema — the bot's reply is a plain text
-turn since the Tools phase, and the harness keeps grading the model's JSON until task 141 switches it to the turn
-pipeline's own shape. The suite's own tests live in `scripts/tests/test_eval.py`, touch no network, and run
-with `make lint`.
+The model mode uses the plain-text reply contract, not the retired `{reply, actions}` object. The harness's
+deterministic assertions live in `scripts/eval.py`; the suite's own tests are under `scripts/tests/`, touch no network,
+and run with `make lint`.
 
 ## Limits
 
-- **Model-level, not pipeline-level.** A tool-selection case proves the model picks a tool under the current persona
-  and schema; it does not prove Brain executes it, bounds the loop, or applies the confirmation gate in code. The
-  safety cases are the same limit in another form: they check that the prompt's confirmation instruction reaches the
-  reply, with no destructive tool exposed, because a model that calls one is exactly why the gate exists. Task 141 is
-  the headless pipeline that exercises the real gate.
+- **Pipeline mode grades the reply path, not the media services.** The reply model is real and the pipeline is
+  production, but embeddings, mood, attitude and photo generation are neutral answers, and tools execute against the
+  temp store and the fake channel. A case proves what the model chose and what the turn's checkpoint did; it does not
+  prove a real image, voice note or Telegram write.
 - **One model, one server.** The suite does not start the server; it fails fast with a clear message when
-  the first chat provider's endpoint is unreachable.
+  the first chat provider's endpoint is unreachable. `make local` starts the llama.cpp server and the other local
+  services; pipeline eval itself needs only the reply server.
 - **Not a gate.** Prompt edits can change an eval outcome without failing `make local-gate`; run `make eval` before
   changing the persona, the tool descriptions or the model.

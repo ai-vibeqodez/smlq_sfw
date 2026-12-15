@@ -114,7 +114,8 @@ make local-gate PRESET=<preset>
 The debug journal and the AI suite are on-demand commands, never part of the gate: `make traces` and
 `make trace TRACE=<id>` print the recent turns and one turn's steps from the run's database
 ([Runtime § Turn traces](RUNTIME.md#turn-traces)),
-and `make eval` runs the model regression suite against the live local server ([AI evals](EVALS.md)). `make e2e`
+and `make eval` runs the AI regression suite through the headless turn pipeline against the live local server
+(`--mode model` keeps the direct prompt regression; [AI evals](EVALS.md)). `make e2e`
 runs the end-to-end scenario catalog ([E2E scenarios](E2E_SCENARIOS.md)); it builds the e2e targets, is strict about
 an unimplemented `[auto-e2e]` case and is never part of the gate. `make fuzz`
 builds the gated libFuzzer tree and runs every target against its seed corpus for a bounded number of runs and

@@ -8,6 +8,7 @@
 #include "core/types.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <optional>
 #include <span>
@@ -22,6 +23,14 @@ struct TraceCommand {
     bool list = false;
     std::optional<core::TraceId> trace;
     std::size_t limit = 20;
+};
+
+/* One eval case through the headless production turn pipeline. `case_path` absent is no command at all; the two
+   sampling values are the Python harness's per-case inputs and are validated even when a case names neither. */
+struct EvalTurnCommand {
+    std::optional<std::string> case_path;
+    double temperature = 0.0;
+    std::int32_t max_tokens = 512;
 };
 
 /* The text `smlq_sfw --version` prints: version and git revision first, then the configure-time toolchain
@@ -58,6 +67,12 @@ struct TraceCommand {
    the two commands together, `--trace` without a value or with something that is not a trace id, or a limit outside
    1..500. Read before the config is trusted, so a typo costs neither TDLib nor the channel. */
 [[nodiscard]] std::expected<TraceCommand, core::Error> trace_command(std::span<char*> argv);
+
+/* `--eval-turn <case.json>` with optional `--temperature <x>` / `--max-tokens <n>`: the headless pipeline command.
+   No command leaves `case_path` empty; a missing or unreadable case, a temperature that is not a finite non-negative
+   number, a non-positive output reserve, or sampling flags without a case are the same `config_read_fail` the other
+   operator flags answer with. Read before the config is trusted. */
+[[nodiscard]] std::expected<EvalTurnCommand, core::Error> eval_turn_command(std::span<char*> argv);
 
 } // namespace aw::smlq_sfw::app
 

@@ -10,6 +10,9 @@
 | `--traces` | Print the recent turn traces from the configured database, then exit |
 | `--trace <id>`, `--trace=<id>` | Print one turn's steps, then exit |
 | `--limit <n>` | How many recent turns `--traces` prints (default `20`, at most `500`) |
+| `--eval-turn <case.json>`, `--eval-turn=<case.json>` | Run one eval case through the headless production turn pipeline, print one result, then exit |
+| `--temperature <x>` | Sampling temperature for `--eval-turn` (default `0.0`) |
+| `--max-tokens <n>` | Reply output reserve for `--eval-turn` (default `512`) |
 | `-v`, `--version` | Print version and build metadata, then exit `0` |
 | `-h`, `--help` | Print usage, then exit `0` |
 
@@ -41,6 +44,15 @@ tools its steps called and its error count, followed by the per-step breakdown. 
 `storage.path` from the selected config, never start the graph and never need Telegram credentials; a well-formed id
 the journal does not know prints `no steps`, and a missing or unreadable database is exit `3`. One command per run:
 either of them together with `--import-history` or `--approve-personality` is refused.
+
+`--eval-turn` runs one synthetic eval case through the production turn graph with no Telegram session: the graph gets
+a fake channel, an empty read side, an in-memory owner-command half and a temporary SQLite store, and the command
+prints one `EVAL_TURN_RESULT` JSON line (the reply, the model's real tool calls, the checkpoint state and token
+counts), then exits. The pipeline is the one the bot runs; the reply model is configured as usual, while the eval's
+embedding, mood and photo generations are neutral answers. `--temperature` and `--max-tokens` apply to that turn. The
+case path is checked before the graph is built; a malformed case, an unknown tool or a turn that does not finish is
+exit `3`, and the command is refused together with any other operator command. The suite's page describes the case
+format and the two modes ([AI evals](EVALS.md)).
 
 Example output:
 
@@ -77,10 +89,10 @@ time.
 
 | Code | Meaning |
 |---|---|
-| `0` | Requested shutdown by SIGINT/SIGTERM, `--version`, `--help`, or an approved `--approve-personality` |
-| `1` | Configuration error, inability to bind `metrics_bind`, libcurl failing to initialise, `--import-history` without a path or with a file it cannot read, `--approve-personality` with a path it cannot read, a profile that is not JSON or one past its bounds, or a trace command whose id or limit is not the documented shape |
+| `0` | Requested shutdown by SIGINT/SIGTERM, `--version`, `--help`, an approved `--approve-personality`, or a completed `--eval-turn` |
+| `1` | Configuration error, inability to bind `metrics_bind`, libcurl failing to initialise, `--import-history` without a path or with a file it cannot read, `--approve-personality` with a path it cannot read, a profile that is not JSON or one past its bounds, a trace command whose id or limit is not the documented shape, or an `--eval-turn` path/temperature/output-reserve the command cannot accept |
 | `2` | Telegram channel terminated on its own, TDLib rejected the configured proxy/session, receive failures reached their limit, or Telegram remained unreachable for the configured connection budget |
-| `3` | Startup failure such as an unwritable TDLib path, a conversation database that cannot be opened or migrated, a personality database that cannot be opened or written, a failed `--import-history` import, a trace command whose database is missing or unreadable, or an unexpected exception |
+| `3` | Startup failure such as an unwritable TDLib path, a conversation database that cannot be opened or migrated, a personality database that cannot be opened or written, a failed `--import-history` import, a trace command whose database is missing or unreadable, an eval case that cannot be run to a result, or an unexpected exception |
 
 A non-zero exit allows Compose restart policies and supervisors to take over.
 

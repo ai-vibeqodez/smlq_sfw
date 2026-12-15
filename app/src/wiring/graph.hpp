@@ -16,6 +16,7 @@
 #include "wiring/web_ingest.hpp"
 
 #include "core/image/iimage_generator.hpp"
+#include "core/llm/illm_client.hpp"
 #include "core/media/imedia.hpp"
 #include "core/storage/audit_store.hpp"
 #include "core/storage/deferred_turn_store.hpp"
@@ -27,7 +28,9 @@
 #include <aw/tobus/subscription.hpp>
 
 #include <atomic>
+#include <cstdint>
 #include <expected>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -121,13 +124,29 @@ struct Graph {
     std::optional<aw::tobus::Subscription> channel_errors;
 };
 
+/* The seams a non-bot host such as the eval command pins without changing the product graph: a client of its own,
+   the temperature and output reserve for that run's real client, the wrappers around the client and the tool
+   executor, the journal writer, and the turn's pacing. Every empty field is the production choice, so the bot
+   calls build_graph with the default and sees the same graph it always did. */
+struct GraphDeps {
+    std::shared_ptr<core::llm::ILLMClient> llm;
+    std::optional<double> llm_temperature;
+    std::optional<std::int32_t> llm_max_tokens;
+    std::function<std::shared_ptr<core::llm::ILLMClient>(std::shared_ptr<core::llm::ILLMClient>)> wrap_llm;
+    std::function<std::shared_ptr<core::IToolExecutor>(std::shared_ptr<core::IToolExecutor>)> wrap_tools;
+    std::shared_ptr<core::ITurnTraceWriter> trace_writer;
+    brain::OrchestratorDeps orchestrator;
+};
+
 /* Builds the whole graph — telemetry, the bus, the conversation store, the deferred queue, the writer, the retention
    and backup jobs, the channel, the root's channel-error reaction, the LLM client, the image generator and the
    orchestrator — without starting anything. Returns the
    exit code on failure: kExitConfig when the metrics endpoint cannot be bound or libcurl cannot start, kExitFatal
    when the channel factory returns nothing or the database cannot be opened or migrated. */
-[[nodiscard]] std::expected<std::unique_ptr<Graph>, int>
-build_graph(const core::Config& config, ChannelFactory channel_factory, const std::shared_ptr<RunState>& state);
+[[nodiscard]] std::expected<std::unique_ptr<Graph>, int> build_graph(const core::Config& config,
+                                                                     ChannelFactory channel_factory,
+                                                                     const std::shared_ptr<RunState>& state,
+                                                                     const GraphDeps& deps = {});
 
 /* Runs `--import-history`'s one command over the built graph: the export's rows land in the store, each followed by
    its embedding through the writer's own routine, and the outcome is one summary record (source, hash, counts,

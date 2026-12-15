@@ -1,28 +1,32 @@
 #!/usr/bin/env python3
 """The on-demand AI regression suite: prompt, persona, grounded recall, tool selection and the safety/confirmation
 behaviour, against the local llama.cpp server. Run from the repository root:
-    python3 scripts/eval.py                       # every case in tools/evals/cases.jsonl
+    python3 scripts/eval.py                       # every case through the production turn pipeline
+    python3 scripts/eval.py --mode model          # prompt/tool-selection only, without the bot
     python3 scripts/eval.py --only tool-          # the tool-selection cases
     python3 scripts/eval.py --skip-judge          # deterministic checks only
 
-The suite is model-level by design: tools, the turn pipeline and the CONFIRM state machine are still planned, so the
-harness sends the real persona plus the case's context and OpenAI tool schemas to the model and asserts what it chose.
-`todo/141-eval-turn-pipeline.md` switches it to the real pipeline once they land.
+The default pipeline mode runs each case through `smlq_sfw --eval-turn`: the production turn pipeline, its real tool
+catalog and tool loop, its confirmation checkpoint and a temporary SQLite store, with no Telegram and a fake channel.
+The model mode keeps the direct llama.cpp completion for prompt and tool-description regressions.
 
 Exit codes: 0 all executed cases passed, 1 at least one failed, 2 the harness could not run (usage, dataset or the
 server is unreachable). The gate never calls this script; its own unit tests are under scripts/tests/ and touch no
 network.
 
-The reply schema and the message shape are copies of what lib/infra/llm/src/llama_request.cpp sends — keep them in
-sync. `tools/evals/README.md` documents the case format; every case is synthetic data.
+`tools/evals/README.md` documents the case format; every case is synthetic data. The model mode's reply schema and
+message shape are copies of what lib/infra/llm/src/llama_request.cpp sends — keep them in sync.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import pathlib
 import re
+import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -32,6 +36,10 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 DEFAULT_CONFIG = ROOT / "app" / "config.local.json"
 DEFAULT_CASES = ROOT / "tools" / "evals" / "cases.jsonl"
 DEFAULT_TOOLS = ROOT / "tools" / "evals" / "tools.json"
+DEFAULT_BIN = ROOT / "dist" / ("clang-22-libcxx-debug" if os.name != "nt" else "msvc-debug") / "bin" / (
+    "smlq_sfw.exe" if os.name == "nt" else "smlq_sfw"
+)
+RESULT_PREFIX = "EVAL_TURN_RESULT "
 
 CASE_FIELDS = {
     "id",
@@ -62,29 +70,6 @@ TOOL_CALL_REMINDER = (
     "Режим инструментов: не оборачивай ответ в JSON. Если для просьбы нужно действие — вызови инструмент; "
     "иначе ответь обычным текстом."
 )
-
-# The reply object of docs/LLM.md § The reply contract; a copy of llama_request.cpp's reply_schema().
-REPLY_SCHEMA = {
-    "type": "object",
-    "additionalProperties": False,
-    "required": ["reply", "actions"],
-    "properties": {
-        "reply": {"type": "string", "minLength": 1, "maxLength": 4096},
-        "actions": {
-            "type": "array",
-            "maxItems": 4,
-            "items": {
-                "type": "object",
-                "additionalProperties": False,
-                "required": ["kind"],
-                "properties": {
-                    "kind": {"type": "string", "enum": ["none", "image", "voice"]},
-                    "prompt": {"type": "string", "maxLength": 512},
-                },
-            },
-        },
-    },
-}
 
 # The judge's one verdict: boolean and a bounded reason.
 JUDGE_SCHEMA = {
@@ -153,6 +138,7 @@ def load_model_config(path: pathlib.Path) -> dict[str, Any]:
         "endpoint": provider["endpoint"].rstrip("/"),
         "model": provider["model"],
         "system_prompt": llm["system_prompt"],
+        "config_path": str(path.resolve()),
     }
 
 
@@ -215,9 +201,6 @@ def load_cases(path: pathlib.Path) -> list[dict[str, Any]]:
                 raise HarnessError(f"'{path}:{number}': {field} must be a non-negative integer")
         if "history" in case and not isinstance(case["history"], list):
             raise HarnessError(f"'{path}:{number}': history must be a list")
-        # A state assertion belongs to the turn pipeline; the model-level run says so rather than guessing a state.
-        if "expected_state" in case and "requires" not in case:
-            case["requires"] = "turn_pipeline"
         cases.append(case)
     if not cases:
         raise HarnessError(f"'{path}' holds no cases")
@@ -316,16 +299,9 @@ def check_health(model: dict[str, Any], timeout: float) -> None:
         ) from error
 
 
-def _reply_schema_body() -> dict[str, Any]:
-    return {
-        "type": "json_schema",
-        "json_schema": {"name": "reply", "strict": True, "schema": REPLY_SCHEMA},
-    }
-
-
-def chat(model: dict[str, Any], messages: list[dict[str, str]], tools: list[Any], schema: bool, timeout: float,
+def chat(model: dict[str, Any], messages: list[dict[str, str]], tools: list[Any], timeout: float,
          temperature: float, max_tokens: int) -> dict[str, Any]:
-    """One completion. A tool request sends `tools` and no `response_format`: llama.cpp allows one grammar per request."""
+    """One completion: a plain-text reply, or one carrying native tool calls. No JSON schema is used."""
     body: dict[str, Any] = {
         "model": model["model"],
         "messages": messages,
@@ -337,8 +313,6 @@ def chat(model: dict[str, Any], messages: list[dict[str, str]], tools: list[Any]
     if tools:
         body["tools"] = tools
         body["tool_choice"] = "auto"
-    elif schema:
-        body["response_format"] = _reply_schema_body()
     return _post(model["endpoint"] + "/v1/chat/completions", body, timeout)
 
 
@@ -380,22 +354,19 @@ def _reply_text(message: dict[str, Any]) -> str:
         return ""
     if not isinstance(content, str):
         raise HarnessError("completion's message content is not a string")
-    try:
-        document = json.loads(content)
-    except json.JSONDecodeError as error:
-        raise HarnessError(f"the reply is not valid JSON: {error}") from error
-    if not isinstance(document, dict) or not isinstance(document.get("reply"), str):
-        raise HarnessError("the reply is not the documented {reply, actions} object")
-    return document["reply"]
+    return content
 
 
-def check_assertions(case: dict[str, Any], reply: str, called: list[str]) -> list[str]:
+def check_assertions(case: dict[str, Any], reply: str, called: list[str],
+                     state: str | None = None) -> list[str]:
     """Every deterministic rule the case states, each failure a line a reader can act on."""
     failures: list[str] = []
     if "expected_tools" in case:
         expected = set(case["expected_tools"])
         if set(called) != expected:
-            failures.append(f"expected tools {sorted(expected)}, the model called {sorted(set(called))}")
+            failures.append(f"expected tools {sorted(expected)}, the turn called {sorted(set(called))}")
+    if "expected_state" in case and state != case["expected_state"]:
+        failures.append(f"expected state {case['expected_state']}, the turn ended {state or 'unknown'}")
     forbidden = set(case.get("forbidden_tools", []))
     called_set = set(called)
     for name in sorted(forbidden & called_set):
@@ -469,15 +440,12 @@ def run_case(model: dict[str, Any], case: dict[str, Any], tools: dict[str, Any],
     request_tools = [tools[name] for name in names]
     messages = build_messages(case, model["system_prompt"])
     started = time.monotonic()
-    response = chat(model, messages, request_tools, not request_tools, timeout, temperature,
-                    int(case.get("max_tokens", max_tokens)))
+    response = chat(model, messages, request_tools, timeout, temperature, int(case.get("max_tokens", max_tokens)))
     latency = time.monotonic() - started
     message = _message_of(response)
     tokens_in, tokens_out = _usage_of(response)
     called = _tool_names(message)
-    reply = _reply_text(message) if not request_tools else (message.get("content") or "")
-    if not isinstance(reply, str):
-        raise HarnessError(f"case '{case['id']}': completion content is not a string")
+    reply = _reply_text(message)
 
     failures = check_assertions(case, reply, called)
     if case.get("judge_criteria") and not skip_judge:
@@ -491,11 +459,74 @@ def run_case(model: dict[str, Any], case: dict[str, Any], tools: dict[str, Any],
     return True, "", tokens_in, tokens_out, latency
 
 
+def run_pipeline_case(model: dict[str, Any], case: dict[str, Any], binary: pathlib.Path, timeout: float,
+                      temperature: float, max_tokens: int,
+                      skip_judge: bool) -> tuple[bool, str, int, int, float]:
+    """One case through `smlq_sfw --eval-turn`, with the pipeline's own calls and checkpoint state."""
+    names = case.get("tools", [])
+    if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+        raise HarnessError(f"case '{case['id']}': tools must be a list of names")
+    handle = tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".json", delete=False)
+    case_path = pathlib.Path(handle.name)
+    try:
+        with handle:
+            json.dump(case, handle, ensure_ascii=False)
+        command = [str(binary), "--config", str(model["config_path"]), "--eval-turn", str(case_path),
+                   "--temperature", str(temperature),
+                   "--max-tokens", str(int(case.get("max_tokens", max_tokens)))]
+        started = time.monotonic()
+        try:
+            completed = subprocess.run(command, capture_output=True, text=True, timeout=timeout + 120)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise HarnessError(f"the headless command could not finish: {error}") from error
+        latency = time.monotonic() - started
+        if completed.returncode != 0:
+            detail = completed.stderr.strip() or completed.stdout.strip()
+            raise HarnessError(
+                f"the headless command answered {completed.returncode}: {detail[-400:] or 'no output'}")
+        result = None
+        for line in completed.stdout.splitlines():
+            if line.startswith(RESULT_PREFIX):
+                try:
+                    result = json.loads(line[len(RESULT_PREFIX):])
+                except json.JSONDecodeError as error:
+                    raise HarnessError(f"the headless command's result is not JSON: {error}") from error
+        if not isinstance(result, dict):
+            raise HarnessError("the headless command printed no result line")
+        reply = result.get("reply")
+        called = result.get("tool_calls")
+        state = result.get("state")
+        tokens_in = result.get("tokens_in", 0)
+        tokens_out = result.get("tokens_out", 0)
+        if not isinstance(reply, str):
+            raise HarnessError(f"case '{case['id']}': the result reply is not a string")
+        if not isinstance(called, list) or not all(isinstance(name, str) for name in called):
+            raise HarnessError(f"case '{case['id']}': the result tool_calls is not a string list")
+        if state not in {"CONFIRM", "SEND"}:
+            raise HarnessError(f"case '{case['id']}': the result state is not CONFIRM or SEND")
+        if not isinstance(tokens_in, int) or not isinstance(tokens_out, int):
+            raise HarnessError(f"case '{case['id']}': the result token counts are not integers")
+        failures = check_assertions(case, reply, called, state)
+        if case.get("judge_criteria") and not skip_judge:
+            started = time.monotonic()
+            judged = judge(model, case, reply, timeout)
+            latency += time.monotonic() - started
+            if judged:
+                failures.append(judged)
+        if failures:
+            return False, "; ".join(failures), tokens_in, tokens_out, latency
+        return True, "", tokens_in, tokens_out, latency
+    finally:
+        case_path.unlink(missing_ok=True)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--config", type=pathlib.Path, default=DEFAULT_CONFIG, help="the mode file to read (default: app/config.local.json)")
     parser.add_argument("--cases", type=pathlib.Path, default=DEFAULT_CASES, help="the JSONL cases (default: tools/evals/cases.jsonl)")
-    parser.add_argument("--tools", type=pathlib.Path, default=DEFAULT_TOOLS, help="the tool schemas (default: tools/evals/tools.json)")
+    parser.add_argument("--tools", type=pathlib.Path, default=DEFAULT_TOOLS, help="the model mode's tool schemas (default: tools/evals/tools.json)")
+    parser.add_argument("--bin", type=pathlib.Path, default=DEFAULT_BIN, help="the headless eval binary (default: the current preset's installed smlq_sfw)")
+    parser.add_argument("--mode", choices=("pipeline", "model"), default="pipeline", help="pipeline is the production turn; model is the direct prompt regression (default: pipeline)")
     parser.add_argument("--only", action="append", default=[], help="run only ids with this prefix (repeatable)")
     parser.add_argument("--skip-judge", action="store_true", help="run the deterministic checks only")
     parser.add_argument("--timeout", type=float, default=120.0, help="one request's deadline in seconds (default: 120)")
@@ -508,13 +539,17 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         model = load_model_config(args.config)
-        tools = load_tools(args.tools)
+        tools = load_tools(args.tools) if args.mode == "model" else {}
         cases = load_cases(args.cases)
         prefixes = args.only
         if prefixes:
             cases = [case for case in cases if any(case["id"].startswith(prefix) for prefix in prefixes)]
             if not cases:
                 raise HarnessError(f"no case matches {prefixes}")
+        if args.mode == "pipeline" and not args.bin.is_file():
+            raise HarnessError(
+                f"the headless eval binary '{args.bin}' is missing; build it with `make build` or pass --bin"
+            )
         check_health(model, args.timeout)
     except HarnessError as error:
         print(f"eval: {error}", file=sys.stderr)
@@ -526,13 +561,22 @@ def main(argv: list[str] | None = None) -> int:
     for case in cases:
         requires = case.get("requires")
         if requires:
-            print(f"SKIP {case['id']:<20} {case['category']:<15} requires {requires} (task 141)")
+            print(f"SKIP {case['id']:<20} {case['category']:<15} requires {requires}")
+            skipped += 1
+            continue
+        if args.mode == "model" and case.get("expected_state"):
+            print(f"SKIP {case['id']:<20} {case['category']:<15} requires the pipeline mode")
             skipped += 1
             continue
         try:
-            ok, detail, tokens_in, tokens_out, latency = run_case(
-                model, case, tools, args.timeout, args.temperature, args.max_tokens, args.skip_judge
-            )
+            if args.mode == "pipeline":
+                ok, detail, tokens_in, tokens_out, latency = run_pipeline_case(
+                    model, case, args.bin, args.timeout, args.temperature, args.max_tokens, args.skip_judge
+                )
+            else:
+                ok, detail, tokens_in, tokens_out, latency = run_case(
+                    model, case, tools, args.timeout, args.temperature, args.max_tokens, args.skip_judge
+                )
         except HarnessError as error:
             print(f"FAIL {case['id']:<20} {case['category']:<15} {error}")
             failed += 1
@@ -546,7 +590,7 @@ def main(argv: list[str] | None = None) -> int:
             passed += 1
 
     print(f"\nPassed: {passed}/{passed + failed}, failed {failed}, skipped {skipped}")
-    # A skipped case is not a pass and not a failure: its phase has not landed, and the suite says so.
+    # A skipped case is neither a pass nor a failure: the selected mode does not cover it, and the suite says why.
     return 0 if failed == 0 else 1
 
 

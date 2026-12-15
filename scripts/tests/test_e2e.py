@@ -26,7 +26,7 @@ class RunnerTests(unittest.TestCase):
     def test_a_list_prints_the_catalog_and_its_manual_cases(self) -> None:
         code, out, err = self.run_main(["--list"])
         self.assertEqual((code, err), (0, ""))
-        self.assertIn("178 cases:", out)
+        self.assertIn("179 cases:", out)
         self.assertIn("5 manual-live", out)
         self.assertIn("E2E-ACCESS-09", out)
         self.assertIn("MANUAL", out)

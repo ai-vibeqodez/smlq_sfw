@@ -11,7 +11,9 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -66,6 +68,12 @@ std::string help_text() {
            "  --trace <id>      print one turn's steps, then exit\n"
            "  --trace=<id>      same as --trace <id>\n"
            "  --limit <n>       how many recent turns --traces prints (default 20, at most 500)\n"
+           "  --eval-turn <case.json>\n"
+           "                    run one eval case through the headless turn pipeline, print one result, then exit\n"
+           "  --eval-turn=<case.json>\n"
+           "                    same as --eval-turn <case.json>\n"
+           "  --temperature <x> sampling temperature for --eval-turn (default 0.0)\n"
+           "  --max-tokens <n>  reply output reserve for --eval-turn (default 512)\n"
            "  -v, --version     print version and build information, then exit\n"
            "  -h, --help        print this help, then exit\n"
            "\n"
@@ -162,6 +170,57 @@ std::expected<TraceCommand, core::Error> trace_command(std::span<char*> argv) {
         command.limit = value;
     } else {
         command.limit = kDefaultTraceLimit;
+    }
+    return command;
+}
+
+std::expected<EvalTurnCommand, core::Error> eval_turn_command(std::span<char*> argv) {
+    auto path = flag_value(argv, "--eval-turn");
+    auto temperature_text = flag_value(argv, "--temperature");
+    auto max_tokens_text = flag_value(argv, "--max-tokens");
+    if (!path) {
+        if (temperature_text || max_tokens_text) {
+            return std::unexpected(
+                core::Error(core::ErrorCode::config_read_fail, "--temperature and --max-tokens require --eval-turn"));
+        }
+        return EvalTurnCommand{};
+    }
+    if (path->empty()) {
+        return std::unexpected(core::Error(core::ErrorCode::config_read_fail, "--eval-turn requires a case file"));
+    }
+    if (!readable_file(*path)) {
+        return std::unexpected(
+            core::Error(core::ErrorCode::config_read_fail, fmt::format("cannot read the eval case '{}'", *path)));
+    }
+
+    EvalTurnCommand command;
+    command.case_path = *path;
+    if (temperature_text) {
+        if (temperature_text->empty()) {
+            return std::unexpected(core::Error(core::ErrorCode::config_read_fail, "--temperature requires a number"));
+        }
+        double value = 0.0;
+        const auto parsed =
+            std::from_chars(temperature_text->data(), temperature_text->data() + temperature_text->size(), value);
+        if (parsed.ec != std::errc{} || parsed.ptr != temperature_text->data() + temperature_text->size() ||
+            !std::isfinite(value) || value < 0.0) {
+            return std::unexpected(
+                core::Error(core::ErrorCode::config_read_fail, "--temperature must be a finite non-negative number"));
+        }
+        command.temperature = value;
+    }
+    if (max_tokens_text) {
+        if (max_tokens_text->empty()) {
+            return std::unexpected(core::Error(core::ErrorCode::config_read_fail, "--max-tokens requires a number"));
+        }
+        std::int32_t value = 0;
+        const auto parsed =
+            std::from_chars(max_tokens_text->data(), max_tokens_text->data() + max_tokens_text->size(), value);
+        if (parsed.ec != std::errc{} || parsed.ptr != max_tokens_text->data() + max_tokens_text->size() || value <= 0) {
+            return std::unexpected(
+                core::Error(core::ErrorCode::config_read_fail, "--max-tokens must be a positive integer"));
+        }
+        command.max_tokens = value;
     }
     return command;
 }
