@@ -243,11 +243,13 @@ TEST_CASE("brain: a short follow-up is rewritten into the query it embeds",
         const auto& bound = request.bound.value();
         REQUIRE(bound.timeout == std::chrono::milliseconds{5'000});
         REQUIRE(bound.retries == 0);
-        REQUIRE(request.messages.size() == 2);
+        REQUIRE(request.messages.size() == 3);
         REQUIRE(request.messages.at(0).role == "system");
-        REQUIRE(request.messages.at(0).content.contains("Перепиши последнюю строку"));
-        REQUIRE(request.messages.at(1).role == "user");
-        REQUIRE(request.messages.at(1).content == "we talked about the car\nhow was the day\nа как там вчерашнее?");
+        REQUIRE(request.messages.at(0).content == "companion");
+        REQUIRE(request.messages.at(1).role == "system");
+        REQUIRE(request.messages.at(1).content.contains("Перепиши последнюю строку"));
+        REQUIRE(request.messages.at(2).role == "user");
+        REQUIRE(request.messages.at(2).content == "we talked about the car\nhow was the day\nа как там вчерашнее?");
     }
     REQUIRE(r.telemetry->rewrite_ok.load() == 1);
     REQUIRE(r.telemetry->rewrite_fallback.load() == 0);

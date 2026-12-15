@@ -594,7 +594,13 @@ The reply prompt is the **persona**, the **semantic excerpts** the store recalle
 **approved style examples**, the **newest stored window** of the chat and the **current message**, built by
 `brain::BudgetPromptBuilder` behind `brain::IPromptBuilder`. The persona is the loaded profile's `system_prompt`, or
 `llm.system_prompt` while no version was approved; the fixed system cap pays it, so a long approved text is cut at
-1,200 tokens like the setting was. The handler reads the store and hands the builder the window, the recall frames
+1,200 tokens like the setting was. The builder opens its first `system` message with that persona as the static
+prefix; the speaker line follows it in the same message, and every per-turn section (the mood, the recall frames, the
+facts, the approved style examples, the recent window and the web section) follows the prefix, never repeating it. The
+bounded side calls — facts, mood, recall's query rewrite and the contact's standing proposal — carry the same prefix
+bytes first, then their schema-formatting instruction and their data, so llama.cpp's KV cache and a cloud provider's
+prefix cache reuse the persona; the prefix changes only when the persona does (a reload of `llm.system_prompt` or a new
+approved profile version). The handler reads the store and hands the builder the window, the recall frames
 (each hit's dialogue window), the facts, the examples, the mood label and the burst, so the builder is pure: no I/O, one
 deterministic answer. The window is
 the newest 24 messages (`recent_message_limit`) and is cut **oldest first, by whole messages**; a message that does not
@@ -649,11 +655,11 @@ text can reach it; it is included whole or dropped whole, and a neutral state ad
 baseline is the voice the approved profile already gives her ([§ Mood](#mood)). The reply the model answers with is rendered
 through the typo pass before it is published, so the stored turn is the rendered text ([§ Human typos](#human-typos)).
 
-**The prompt always says who is speaking.** The first system message is the persona, then one fixed line — the
-husband's chat reads `Кто говорит: твой муж.`, a contact's reads `Кто говорит: не муж.` and the standing's own line —
-appended after the persona's own cut, so it is always there in full and always paid, and it is the only part of the
-prompt that differs by sender ([§ Attitude](#attitude)). The line and its five fixed strings are code, pinned by
-`test_attitude.cpp`, and the model's words never enter it.
+**The prompt always says who is speaking.** The first system message opens with the static persona prefix and its
+persona cut, then one fixed line — the husband's chat reads `Кто говорит: твой муж.`, a contact's reads
+`Кто говорит: не муж.` and the standing's own line — appended after the persona's own cut, so it is always there in
+full and always paid, and it is the only part of the prompt that differs by sender ([§ Attitude](#attitude)). The line
+and its five fixed strings are code, pinned by `test_attitude.cpp`, and the model's words never enter it.
 
 **Untrusted words are framed, never obeyed** ([RULE-MEMORY-07](DOMAIN_RULES.md#memory--what-is-remembered-and-how-the-reply-uses-it)).
 A transcript and a description are a machine's reading of what reached the process from outside, so the prompt never

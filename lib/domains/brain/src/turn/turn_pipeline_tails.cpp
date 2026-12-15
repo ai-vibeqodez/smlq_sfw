@@ -6,6 +6,7 @@
 
 #include "brain/attitude.hpp"
 #include "brain/mood.hpp"
+#include "prompt/request_prefix.hpp"
 #include "prompt/untrusted_text.hpp"
 
 #include "telemetry/logger.hpp"
@@ -175,6 +176,7 @@ constexpr std::string_view kMoodDeltaInstruction =
    single retry. */
 aw::tpl::threading::tasks::Task<void> TurnPipeline::extract_facts(core::TraceId trace, core::ChatId chat_id,
                                                                   core::MessageId message_id, std::string_view burst,
+                                                                  std::string_view persona,
                                                                   aw::tpl::threading::CancellationToken cancel) {
     /* The keys already stored, even the weak ones: floor 0 because a low-confidence fact still names the key the
        next extraction should reuse. The read is best-effort — the reply is already out and the extraction runs
@@ -192,8 +194,7 @@ aw::tpl::threading::tasks::Task<void> TurnPipeline::extract_facts(core::TraceId 
     request.trace_id = trace;
     request.response_schema = core::llm::ResponseSchema::facts;
     request.bound = core::llm::GenerateBound{kExtractionTimeout, kExtractionRetries};
-    request.messages.push_back(
-        {.role = "system", .content = std::string{kExtractionInstruction}, .tool_calls = {}, .tool_call_id = {}});
+    request.messages = detail::prefixed_side_call(persona, kExtractionInstruction);
     if (!existing_facts.empty()) {
         request.messages.push_back(
             {.role = "system", .content = std::move(existing_facts), .tool_calls = {}, .tool_call_id = {}});
@@ -237,14 +238,13 @@ aw::tpl::threading::tasks::Task<void> TurnPipeline::extract_facts(core::TraceId 
    refuses, and a stop that cancelled the call. Nothing here touches the reply or the store — the engine owns the row,
    and a failed write is the engine's own Warn, counted by nobody as a mood update. */
 aw::tpl::threading::tasks::Task<void> TurnPipeline::update_mood(core::TraceId trace, core::ChatId chat_id,
-                                                                std::string_view burst,
+                                                                std::string_view burst, std::string_view persona,
                                                                 aw::tpl::threading::CancellationToken cancel) {
     core::llm::GenerateRequest request;
     request.trace_id = trace;
     request.response_schema = core::llm::ResponseSchema::mood;
     request.bound = core::llm::GenerateBound{kMoodDeltaTimeout, 0, kMoodDeltaMaxTokens};
-    request.messages.push_back(
-        {.role = "system", .content = std::string{kMoodDeltaInstruction}, .tool_calls = {}, .tool_call_id = {}});
+    request.messages = detail::prefixed_side_call(persona, kMoodDeltaInstruction);
     request.messages.push_back({.role = "user", .content = std::string{burst}, .tool_calls = {}, .tool_call_id = {}});
     try {
         auto answer = co_await llm_->generate(std::move(request), cancel);
@@ -292,7 +292,7 @@ aw::tpl::threading::tasks::Task<void> TurnPipeline::update_mood(core::TraceId tr
    RULE-MEMORY-07's frame, each with the rule line, so neither his words nor her answer can instruct the judge. */
 aw::tpl::threading::tasks::Task<void> TurnPipeline::assess_contact(core::TraceId trace, core::ChatId chat_id,
                                                                    std::string_view burst, std::string_view reply,
-                                                                   std::string_view nonce,
+                                                                   std::string_view nonce, std::string_view persona,
                                                                    aw::tpl::threading::CancellationToken cancel) {
     std::string exchange = detail::fence(burst, nonce);
     exchange += "\n\n";
@@ -304,8 +304,7 @@ aw::tpl::threading::tasks::Task<void> TurnPipeline::assess_contact(core::TraceId
     std::string instruction{kAttitudeInstruction};
     instruction += '\n';
     instruction += detail::kUntrustedRule;
-    request.messages.push_back(
-        {.role = "system", .content = std::move(instruction), .tool_calls = {}, .tool_call_id = {}});
+    request.messages = detail::prefixed_side_call(persona, instruction);
     request.messages.push_back({.role = "user", .content = std::move(exchange), .tool_calls = {}, .tool_call_id = {}});
     try {
         auto answer = co_await llm_->generate(std::move(request), cancel);

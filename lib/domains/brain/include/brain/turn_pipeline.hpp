@@ -219,7 +219,8 @@ private:
        embedding. */
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::optional<std::string>>
     rewrite_recall_query(core::TraceId trace, core::ChatId chat_id, std::string_view query, bool has_burst,
-                         std::string_view last_message, aw::tpl::threading::CancellationToken cancel);
+                         std::string_view last_message, std::string_view persona,
+                         aw::tpl::threading::CancellationToken cancel);
 
     /* The reply's own tail: one bounded generate over `burst` with the facts schema, then one upsert per accepted
        fact. A failed or refused answer is one Warn and one counter, and the reply is already published. */
@@ -248,14 +249,14 @@ private:
 
     [[nodiscard]] aw::tpl::threading::tasks::Task<void> extract_facts(core::TraceId trace, core::ChatId chat_id,
                                                                       core::MessageId message_id,
-                                                                      std::string_view burst,
+                                                                      std::string_view burst, std::string_view persona,
                                                                       aw::tpl::threading::CancellationToken cancel);
 
     /* The reply's second tail, after the facts: one bounded generate over the same burst with the mood schema, its
        answer parsed into a bounded signal and handed to the engine once. A failed, refused or cancelled answer is one
        Warn and one `mood_updates_total{label=error}`; the state and the reply stay as they were. */
     [[nodiscard]] aw::tpl::threading::tasks::Task<void> update_mood(core::TraceId trace, core::ChatId chat_id,
-                                                                    std::string_view burst,
+                                                                    std::string_view burst, std::string_view persona,
                                                                     aw::tpl::threading::CancellationToken cancel);
 
     /* The reply's third tail, after the mood and only for a contact's chat: one bounded generate over the exchange —
@@ -264,7 +265,7 @@ private:
        standing and the reply stay as they were. The husband's chat and a turn with no sender never reach it. */
     [[nodiscard]] aw::tpl::threading::tasks::Task<void> assess_contact(core::TraceId trace, core::ChatId chat_id,
                                                                        std::string_view burst, std::string_view reply,
-                                                                       std::string_view nonce,
+                                                                       std::string_view nonce, std::string_view persona,
                                                                        aw::tpl::threading::CancellationToken cancel);
 
     /* Fields are ordered by alignment, not by topic, to keep the object's padding small. */

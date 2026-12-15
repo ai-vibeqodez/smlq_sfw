@@ -79,11 +79,13 @@ TEST_CASE("brain: a reply is followed by one bounded extraction that stores what
     const auto bound = request.bound.value_or(cllm::GenerateBound{});
     REQUIRE(bound.timeout == std::chrono::milliseconds{10'000});
     REQUIRE(bound.retries == 1);
-    /* No stored facts, so the burst is the only block after the instruction. */
-    REQUIRE(request.messages.size() == 2);
+    /* The static prefix, the instruction and the burst — no stored facts between them. */
+    REQUIRE(request.messages.size() == 3);
     REQUIRE(request.messages.at(0).role == "system");
-    REQUIRE(request.messages.at(1).role == "user");
-    REQUIRE(request.messages.at(1).content == "пью только зелёный чай\nи я инженер");
+    REQUIRE(request.messages.at(0).content == "you are a companion");
+    REQUIRE(request.messages.at(1).role == "system");
+    REQUIRE(request.messages.at(2).role == "user");
+    REQUIRE(request.messages.at(2).content == "пью только зелёный чай\nи я инженер");
 
     std::scoped_lock store_lock(r.memory->mu);
     REQUIRE(r.memory->facts.size() == 2);
@@ -118,14 +120,15 @@ TEST_CASE("brain: the extraction is given the keys it already has", "[brain][fac
     {
         std::scoped_lock lk(r.llm->mu);
         const auto& request = r.llm->last_extraction;
-        REQUIRE(request.messages.size() == 3);
-        REQUIRE(request.messages.at(0).role == "system");
-        REQUIRE(request.messages.at(0).content.contains("переиспользуй существующий key"));
-        REQUIRE(request.messages.at(0).content.contains("хранилище оставит более уверенную запись"));
+        REQUIRE(request.messages.size() == 4);
+        REQUIRE(request.messages.at(0).content == "you are a companion");
         REQUIRE(request.messages.at(1).role == "system");
-        REQUIRE(request.messages.at(1).content == "favourite_drink: зелёный чай\noccupation: инженер");
-        REQUIRE(request.messages.at(2).role == "user");
-        REQUIRE(request.messages.at(2).content == "пью только зелёный чай\nи я инженер");
+        REQUIRE(request.messages.at(1).content.contains("переиспользуй существующий key"));
+        REQUIRE(request.messages.at(1).content.contains("хранилище оставит более уверенную запись"));
+        REQUIRE(request.messages.at(2).role == "system");
+        REQUIRE(request.messages.at(2).content == "favourite_drink: зелёный чай\noccupation: инженер");
+        REQUIRE(request.messages.at(3).role == "user");
+        REQUIRE(request.messages.at(3).content == "пью только зелёный чай\nи я инженер");
     }
     {
         std::scoped_lock lk(r.memory->mu);
@@ -155,10 +158,10 @@ TEST_CASE("brain: the existing-facts block keeps whole facts under its bound", "
     }
     std::scoped_lock lk(r.llm->mu);
     const auto& request = r.llm->last_extraction;
-    REQUIRE(request.messages.size() == 3);
-    REQUIRE(request.messages.at(1).content == expected);
-    REQUIRE(request.messages.at(1).content.size() <= 2'000);
-    REQUIRE_FALSE(request.messages.at(1).content.contains("k3"));
+    REQUIRE(request.messages.size() == 4);
+    REQUIRE(request.messages.at(2).content == expected);
+    REQUIRE(request.messages.at(2).content.size() <= 2'000);
+    REQUIRE_FALSE(request.messages.at(2).content.contains("k3"));
 }
 
 /* The read is best-effort like the prompt's: one Warn, and the extraction still asks the model and stores its answer
@@ -182,9 +185,10 @@ TEST_CASE("brain: a failed existing-facts read still extracts", "[brain][facts]"
     {
         std::scoped_lock lk(r.llm->mu);
         const auto& request = r.llm->last_extraction;
-        REQUIRE(request.messages.size() == 2);
-        REQUIRE(request.messages.at(0).role == "system");
-        REQUIRE(request.messages.at(1).role == "user");
+        REQUIRE(request.messages.size() == 3);
+        REQUIRE(request.messages.at(0).content == "you are a companion");
+        REQUIRE(request.messages.at(1).role == "system");
+        REQUIRE(request.messages.at(2).role == "user");
     }
     std::size_t warnings = 0;
     for (const auto& line : logs.lines()) {

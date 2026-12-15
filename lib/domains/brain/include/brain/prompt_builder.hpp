@@ -95,7 +95,8 @@ struct PromptExcerpt {
    last `current` message is the one replied to, the earlier ones are context. */
 struct PromptRequest {
     /* The persona: the approved profile's text, or `llm.system_prompt` while none was approved — the handler decides,
-       the builder only pays it in the fixed system cap. */
+       the builder only pays it in the fixed system cap. It opens the first system message as the static prefix that
+       every bounded side call shares; the speaker line and every per-turn section follow it. */
     std::string system_prompt;
     std::vector<core::MemoryMessage> history;
     std::vector<PromptExcerpt> excerpts;

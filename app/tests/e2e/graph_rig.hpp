@@ -68,8 +68,8 @@ struct E2eModel final : cllm::ILLMClient {
         case cllm::ResponseSchema::reply:
             /* A recall-rewrite request is a plain completion too: an empty answer makes it fall back to the raw
                query, so a case that is not about the rewrite keeps the query it always embedded. */
-            if (!request.messages.empty() &&
-                request.messages.front().content.starts_with("Перепиши последнюю строку")) {
+            if (request.messages.size() > 1 &&
+                request.messages.at(1).content.starts_with("Перепиши последнюю строку")) {
                 response.reply = rewrite_reply;
             } else {
                 response.reply = reply;

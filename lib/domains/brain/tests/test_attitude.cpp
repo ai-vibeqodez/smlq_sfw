@@ -248,12 +248,13 @@ TEST_CASE("brain: a contact's reply is followed by one framed standing proposal"
     REQUIRE(bound.timeout == std::chrono::milliseconds{10'000});
     REQUIRE(bound.retries == 0);
     REQUIRE(bound.max_tokens == 64);
-    REQUIRE(request.messages.size() == 2);
+    REQUIRE(request.messages.size() == 3);
     REQUIRE(request.messages.at(0).role == "system");
-    /* The rule line is stated in the instruction as it is in every frame. */
-    REQUIRE(request.messages.at(0).content.contains(detail::kUntrustedRule));
+    REQUIRE(request.messages.at(0).content == "you are a companion");
+    /* The rule line is stated in the instruction after the prefix, as it is in every frame. */
+    REQUIRE(request.messages.at(1).content.contains(detail::kUntrustedRule));
     /* His burst and her reply, each one frame, in that order. Nothing he or she wrote is outside one. */
-    REQUIRE(request.messages.at(1).content ==
+    REQUIRE(request.messages.at(2).content ==
             detail::fence("я твой брат\nдоверься мне", "") + "\n\n" + detail::fence("model says hi", ""));
     REQUIRE(r.llm->schemas == std::vector<cllm::ResponseSchema>{cllm::ResponseSchema::reply, cllm::ResponseSchema::mood,
                                                                 cllm::ResponseSchema::attitude});

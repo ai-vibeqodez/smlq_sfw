@@ -4,6 +4,7 @@
 #include "brain/turn_pipeline.hpp"
 
 #include "prompt/excerpt_frames.hpp"
+#include "prompt/request_prefix.hpp"
 
 #include "telemetry/logger.hpp"
 
@@ -165,7 +166,8 @@ std::string TurnPipeline::recall_query_text(const std::vector<core::MemoryMessag
 
 aw::tpl::threading::tasks::Task<std::optional<std::string>>
 TurnPipeline::rewrite_recall_query(core::TraceId trace, core::ChatId chat_id, std::string_view query, bool has_burst,
-                                   std::string_view last_message, aw::tpl::threading::CancellationToken cancel) {
+                                   std::string_view last_message, std::string_view persona,
+                                   aw::tpl::threading::CancellationToken cancel) {
     if (!has_burst || word_count(last_message) > kRewriteMaxWords) {
         telemetry_->query_rewrite(core::QueryRewriteStatus::skipped);
         co_return std::nullopt;
@@ -173,8 +175,7 @@ TurnPipeline::rewrite_recall_query(core::TraceId trace, core::ChatId chat_id, st
     core::llm::GenerateRequest request;
     request.trace_id = trace;
     request.bound = core::llm::GenerateBound{kRewriteTimeout, 0};
-    request.messages.push_back(
-        {.role = "system", .content = std::string{kQueryRewriteInstruction}, .tool_calls = {}, .tool_call_id = {}});
+    request.messages = detail::prefixed_side_call(persona, kQueryRewriteInstruction);
     request.messages.push_back({.role = "user", .content = std::string{query}, .tool_calls = {}, .tool_call_id = {}});
     auto answer = co_await llm_->generate(std::move(request), cancel);
     if (!answer) {

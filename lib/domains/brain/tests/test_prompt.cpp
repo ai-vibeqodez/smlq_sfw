@@ -8,6 +8,7 @@
 
 #include "prompt/budget_prompt_builder.hpp"
 #include "prompt_fixture.hpp"
+#include "prompt/request_prefix.hpp"
 #include "prompt/token_budget.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -478,4 +479,22 @@ TEST_CASE("brain: the personality section is dropped when the earlier sections s
     for (const auto& message : result.messages) {
         REQUIRE(!message.content.starts_with("Так я пишу:"));
     }
+}
+TEST_CASE("brain: the static prefix is byte-stable", "[brain][prompt]") {
+    brain::BudgetPromptBuilder builder;
+    brain::PromptRequest request;
+    request.system_prompt = "persona";
+    request.current.push_back(incoming(1, "one"));
+    request.mood = core::MoodLabel::sad;
+    request.facts.push_back(stored_fact("k", "v"));
+    const auto first = builder.build(request).messages.front().content;
+    request.mood = core::MoodLabel::happy;
+    request.facts.clear();
+    request.excerpts.push_back(excerpt(2, "old", core::MessageDirection::incoming, 1000, 0.5F));
+    REQUIRE(first == builder.build(request).messages.front().content);
+    REQUIRE(first.starts_with(brain::detail::prompt_prefix("persona")));
+    REQUIRE(brain::detail::prompt_prefix("persona") != brain::detail::prompt_prefix("reloaded"));
+    const auto call = brain::detail::prefixed_side_call("persona", "schema");
+    REQUIRE(call.front().content == brain::detail::prompt_prefix("persona"));
+    REQUIRE(call.at(1).content == "schema");
 }

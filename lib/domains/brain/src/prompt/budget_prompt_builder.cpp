@@ -10,6 +10,7 @@
 #include "brain/personality.hpp"
 #include "prompt/excerpt_frames.hpp"
 #include "prompt/prompt_lines.hpp"
+#include "prompt/request_prefix.hpp"
 #include "prompt/token_budget.hpp"
 #include "prompt/untrusted_text.hpp"
 
@@ -144,7 +145,7 @@ PromptResult BudgetPromptBuilder::build(const PromptRequest& request) const {
     /* The persona, then the one line that says who is speaking. The line is appended after the persona's own cut, so
        it is always there in full and always paid — it is the smallest fixed part of the prompt and the one nothing
        else can displace. */
-    std::string system_text = detail::truncate_head(request.system_prompt, PromptBudget::system_tokens);
+    std::string system_text = detail::prompt_prefix(request.system_prompt);
     result.record.system_truncated = detail::estimate_tokens(request.system_prompt) > PromptBudget::system_tokens;
     system_text += "\n\n";
     system_text += detail::speaker_line(request.husband, request.attitude);

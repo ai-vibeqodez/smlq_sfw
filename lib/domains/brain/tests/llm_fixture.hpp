@@ -215,8 +215,8 @@ struct ScriptedLlm final : cllm::ILLMClient {
             ++mood_calls;
             co_return cllm::GenerateResponse{.reply = {}, .tool_calls = {}, .text = std::string{kNeutralMoodAnswer}};
         }
-        if (request.response_schema == cllm::ResponseSchema::reply && !request.messages.empty() &&
-            request.messages.front().content.starts_with("Перепиши последнюю строку")) {
+        if (request.response_schema == cllm::ResponseSchema::reply && request.messages.size() > 1 &&
+            request.messages.at(1).content.starts_with("Перепиши последнюю строку")) {
             ++rewrite_calls;
             std::string answer;
             std::optional<core::ErrorCode> rewrite_failure;

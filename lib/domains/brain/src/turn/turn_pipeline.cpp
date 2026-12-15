@@ -268,6 +268,11 @@ aw::tpl::threading::tasks::Task<void> TurnPipeline::run(TurnInput input, aw::tpl
             }
         }
     }
+    /* The persona the turn speaks in — the approved profile's text, else the configured `llm.system_prompt` — is
+       read once here, before recall's rewrite and the prompt: the reply and its side calls then share the same static
+       prefix bytes. A profile this read cannot answer is the engine's Warn and leaves `llm.system_prompt` in place. */
+    co_await personality_->refresh(trace);
+    const std::string persona{personality_->system_prompt(prompt_source_->current())};
     /* Recall decides once on the burst's last message: fewer than four letters or digits left after trimming (`ok`,
        an emoji, a lone `+`) skips the embedding, the search and the excerpt section. A proactive turn has no burst. */
     const bool recall_worthwhile = proactive || has_informational_content(input.current.back().text);
@@ -289,7 +294,7 @@ aw::tpl::threading::tasks::Task<void> TurnPipeline::run(TurnInput input, aw::tpl
             try {
                 if (const auto rewritten = co_await rewrite_recall_query(
                         trace, chat_id, query_text, !input.current.empty(),
-                        input.current.empty() ? std::string_view{} : input.current.back().text, cancel);
+                        input.current.empty() ? std::string_view{} : input.current.back().text, persona, cancel);
                     rewritten) {
                     query_text = *rewritten;
                 }
@@ -370,11 +375,6 @@ aw::tpl::threading::tasks::Task<void> TurnPipeline::run(TurnInput input, aw::tpl
                   recalled_facts.error().code_name());
     }
 
-    /* The approved profile, read once per generation: an approval that lands after this handler was built is what the
-       next reply speaks in. A profile this read cannot answer — none approved, a failed read, a row this build cannot
-       parse — is the engine's Warn and leaves `llm.system_prompt` with no examples, so the prompt reads as it did
-       before a profile existed. */
-    co_await personality_->refresh(trace);
     /* The chat's state, read once per generation and before the prompt: its label decides which approved examples fill
        the style section, so a sad turn is anchored by the words she wrote sad. The engine's read never fails — a
        missing or unusable row is the neutral baseline — so the reply is never held up by a mood. */
@@ -388,10 +388,7 @@ aw::tpl::threading::tasks::Task<void> TurnPipeline::run(TurnInput input, aw::tpl
     if (!husband_chat) attitude = (co_await attitude_->state(trace, chat_id)).label();
 
     PromptRequest prompt_request;
-    /* The persona source is asked per generation, never captured at construction: a reload that swapped
-       `llm.system_prompt` is what this reply is built on. The approved profile wins over it, as it always has. */
-    const auto base_prompt = prompt_source_->current();
-    prompt_request.system_prompt = std::string{personality_->system_prompt(base_prompt)};
+    prompt_request.system_prompt = persona;
     prompt_request.style_examples = personality_->style_examples(mood_state.label());
     /* The same read colours the tone: the builder adds the mood's one-line guidance when the state is off the baseline
        and drops it whole when the prompt has no room. `state` answers the baseline rather than failing, so a mood the
@@ -462,12 +459,12 @@ aw::tpl::threading::tasks::Task<void> TurnPipeline::run(TurnInput input, aw::tpl
     const auto sent =
         co_await send_reply(input, message_id, sender_user_id, std::move(prompt.messages), last_reply, cancel, started);
     if (sent.answered && !burst.empty()) {
-        if (extract) co_await extract_facts(trace, chat_id, message_id, burst, cancel);
-        co_await update_mood(trace, chat_id, burst, cancel);
+        if (extract) co_await extract_facts(trace, chat_id, message_id, burst, persona, cancel);
+        co_await update_mood(trace, chat_id, burst, persona, cancel);
         /* A contact's standing moves on the exchange just published — never the husband's, and never a turn with no
            sender: his chat has no row and no proposal is made for it. */
         if (!husband_chat && sender_user_id != 0) {
-            co_await assess_contact(trace, chat_id, burst, sent.published, prompt_request.nonce, cancel);
+            co_await assess_contact(trace, chat_id, burst, sent.published, prompt_request.nonce, persona, cancel);
         }
     }
 }

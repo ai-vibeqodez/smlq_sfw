@@ -218,11 +218,14 @@ TEST_CASE("brain: a reply is followed by one bounded mood proposal over the burs
     REQUIRE(bound.timeout == std::chrono::milliseconds{10'000});
     REQUIRE(bound.retries == 0);
     REQUIRE(bound.max_tokens == 64);
-    /* The instruction and the burst: his words, not the reply the model just invented and not the whole prompt. */
-    REQUIRE(request.messages.size() == 2);
+    /* The static prefix, the instruction and the burst: his words, not the reply the model just invented. */
+    REQUIRE(request.messages.size() == 3);
     REQUIRE(request.messages.at(0).role == "system");
-    REQUIRE(request.messages.at(1).role == "user");
-    REQUIRE(request.messages.at(1).content == "пью только зелёный чай\nи я инженер");
+    REQUIRE(request.messages.at(0).content == "you are a companion");
+    REQUIRE(request.messages.at(1).role == "system");
+    REQUIRE(request.messages.at(1).content.contains("valence_delta"));
+    REQUIRE(request.messages.at(2).role == "user");
+    REQUIRE(request.messages.at(2).content == "пью только зелёный чай\nи я инженер");
 
     /* The state the engine clamped and persisted: the baseline plus the delta, under the epoch instant. */
     REQUIRE(r.memory->writes == 1);
@@ -342,7 +345,7 @@ TEST_CASE("brain: the proposal follows the facts tail on the same burst", "[brai
     REQUIRE(r.llm->schemas == std::vector<cllm::ResponseSchema>{cllm::ResponseSchema::reply,
                                                                 cllm::ResponseSchema::facts,
                                                                 cllm::ResponseSchema::mood});
-    REQUIRE(r.llm->last_mood.messages.at(1).content == "пью только зелёный чай\nи я инженер");
+    REQUIRE(r.llm->last_mood.messages.at(2).content == "пью только зелёный чай\nи я инженер");
 }
 
 } // namespace aw::smlq_sfw::brain

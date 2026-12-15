@@ -137,7 +137,7 @@ says otherwise, so the reply is byte-for-byte the model's text; a stored date is
 - **Assert:**
   - log: one `Debug` line `brain: recall … frames=1 selected=8 model='nomic-embed-text-v1.5'` with `cut=false`, then one
     `brain: recall skipped trace=… reason=low_information`
-  - action: the rewrite request's user text is the last three turns and its bound is 5 s with no retry; the first embed
+  - action: the rewrite request's first system message is the static persona prefix, its second the instruction; its user text is the last three turns and its bound is 5 s with no retry; the first embed
     input is `что было вчера`; the rerank request's query is `что было вчера` and its documents are the texts of ids
     `108`–`123`; the first reply completion request's excerpt section has exactly eight `- [YYYY-MM-DD] user|assistant:` lines, one per id `108`–`115`, none from `100`–`107` or `116`–`139`, none from chat `301`, in chronological order;
     the second has no `Ранее в этом разговоре:` section and still the window
@@ -154,7 +154,7 @@ says otherwise, so the reply is byte-for-byte the model's text; a stored date is
   stating a different one; both turns are answered.
 - **Assert:**
   - action: exactly one `facts`-schema generation for the run, follows the husband's reply and never the contact's;
-    its second system message is `drink: кофе` between the instruction and the burst
+    its first system message is the static persona prefix, the next the instruction, then `drink: кофе` before the burst
   - db: one `facts` row for `chat_id='1000'` (`key='drink'`, `value='чай'`, `confidence=0.9`); none for
     `chat_id='301'`
   - metrics: `facts_written_total += 1`; `facts_rejected_total += 0`

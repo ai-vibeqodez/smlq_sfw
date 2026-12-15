@@ -15,8 +15,9 @@ brief it assembles is text the build embedded.
 `<endpoint>/v1/chat/completions`. The body carries:
 
 - that provider's `model`;
-- the messages in order — `system` = the approved profile's persona, else `llm.system_prompt`, then the bounded
-  sections, the recent window and the current message, built by `brain::IPromptBuilder` inside the shared budget of
+- the messages in order — first the static prefix: `system` = the approved profile's persona, else
+  `llm.system_prompt`, cut to the system cap; then the speaker line, the bounded sections, the recent window and the
+  current message, built by `brain::IPromptBuilder` inside the shared budget of
   [MEMORY.md § Prompt budget](MEMORY.md#prompt-budget);
 - `temperature 0.7`, `top_p 0.9`, `max_tokens 1024`;
 - one grammar per request — either the native `tools` payload with `tool_choice: "auto"` and
@@ -34,6 +35,18 @@ The server's context is 8,192 tokens ([DOCKER](DOCKER.md#profiles)) and the syst
 ([CONFIGURATION](CONFIGURATION.md#keys)). The deployed `docker/gemma-chat-template.jinja` renders exactly this protocol
 — the `<tools>` preamble, an assistant turn's `<tool_call>` blocks and each `role: "tool"` result as `<tool_response>`
 ([DOCKER § Profiles](DOCKER.md#profiles)).
+
+### The static prefix and caching
+
+Every request starts with the same static persona prefix bytes, so llama.cpp's local KV cache and a cloud provider's
+prompt cache can reuse them. The builder opens the first `system` message with the prefix; the speaker line follows it
+in the same message, and every per-turn section (mood, recall frames, facts, the approved profile's examples, the recent
+window and the web section) comes after it, so the persona is never repeated among them. The round's native `tools`
+payload is rendered by the chat template ahead of the messages and is fixed for that round's exposure, so the whole
+rendered prefix stays stable while the catalog does. The bounded side calls — facts, mood, recall's query rewrite and
+the contact's standing proposal — send the same prefix as their first `system` message, then their own
+schema-formatting instruction and their data; a reply turn carries no schema instruction. The prefix changes only when
+the persona itself changes: a config reload of `llm.system_prompt`, or a new approved profile version.
 
 ## What a turn is accepted as
 
