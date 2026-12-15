@@ -9,6 +9,7 @@ db_data/
 *.env
 config.json
 app/config.local.json
+app/config.local-swap.json
 app/config.local-docker.json
 app/config.local-wiremock.json
 app/config.local-docker-wiremock.json
