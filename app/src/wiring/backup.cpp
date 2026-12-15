@@ -72,6 +72,22 @@ std::optional<BackupFile> parse_name(const std::filesystem::path& path, std::str
     return BackupFile{path, std::chrono::sys_days{spelled}, partial};
 }
 
+/* The standard lets a file clock convert through either the system clock's epoch (`to_sys`/`from_sys`) or UTC's
+   (`to_utc`/`from_utc`); libstdc++ and libc++ chose the system clock and MSVC chose UTC, so no single one of the two
+   names exists on every standard library. The clock is the template parameter so the branch this library lacks stays
+   uninstantiated; `utc_clock` is taken from the time point's own clock because libc++ declares it only with its
+   experimental tzdb enabled, which the presets do not turn on. */
+template <typename Clock>
+std::chrono::system_clock::time_point as_system_time(const typename Clock::time_point& written) {
+    if constexpr (requires { Clock::to_sys(written); }) {
+        return std::chrono::time_point_cast<std::chrono::system_clock::duration>(Clock::to_sys(written));
+    } else {
+        using UtcClock = decltype(Clock::to_utc(written))::clock;
+        return std::chrono::time_point_cast<std::chrono::system_clock::duration>(
+            UtcClock::to_sys(Clock::to_utc(written)));
+    }
+}
+
 } // namespace
 
 std::optional<std::uintmax_t> available_space(const std::filesystem::path& directory) {
@@ -142,8 +158,7 @@ std::optional<std::chrono::system_clock::time_point> latest_backup_time(const st
         if (!parsed || parsed->partial) continue;
         const auto written = entry.last_write_time(inspection);
         if (inspection) continue;
-        const auto instant = std::chrono::time_point_cast<std::chrono::system_clock::duration>(
-            std::filesystem::file_time_type::clock::to_sys(written));
+        const auto instant = as_system_time<std::filesystem::file_time_type::clock>(written);
         if (!newest || instant > *newest) newest = instant;
     }
     return newest;

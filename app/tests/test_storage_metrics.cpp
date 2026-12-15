@@ -46,9 +46,23 @@ void write_file(const std::filesystem::path& path, std::string_view text) {
     file << text;
 }
 
+/* The standard lets a file clock convert through either the system clock's epoch (`to_sys`/`from_sys`) or UTC's
+   (`to_utc`/`from_utc`); libstdc++ and libc++ chose the system clock and MSVC chose UTC, so the clock is a template
+   parameter and the branch this library lacks stays uninstantiated. `utc_clock` is taken from the time point's own
+   clock because libc++ declares it only with its experimental tzdb enabled, which the presets do not turn on. */
+template <typename Clock>
+Clock::time_point as_file_time(const std::chrono::system_clock::time_point& instant) {
+    if constexpr (requires { Clock::from_sys(instant); }) {
+        return Clock::from_sys(instant);
+    } else {
+        using UtcClock = decltype(Clock::to_utc(typename Clock::time_point{}))::clock;
+        return Clock::from_utc(UtcClock::from_sys(instant));
+    }
+}
+
 void set_written_at(const std::filesystem::path& path, std::int64_t seconds) {
     std::error_code error;
-    const auto file_time = std::filesystem::file_time_type::clock::from_sys(at(seconds));
+    const auto file_time = as_file_time<std::filesystem::file_time_type::clock>(at(seconds));
     std::filesystem::last_write_time(path, file_time, error);
     REQUIRE_FALSE(error);
 }
