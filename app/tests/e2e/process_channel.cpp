@@ -23,7 +23,8 @@ namespace ctg = aw::smlq_sfw::channel_tg;
 core::channel::ChannelParts make_process_channel(std::shared_ptr<aw::tobus::IEventBus> bus,
                                                  const core::TelegramConfig& config,
                                                  std::shared_ptr<core::ITelemetry> telemetry,
-                                                 const core::MediaConfig& media) {
+                                                 const core::MediaConfig& media,
+                                                 std::shared_ptr<core::IAuditStore> audit_store) {
     auto td = std::make_shared<ScriptedTdClient>();
     return ctg::testing::make_test_channel(
         std::move(bus), config, std::move(telemetry), [](const std::string&) -> int { return 0; },
@@ -32,7 +33,7 @@ core::channel::ChannelParts make_process_channel(std::shared_ptr<aw::tobus::IEve
         },
         [td]() -> std::shared_ptr<ctg::ITdClient> { return td; }, {},
         core::make_trace_id_fn(std::make_shared<ctg::testing::LockedTraceIdSource>()), std::chrono::milliseconds{0},
-        media);
+        media, std::move(audit_store));
 }
 
 } // namespace e2e

@@ -370,6 +370,37 @@ public:
     set_member_status(SetChatMemberStatusCommand call) = 0;
 };
 
+/* What the turn checkpoint may know about the one confirmation open in an owner's chat: the operation, its target and
+   the instant it lapses. No nonce, no trace and no argument is here, so the reply path cannot print, log or hand the
+   secret to the model even by accident. */
+struct PendingConfirmationView {
+    ManagementOp op = ManagementOp::add_contact;
+    ManagementTarget target;
+    Timestamp expires_at;
+};
+
+/* The narrow seam the turn pipeline's confirmation checkpoint holds: the pending confirmation in one owner's chat and
+   its cancellation. It exists apart from `IChannelManagement` because Brain never calls an operation directly (the
+   tool's executor is the one caller); it only needs to tell whether this turn is the owner's explicit answer. The
+   channel is the one implementer and owns the nonce; nothing here returns it. */
+class IConfirmationCheckpoint {
+public:
+    IConfirmationCheckpoint() = default;
+    virtual ~IConfirmationCheckpoint() = default;
+    IConfirmationCheckpoint(const IConfirmationCheckpoint&) = delete;
+    IConfirmationCheckpoint& operator=(const IConfirmationCheckpoint&) = delete;
+
+    /* The unexpired confirmation for this owner in this chat, or none. A non-owner and another chat see none; the
+       channel's clock decides expiry. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<std::optional<PendingConfirmationView>, Error>>
+    pending(TraceId trace_id, UserId actor, ChatId chat_id) = 0;
+
+    /* Removes the pending row this owner opened in this chat: true when one was there. Nothing runs and no audit row is
+       claimed; an expired row is removed the same way. A non-owner or another chat cancels nothing. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<bool, Error>>
+    cancel(TraceId trace_id, UserId actor, ChatId chat_id) = 0;
+};
+
 } // namespace aw::smlq_sfw::core
 
 #endif // CORE_CHANNEL_MANAGEMENT_HPP

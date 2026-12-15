@@ -37,8 +37,9 @@ checkpoint (Contacts/Messages, RULE-ACCESS-08) exist, the same cases must run th
 
 ## Dependencies
 
-- After 091 (the loop), 093/122 (the tools and the retrieval), 133 (the turn pipeline) and the Contacts/Messages
-  confirmation checkpoint. It is the first task after the Tools phase that the eval suite needs the pipeline for.
+- After 091 (the loop), 093/122 (the tools and the retrieval), 133 (the turn pipeline) and 154 (the management tools
+  and the turn confirmation checkpoint, landed). It is the first task after the Tools phase that the eval suite needs
+  the pipeline for.
 
 ## Out of scope
 

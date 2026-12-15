@@ -56,8 +56,8 @@ lines keep the doc's placeholders: `{t}` is the message's trace, `{ms}` and `N` 
 ### E2E-RATE-04 — a throttled message has no side effect at all
 - **Tag:** [auto-e2e] · drive=graph · source: [RULE-RATE-02](../DOMAIN_RULES.md#rate--how-much)
 - **Setup:** `telegram.contact_rate.burst=1`, `telegram.contact_rate.refill_per_sec=1/3`;
-  `telegram.outbound_rate.burst=100`, `telegram.message_rate.burst=100`; `EchoHandler` only; contact 7 admitted; clock
-  starts at `t0`.
+  `telegram.outbound_rate.burst=100`, `telegram.message_rate.burst=100`; `EchoHandler` only; contact 7 admitted; the
+  store's writer is off, so the stored window is empty and the turn has no recall rewrite; clock starts at `t0`.
 - **Action:** contact 7 sends id 700 at `t0` — the bucket's last token — and id 701 at `t0`.
 - **Assert:**
   - log: one `Warn` line `rate limit — dropped message sender_uid=7 cooldown={ms}ms` for id 701

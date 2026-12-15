@@ -65,6 +65,17 @@ public:
     [[nodiscard]] aw::tpl::threading::tasks::Task<core::ManagementResponse> run(core::ManagementCommand call,
                                                                                 management_action action);
 
+    /* The open confirmation this owner has in this chat, with no nonce in the answer: the turn checkpoint only needs to
+       know that an explicit answer has something to resume. A non-owner and another chat see none; expiry is decided
+       against this gate's wall clock. */
+    [[nodiscard]] aw::tpl::threading::tasks::Task<
+        std::expected<std::optional<core::PendingConfirmationView>, core::Error>>
+    pending(core::TraceId trace_id, core::UserId actor, core::ChatId chat_id);
+
+    /* Removes that confirmation; true when one was there. Nothing runs and no audit row is claimed. */
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<bool, core::Error>>
+    cancel(core::TraceId trace_id, core::UserId actor, core::ChatId chat_id);
+
 private:
     /* The key already has a row: its outcome answers for the operation, with no second run and no counter moved. A
        `pending` row is one whose process did not finish, so its operation is refused rather than repeated. */

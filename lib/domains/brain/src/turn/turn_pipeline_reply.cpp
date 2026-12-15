@@ -39,7 +39,7 @@ constexpr std::chrono::milliseconds kPiecePoll{10};
    whole reply cut in one go, or — with `brain.live_reply` off — the one message it always was. */
 aw::tpl::threading::tasks::Task<SentReply>
 TurnPipeline::send_reply(TurnInput input, core::MessageId message_id, core::UserId sender_user_id,
-                         std::vector<core::llm::ChatMessage> messages, std::string last_reply,
+                         std::vector<core::llm::ChatMessage> messages, std::string last_reply, bool owner_confirmed,
                          aw::tpl::threading::CancellationToken cancel, std::chrono::steady_clock::time_point started) {
     const auto trace = input.trace_id;
     const auto chat_id = input.chat_id;
@@ -47,7 +47,7 @@ TurnPipeline::send_reply(TurnInput input, core::MessageId message_id, core::User
 
     /* The loop's bounds and its per-generation reporting are `ToolRunner`'s; what stays here is what a turn does
        with the answer. */
-    ToolRunner runner{llm_, tools_, tool_index_, telemetry_, tools_config_.max_rounds, clock_};
+    ToolRunner runner{llm_, tools_, tool_index_, telemetry_, tools_config_.max_rounds, clock_, trace_};
     /* Whether this turn may be read as it is written: the setting, and a turn that answers something. The runner
      * streams it only when it has no tool to call. A proactive turn is asked whole, because its duplicate gate reads
      * the entire reply before the first piece may go out. */
@@ -74,7 +74,7 @@ TurnPipeline::send_reply(TurnInput input, core::MessageId message_id, core::User
 
     /* Eager: the loop, and with it the stream, is running before it is awaited. */
     auto turn = runner.run(trace, chat_id, proactive ? core::MessageId{0} : message_id, sender_user_id,
-                           std::move(messages), cancel, std::move(on_delta));
+                           std::move(messages), cancel, std::move(on_delta), owner_confirmed);
     if (live) {
         bool stopped = false;
         try {
@@ -146,6 +146,20 @@ TurnPipeline::send_reply(TurnInput input, core::MessageId message_id, core::User
         co_return SentReply{};
     }
 
+    /* The checkpoint interrupted a destructive or privileged call: ask the owner and publish nothing else. The state is
+       this branch and the `confirm_interrupt` journal step, never the words the model wrote. The ask names the tool it
+       saw and the fixed answer; no nonce, argument or target is in it. */
+    if (result->confirmation_pending) {
+        cmd.message.text =
+            "Подтверди операцию «" + result->confirmation_tool + "». Ответь «" + std::string{kOwnerConfirmation} + "».";
+        bus_->publish(cmd);
+        tel::Info("brain: confirmation asked trace={} chat={} tool={}", trace, chat_id, result->confirmation_tool);
+        co_return SentReply{.answered = true,
+                            .published = {},
+                            .confirmation_pending = true,
+                            .confirmation_tool = result->confirmation_tool};
+    }
+
     /* A proactive turn that would repeat her own last message is not written — saying the same thing twice unprompted
      * is the one thing a companion may not do. A reply always answers, so it has no such gate. The gate reads the
      * rendered whole, which is what the store kept and why that turn is asked whole. */
@@ -186,7 +200,8 @@ TurnPipeline::send_reply(TurnInput input, core::MessageId message_id, core::User
     }
     telemetry_->observe_processing(now() - started);
     /* What the pieces were cut from, for the contact's proposal: the exchange it judges is what went out. */
-    co_return SentReply{.answered = true, .published = result->reply};
+    co_return SentReply{
+        .answered = true, .published = result->reply, .confirmation_pending = false, .confirmation_tool = {}};
 }
 
 aw::tpl::threading::tasks::Task<std::size_t> TurnPipeline::send_pieces(core::TraceId trace, core::ChatId chat_id,

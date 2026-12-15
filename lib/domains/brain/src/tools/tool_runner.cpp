@@ -76,18 +76,20 @@ bool exposes(const std::vector<core::ToolSpec>& exposed, const std::string& name
 
 ToolRunner::ToolRunner(std::shared_ptr<core::llm::ILLMClient> llm, std::shared_ptr<core::IToolExecutor> tools,
                        std::shared_ptr<ToolIndex> tool_index, std::shared_ptr<core::ITelemetry> telemetry,
-                       std::int32_t max_rounds, std::function<std::chrono::steady_clock::time_point()> clock)
+                       std::int32_t max_rounds, std::function<std::chrono::steady_clock::time_point()> clock,
+                       std::shared_ptr<core::ITurnTraceWriter> trace_writer)
     : llm_(std::move(llm)),
       tools_(std::move(tools)),
       tool_index_(std::move(tool_index)),
       telemetry_(std::move(telemetry)),
+      trace_(std::move(trace_writer)),
       max_rounds_(max_rounds),
       clock_(std::move(clock)) {}
 
 aw::tpl::threading::tasks::Task<std::expected<ToolRunOutcome, core::Error>>
 ToolRunner::run(core::TraceId trace_id, core::ChatId chat_id, core::MessageId message_id, core::UserId sender_user_id,
                 std::vector<core::llm::ChatMessage> messages, aw::tpl::threading::CancellationToken cancel,
-                core::llm::delta_fn on_delta) {
+                core::llm::delta_fn on_delta, bool owner_confirmed) {
     /* A setting of 0 or a negative number is the same as one: a turn is always asked at least once. */
     const auto max_rounds = static_cast<std::size_t>(std::max<std::int32_t>(max_rounds_, 1));
     /* One catalog read per turn: what the model may call is a snapshot, so a registration cannot land between two
@@ -123,6 +125,19 @@ ToolRunner::run(core::TraceId trace_id, core::ChatId chat_id, core::MessageId me
         return std::chrono::duration_cast<std::chrono::milliseconds>(clock_() - started);
     };
 
+    /* One journal step per call that really ran: the registered name, never an argument or a result. */
+    const auto record_tool = [this, trace_id](const std::string& name, core::TurnStepStatus status,
+                                              std::chrono::steady_clock::time_point call_started) {
+        if (!trace_) return;
+        core::TurnStep step;
+        step.trace_id = trace_id;
+        step.kind = core::TurnStepKind::tool_exec;
+        step.status = status;
+        step.latency_ms = std::chrono::duration_cast<std::chrono::milliseconds>(clock_() - call_started).count();
+        step.tool_calls.push_back(name);
+        trace_->record(std::move(step));
+    };
+
     /* The reply read as it is written: a turn with nothing to call has one generation and that generation is the
      * reply, so it is the one round that streams. Its attempt is reported like any other before the answer is looked
      * at, and it carries no token counts — the stream's contract is the text and nothing else. */
@@ -138,7 +153,7 @@ ToolRunner::run(core::TraceId trace_id, core::ChatId chat_id, core::MessageId me
         if (!text) co_return std::unexpected(std::move(text.error()));
         tel::Debug("brain: tool loop trace_id={} chat_id={} rounds={} calls={} reply_len={}", trace_id, chat_id, rounds,
                    calls, text->size());
-        co_return ToolRunOutcome{std::move(*text), 0, 0, rounds, calls};
+        co_return ToolRunOutcome{std::move(*text), 0, 0, rounds, calls, false, {}};
     }
 
     while (rounds < max_rounds) {
@@ -162,7 +177,8 @@ ToolRunner::run(core::TraceId trace_id, core::ChatId chat_id, core::MessageId me
         if (result->tool_calls.empty()) {
             tel::Debug("brain: tool loop trace_id={} chat_id={} rounds={} calls={} reply_len={}", trace_id, chat_id,
                        rounds, calls, result->reply.size());
-            co_return ToolRunOutcome{std::move(result->reply), prompt_tokens, completion_tokens, rounds, calls};
+            co_return ToolRunOutcome{
+                std::move(result->reply), prompt_tokens, completion_tokens, rounds, calls, false, {}};
         }
         /* The text of a turn that also asked for work: not the reply, but the best answer if a bound stops the loop
            before the model writes one. */
@@ -227,6 +243,9 @@ ToolRunner::run(core::TraceId trace_id, core::ChatId chat_id, core::MessageId me
                     telemetry_->tool_call(core::ToolName::find_tools,
                                           outcome.result.is_error ? core::ToolStatus::refused : core::ToolStatus::ok);
                     telemetry_->observe_tool_execution(core::ToolName::find_tools, clock_() - lookup_started);
+                    record_tool(call.name,
+                                outcome.result.is_error ? core::TurnStepStatus::error : core::TurnStepStatus::ok,
+                                lookup_started);
                     if (outcome.status) {
                         /* A refused argument ran no lookup, so it spends none of the two: only a ranking counts. */
                         ++lookups;
@@ -262,7 +281,16 @@ ToolRunner::run(core::TraceId trace_id, core::ChatId chat_id, core::MessageId me
                 core::ToolInvocation invocation{trace_id,   chat_id,
                                                 message_id, sender_user_id,
                                                 call,       std::min(kToolTimeout, kMessageBudget - elapsed())};
+                invocation.owner_confirmed = owner_confirmed;
+                const auto call_started = clock_();
                 auto executed = co_await tools_->execute(invocation, cancel);
+                if (!executed) {
+                    const auto timed_out = executed.error().code == core::ErrorCode::tool_timeout;
+                    record_tool(call.name, timed_out ? core::TurnStepStatus::timeout : core::TurnStepStatus::error,
+                                call_started);
+                } else {
+                    record_tool(call.name, core::TurnStepStatus::ok, call_started);
+                }
                 /* A failed call is a result the model reads and corrects from; a cancelled turn has no model left,
                    so it leaves as the loop's own cancellation. */
                 if (!executed) {
@@ -272,6 +300,15 @@ ToolRunner::run(core::TraceId trace_id, core::ChatId chat_id, core::MessageId me
                     answer = std::move(*executed);
                     answer.call_id = call.id;
                     ++calls;
+                    if (answer.confirmation_required) {
+                        co_return ToolRunOutcome{.reply = {},
+                                                 .prompt_tokens = prompt_tokens,
+                                                 .completion_tokens = completion_tokens,
+                                                 .rounds = rounds,
+                                                 .calls = calls,
+                                                 .confirmation_pending = true,
+                                                 .confirmation_tool = call.name};
+                    }
                     /* Cut at a character boundary to what the budget has left; the model reads a shorter result
                        rather than none. The byte estimate is the prompt's own (`estimate_tokens`), so 1,000 tokens
                        and ≈3,000 characters are the same bound the budget table names. */
@@ -308,7 +345,7 @@ ToolRunner::run(core::TraceId trace_id, core::ChatId chat_id, core::MessageId me
         "brain: tool loop bound trace_id={} chat_id={} rounds={} calls={} — the turn ends on what the model wrote",
         trace_id, chat_id, rounds, calls);
     if (!last_reply.empty()) {
-        co_return ToolRunOutcome{std::move(last_reply), prompt_tokens, completion_tokens, rounds, calls};
+        co_return ToolRunOutcome{std::move(last_reply), prompt_tokens, completion_tokens, rounds, calls, false, {}};
     }
     co_return std::unexpected(core::Error{core::ErrorCode::tool_rounds_exceeded,
                                           "the tool loop's bound stopped the turn before a text reply", trace_id});

@@ -119,6 +119,9 @@ TEST_CASE("E2E-RATE-04 — a throttled message has no side effect at all", "[e2e
     options.config.contact_rate = {1.0, 1.0 / 3.0};
     options.config.message_rate = {100.0, 1.0 / 3.0};
     options.config.outbound_rate = {100.0, 1.0 / 3.0};
+    /* No writer: the stored window is empty, so this rate case counts the turn's own calls (reply, mood, standing)
+       without the recall rewrite a stored copy of the same message would add. */
+    options.start_writer = false;
     e2e::E2eGraph graph{options};
     learn_chats(graph.channel(), {7});
 

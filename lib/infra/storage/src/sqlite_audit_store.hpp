@@ -32,8 +32,12 @@ public:
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::size_t, core::Error>>
     open(core::PendingConfirmation confirmation) override;
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<bool, core::Error>>
-    consume(core::TraceId trace_id, std::string_view nonce, core::ManagementOp op, core::ManagementTarget target,
-            core::Timestamp now) override;
+    consume(core::TraceId trace_id, std::string_view nonce, core::UserId actor, core::ChatId chat_id,
+            core::ManagementOp op, core::ManagementTarget target, core::Timestamp now) override;
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::optional<core::PendingConfirmation>, core::Error>>
+    pending(core::TraceId trace_id, core::UserId actor, core::ChatId chat_id) override;
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<bool, core::Error>>
+    cancel(core::TraceId trace_id, core::UserId actor, core::ChatId chat_id) override;
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::optional<core::AuditRecord>, core::Error>>
     find(core::TraceId trace_id, std::string_view idempotency_key) override;
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::optional<core::AuditRecord>, core::Error>>
@@ -45,8 +49,12 @@ public:
 private:
     std::expected<std::size_t, core::Error> open_now(const core::PendingConfirmation& confirmation);
     std::expected<bool, core::Error> consume_now(const core::TraceId& trace_id, std::string_view nonce,
-                                                 core::ManagementOp op, core::ManagementTarget target,
-                                                 core::Timestamp now);
+                                                 core::UserId actor, core::ChatId chat_id, core::ManagementOp op,
+                                                 core::ManagementTarget target, core::Timestamp now);
+    std::expected<std::optional<core::PendingConfirmation>, core::Error>
+    pending_now(const core::TraceId& trace_id, core::UserId actor, core::ChatId chat_id);
+    std::expected<bool, core::Error> cancel_now(const core::TraceId& trace_id, core::UserId actor,
+                                                core::ChatId chat_id);
     std::expected<std::optional<core::AuditRecord>, core::Error> find_now(const core::TraceId& trace_id,
                                                                           std::string_view idempotency_key);
     std::expected<std::optional<core::AuditRecord>, core::Error> claim_now(const core::TraceId& trace_id,
@@ -57,6 +65,10 @@ private:
        found the key reads the row under the lock it already holds, where a second lock would deadlock. */
     std::expected<std::optional<core::AuditRecord>, core::Error> read_row(sqlite3_stmt* stmt,
                                                                           const core::TraceId& trace_id);
+    /* The one pending row a prepared lookup answers, parsed into the core value; a row this build cannot read is a
+       schema error. */
+    std::expected<std::optional<core::PendingConfirmation>, core::Error> read_pending(sqlite3_stmt* stmt,
+                                                                                      const core::TraceId& trace_id);
 
     /* The one place a SQLite failure becomes a `core::Error`: it logs the line and counts `sqlite_errors_total`. The
        caller still reports the operation's own outcome. */

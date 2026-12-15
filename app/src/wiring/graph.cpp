@@ -18,6 +18,7 @@
 #include "platform/secret_string.hpp"
 #include "speech/speech_transcriber.hpp"
 #include "speech/wyoming_tts_client.hpp"
+#include "storage/audit_store.hpp"
 #include "storage/backup.hpp"
 #include "storage/deferred_turn_store.hpp"
 #include "storage/history_importer.hpp"
@@ -104,7 +105,17 @@ std::expected<std::unique_ptr<Graph>, int> build_graph(const core::Config& confi
         graph->trace_writer = std::move(*trace_writer);
     }
 
-    auto parts = channel_factory(graph->bus, config.telegram, graph->telemetry, config.media);
+    /* The management audit and its confirmations live in the same file as the rest of the state. This connection is
+       the one the channel's management half and the tool factory share: without it the channel has no owner-command
+       half and no management tool is registered. */
+    auto audit = infra::storage::create_audit_store(config.storage.path, graph->telemetry);
+    if (!audit) {
+        tel::Critical("app: management audit store unavailable [{}]: {}", audit.error().code_name(),
+                      audit.error().message);
+        return std::unexpected(kExitFatal);
+    }
+    graph->audit = std::move(*audit);
+    auto parts = channel_factory(graph->bus, config.telegram, graph->telemetry, config.media, graph->audit);
     if (!parts.channel) {
         tel::Critical("app: channel factory returned null");
         return std::unexpected(kExitFatal);
@@ -328,20 +339,21 @@ std::expected<std::unique_ptr<Graph>, int> build_graph(const core::Config& confi
      * authorises by. The describer is empty when vision is off and the synthesizer when voice is, and the tool is
      * then simply not registered. The MCP family gets the client above and the real steady clock; with `mcp.enabled`
      * off the client is null and no MCP provider is built. */
-    graph->tools = tools::create_tool_executor(graph->telemetry, parts.queries, graph->bus, graph->memory, llm_client,
-                                               {infra::character_spec::create_character_spec(), graph->image_generator,
-                                                describer, config.telegram.husband_user_id},
-                                               {graph->tts, config.voice.max_chars, config.telegram.husband_user_id},
-                                               {graph->mcp, [] { return std::chrono::steady_clock::now(); }});
-    auto created = brain::create_orchestrator(graph->bus, graph->telemetry, std::move(traced_llm), graph->memory,
-                                              graph->deferred, graph->tools, graph->prompt_source,
-                                              config.telegram.husband_user_id, config.facts, config.brain,
-                                              config.proactive, config.quiet_hours, config.presence, config.llm.tools,
-                                              /* Hearing's two halves: the same read side the tools got, and the client
+    graph->tools =
+        tools::create_tool_executor(graph->telemetry, parts.queries, graph->bus, graph->memory, llm_client,
+                                    {infra::character_spec::create_character_spec(), graph->image_generator, describer,
+                                     config.telegram.husband_user_id},
+                                    {graph->tts, config.voice.max_chars, config.telegram.husband_user_id},
+                                    {graph->mcp, [] { return std::chrono::steady_clock::now(); }}, {parts.management});
+    auto created = brain::create_orchestrator(
+        graph->bus, graph->telemetry, std::move(traced_llm), graph->memory, graph->deferred, graph->tools,
+        graph->prompt_source, config.telegram.husband_user_id, config.facts, config.brain, config.proactive,
+        config.quiet_hours, config.presence, config.llm.tools,
+        /* Hearing's two halves: the same read side the tools got, and the client
                                                  above — empty when the feature is off. */
-                                              parts.queries, std::move(transcriber),
-                                              /* Seeing's client, empty when vision is off. */
-                                              std::move(describer), /*deps*/ {}, rerank_enabled);
+        parts.queries, std::move(transcriber),
+        /* Seeing's client, empty when vision is off. */
+        std::move(describer), /*deps*/ {}, rerank_enabled, graph->trace_writer, parts.confirmations);
     graph->orchestrator = std::move(created.orchestrator);
     graph->proactive = std::move(created.proactive);
     /* The intake subscribes before anything publishes: the channel's messages and the engine's intents are translated

@@ -76,6 +76,7 @@ if(BUILD_TESTING)
         tests/test_approve_personality.cpp
         tests/test_import_history.cpp
         tests/test_graph.cpp
+        tests/test_management_turn.cpp
         tests/test_memory_writer.cpp
         tests/test_retention.cpp
         tests/test_storage_metrics.cpp
@@ -87,8 +88,14 @@ if(BUILD_TESTING)
     # The reload watches a real file through either half of the platform watch — inotify on POSIX, a stat poll on
     # Windows — so its cases run on both.
     aw_smlq_sfw__warn(${PROJECT_NAME}_app_tests)
-    # The tests drive the private wiring pieces (the writer and the retention job) as they are wired.
-    target_include_directories(${PROJECT_NAME}_app_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    # The tests drive the private wiring pieces (the writer and the retention job) as they are wired; the management
+    # integration case also reaches the fake channel half, the real gate and the brain's test rig.
+    target_include_directories(${PROJECT_NAME}_app_tests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+        "${PROJECT_SOURCE_DIR}/lib/domains/channel_tg/src"
+        "${PROJECT_SOURCE_DIR}/lib/domains/brain/src"
+        "${PROJECT_SOURCE_DIR}/lib/domains/brain/tests"
+    )
     # platform is PRIVATE to the library, so the test header's two OS seams (env, captured stdout) need it here;
     # build_info likewise, because cli_test checks the generated metadata itself; comfy, speech and web likewise,
     # because test_graph checks which concrete clients the root built.
@@ -100,6 +107,7 @@ if(BUILD_TESTING)
             smlq_sfw::platform
             smlq_sfw::speech
             smlq_sfw::storage
+            smlq_sfw::tools
             smlq_sfw::web
             smlq_sfw::build_info
             Catch2::Catch2WithMain

@@ -136,11 +136,12 @@ const core::channel::Attachment* seen_image(const std::vector<core::channel::Inc
    messages of the burst are context: the husband who sends three messages gets one reply. A proactive turn runs the
    same stages with no burst: the stored window and its instruction are the prompt, and the four gates below — the
    chat is not `chatting`, no fallback, no repeat, no tails — are what an unrequested message needs. */
-aw::tpl::threading::tasks::Task<void> TurnPipeline::run(TurnInput input, aw::tpl::threading::CancellationToken cancel) {
+aw::tpl::threading::tasks::Task<TurnOutcome> TurnPipeline::run(TurnInput input,
+                                                               aw::tpl::threading::CancellationToken cancel) {
     /* A proactive turn has nothing to answer — the instruction below takes the burst's place — so only a reply needs
        one, and an empty burst on that path is the misuse the guard refuses. */
     const bool proactive = input.trigger == core::events::TurnTrigger::proactive;
-    if (input.current.empty() && !proactive) co_return;
+    if (input.current.empty() && !proactive) co_return TurnOutcome{};
     const auto trace = input.trace_id;
     const auto chat_id = input.chat_id;
     /* The id a reply answers. A proactive turn has an intent's sequence instead, which is the chat's order and not a
@@ -152,6 +153,18 @@ aw::tpl::threading::tasks::Task<void> TurnPipeline::run(TurnInput input, aw::tpl
     const auto started = now();
     tel::Trace("brain: llm start trace={} chat={} sequence={} burst={}", trace, chat_id, input.sequence,
                input.current.size());
+
+    /* The checkpoint's one input: the owner's explicit answer in the same chat. The pending row decides whether there is
+       anything to resume or cancel; the model sees neither the nonce nor the row, and the reply text is never read
+       back as the state. */
+    bool owner_confirmed = false;
+    if (confirmations_) {
+        const auto checkpoint = co_await checkpoint_answer(
+            input.current.empty() ? std::string_view{} : std::string_view{input.current.back().text}, sender_user_id,
+            trace, chat_id, message_id);
+        if (checkpoint.ended.has_value()) co_return *checkpoint.ended;
+        owner_confirmed = checkpoint.owner_confirmed;
+    }
 
     /* Hearing, before anything reads the burst: a voice note's words are the transcriber's, so the note becomes the
        burst's text here, and the transcript is published as `MediaTextEvent` before the prompt — the store writes it
@@ -167,11 +180,11 @@ aw::tpl::threading::tasks::Task<void> TurnPipeline::run(TurnInput input, aw::tpl
             transcript = co_await transcribe_note(trace, *note, chat_id, message_id, cancel);
         } catch (const aw::tpl::OperationCanceledException&) {
             tel::Debug("brain: hearing cancelled trace={}", trace);
-            co_return;
+            co_return TurnOutcome{};
         }
         if (!transcript) {
             answer_media_fallback(trace, chat_id, message_id, cancel, started);
-            co_return;
+            co_return TurnOutcome{};
         }
         input.current.back().text = *transcript;
         publish_media_text(trace, input.current.back(), core::MessageKind::voice, *transcript);
@@ -190,11 +203,11 @@ aw::tpl::threading::tasks::Task<void> TurnPipeline::run(TurnInput input, aw::tpl
             description = co_await describe_image(trace, *image, chat_id, message_id, cancel);
         } catch (const aw::tpl::OperationCanceledException&) {
             tel::Debug("brain: seeing cancelled trace={}", trace);
-            co_return;
+            co_return TurnOutcome{};
         }
         if (!description) {
             answer_media_fallback(trace, chat_id, message_id, cancel, started);
-            co_return;
+            co_return TurnOutcome{};
         }
         publish_media_text(trace, input.current.back(), seen_message_kind(image->kind), *description);
     }
@@ -209,7 +222,7 @@ aw::tpl::threading::tasks::Task<void> TurnPipeline::run(TurnInput input, aw::tpl
         reads it as typed, as it reads a note's words, and never from an empty message. */
         /* ponytail: a deferred image reads as typed text to the morning turn and both tails — a kind on the queue's row */
         if (description && !input.current.empty()) input.current.back().text = *description;
-        if (co_await defer_until_wake(trace, input)) co_return;
+        if (co_await defer_until_wake(trace, input)) co_return TurnOutcome{};
     }
 
     /* The gate an unrequested message needs before its first stage: if the chat is `chatting`, the conversation is
@@ -227,7 +240,7 @@ aw::tpl::threading::tasks::Task<void> TurnPipeline::run(TurnInput input, aw::tpl
                       newest.error().code_name());
         } else if (activity_->state(chat_id, wall_(), last_inbound(*newest)) == ActivityState::chatting) {
             suppress(trace, chat_id, input.sequence, core::ProactiveSuppression::activity);
-            co_return;
+            co_return TurnOutcome{};
         }
     }
 
@@ -239,9 +252,9 @@ aw::tpl::threading::tasks::Task<void> TurnPipeline::run(TurnInput input, aw::tpl
         co_await sleep_(delay_ms, cancel);
     } catch (const aw::tpl::OperationCanceledException&) {
         tel::Debug("brain: llm cancelled during the presence pause trace={}", trace);
-        co_return;
+        co_return TurnOutcome{};
     }
-    if (cancel.is_cancellation_requested()) co_return;
+    if (cancel.is_cancellation_requested()) co_return TurnOutcome{};
 
     /* Whether this burst feeds the fact store at all: the option, and the sender — only the husband's chat by
        default, because a contact's message is not his memory. The burst text is taken now, because the prompt below
@@ -300,9 +313,9 @@ aw::tpl::threading::tasks::Task<void> TurnPipeline::run(TurnInput input, aw::tpl
                 }
             } catch (const aw::tpl::OperationCanceledException&) {
                 tel::Debug("brain: query rewrite cancelled trace={}", trace);
-                co_return;
+                co_return TurnOutcome{};
             }
-            if (cancel.is_cancellation_requested()) co_return;
+            if (cancel.is_cancellation_requested()) co_return TurnOutcome{};
             auto embedding = co_await llm_->embed(core::llm::EmbeddingRequest{.trace_id = trace, .input = query_text});
             telemetry_->embedding_request(embedding ? core::EmbeddingStatus::ok
                                                     : core::embedding_status(embedding.error().code));
@@ -334,7 +347,7 @@ aw::tpl::threading::tasks::Task<void> TurnPipeline::run(TurnInput input, aw::tpl
     } else {
         telemetry_->query_rewrite(core::QueryRewriteStatus::skipped);
     }
-    if (cancel.is_cancellation_requested()) co_return;
+    if (cancel.is_cancellation_requested()) co_return TurnOutcome{};
 
     /* The Web section, priority 5: the chunks the store finds by the recall query's own embedding — no second call to
        the embedding server — and, when recall did not run, the search failed or answered nothing, the newest documents.
@@ -456,8 +469,20 @@ aw::tpl::threading::tasks::Task<void> TurnPipeline::run(TurnInput input, aw::tpl
        the model's own answer; the standing proposal reads the exchange — his words and that reply. A failed
        generation or a failed stream skips them all, because the server that just spent its deadline is not asked
        again, and so does a proactive turn, which has no burst for any tail to read. */
-    const auto sent =
-        co_await send_reply(input, message_id, sender_user_id, std::move(prompt.messages), last_reply, cancel, started);
+    const auto sent = co_await send_reply(input, message_id, sender_user_id, std::move(prompt.messages), last_reply,
+                                          owner_confirmed, cancel, started);
+    if (sent.confirmation_pending) {
+        if (trace_) {
+            core::TurnStep step;
+            step.trace_id = trace;
+            step.kind = core::TurnStepKind::confirm_interrupt;
+            step.status = core::TurnStepStatus::ok;
+            step.tool_calls.push_back(sent.confirmation_tool);
+            trace_->record(std::move(step));
+        }
+        co_return TurnOutcome{
+            .answered = sent.answered, .confirmation_pending = true, .confirmation_tool = sent.confirmation_tool};
+    }
     if (sent.answered && !burst.empty()) {
         if (extract) co_await extract_facts(trace, chat_id, message_id, burst, persona, cancel);
         co_await update_mood(trace, chat_id, burst, persona, cancel);
@@ -467,6 +492,7 @@ aw::tpl::threading::tasks::Task<void> TurnPipeline::run(TurnInput input, aw::tpl
             co_await assess_contact(trace, chat_id, burst, sent.published, prompt_request.nonce, persona, cancel);
         }
     }
+    co_return TurnOutcome{.answered = sent.answered, .confirmation_pending = false, .confirmation_tool = {}};
 }
 
 } // namespace aw::smlq_sfw::brain

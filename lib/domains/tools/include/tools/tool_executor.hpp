@@ -7,6 +7,7 @@
    registry, the argument gate, the providers and the one execution path; the root owns the object and hands it to
    Brain as `core::IToolExecutor`, so neither side links the other (docs/DOMAIN_BOUNDARIES.md). */
 
+#include "core/channel/management.hpp"
 #include "core/channel/queries.hpp"
 #include "core/character/character_spec.hpp"
 #include "core/image/iimage_generator.hpp"
@@ -54,6 +55,12 @@ struct McpDeps {
     std::function<std::chrono::steady_clock::time_point()> clock;
 };
 
+/* What the management family needs: the channel's owner-command half. Absent, the catalog carries no management tool
+   — a fake channel with no management half registers none rather than a broken one. */
+struct ManagementDeps {
+    std::shared_ptr<core::IChannelManagement> management;
+};
+
 /* The production set: the registry of every provider this build ships, the argument gate every call passes before a
    provider sees it, and the one execution path with its per-call deadline and its result cap.
    `queries` is the channel's read side and `bus` the one path a state-changing tool publishes its command on;
@@ -70,7 +77,7 @@ struct McpDeps {
 create_tool_executor(std::shared_ptr<core::ITelemetry> telemetry,
                      std::shared_ptr<core::channel::IChannelQueries> queries, std::shared_ptr<aw::tobus::IEventBus> bus,
                      std::shared_ptr<core::IMemoryStore> memory, std::shared_ptr<core::llm::ILLMClient> llm,
-                     PhotoDeps photo = {}, VoiceDeps voice = {}, McpDeps mcp = {});
+                     PhotoDeps photo = {}, VoiceDeps voice = {}, McpDeps mcp = {}, ManagementDeps management = {});
 
 } // namespace aw::smlq_sfw::tools
 

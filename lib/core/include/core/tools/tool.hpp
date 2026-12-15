@@ -47,6 +47,9 @@ struct ToolResult {
     std::string call_id;
     std::string content;
     bool is_error = false;
+    /* A destructive or privileged management tool answered that the call is waiting for the owner's explicit second
+       step. The loop stops here and the pipeline asks; the nonce is the channel's and is not in `content`. */
+    bool confirmation_required = false;
 };
 
 /* The catalog the model may call: the specs and the version they were read at. `version` counts the registrations
@@ -73,6 +76,10 @@ struct ToolInvocation {
     /* The per-call deadline, ten seconds being the turn loop's per-tool bound: a caller may narrow it, and the
        executor enforces whatever it finds. */
     std::chrono::milliseconds timeout{10'000};
+    /* The turn pipeline set this after the owner's explicit confirmation in this same chat and a matching pending
+       confirmation existed. It is never an argument the model wrote; the channel re-checks owner, chat, operation and
+       target before consuming the nonce. */
+    bool owner_confirmed = false;
 };
 
 } // namespace aw::smlq_sfw::core

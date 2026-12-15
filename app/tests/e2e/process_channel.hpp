@@ -7,6 +7,7 @@
 #include "core/channel/ichannel.hpp"
 #include "core/channel/queries.hpp"
 #include "core/config.hpp"
+#include "core/storage/audit_store.hpp"
 #include "core/telemetry/itelemetry.hpp"
 
 #include <aw/tobus/event_bus.hpp>
@@ -20,7 +21,8 @@ namespace e2e {
 [[nodiscard]] aw::smlq_sfw::core::channel::ChannelParts
 make_process_channel(std::shared_ptr<aw::tobus::IEventBus> bus, const aw::smlq_sfw::core::TelegramConfig& config,
                      std::shared_ptr<aw::smlq_sfw::core::ITelemetry> telemetry,
-                     const aw::smlq_sfw::core::MediaConfig& media);
+                     const aw::smlq_sfw::core::MediaConfig& media,
+                     std::shared_ptr<aw::smlq_sfw::core::IAuditStore> audit_store);
 
 } // namespace e2e
 

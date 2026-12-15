@@ -6,6 +6,7 @@
 #include "core/channel/ichannel.hpp"
 #include "core/channel/queries.hpp"
 #include "core/config.hpp"
+#include "core/storage/audit_store.hpp"
 #include "core/telemetry/itelemetry.hpp"
 
 #include "storage/history_importer.hpp"
@@ -40,12 +41,13 @@ public:
     [[nodiscard]] virtual int signal_number() const noexcept { return 0; }
 };
 
-/* Builds the channel for the configured graph: the lifecycle half and the read side over the same session.
-   Production passes channel_tg::create_channel; a test passes a fake, which answers with no read side. This is the
-   one slot a different frontend may want to fill differently. */
-using ChannelFactory =
-    std::function<core::channel::ChannelParts(std::shared_ptr<aw::tobus::IEventBus>, const core::TelegramConfig&,
-                                              std::shared_ptr<core::ITelemetry>, const core::MediaConfig&)>;
+/* Builds the channel for the configured graph: the lifecycle half, the read side and — when the run's audit store is
+   the production one and the factory builds it — the owner-command half over the same session. Production passes
+   channel_tg::create_channel; a test passes a fake, which answers with no read side and no management half. This is
+   the one slot a different frontend may want to fill differently. */
+using ChannelFactory = std::function<core::channel::ChannelParts(
+    std::shared_ptr<aw::tobus::IEventBus>, const core::TelegramConfig&, std::shared_ptr<core::ITelemetry>,
+    const core::MediaConfig&, std::shared_ptr<core::IAuditStore>)>;
 
 /* What the host asks of the run besides serving the channel. `import_history` is `--import-history`'s export path:
    the run imports it once, before anything subscribes, so the operator sees what landed before the bot answers.

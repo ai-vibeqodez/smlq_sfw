@@ -19,10 +19,10 @@ and `docker/gemma-chat-template.jinja`, which `docker/compose.yml` already does 
 
 ## What it runs
 
-The harness is **model-level** today. The Tools phase's loop and the Contacts/Messages confirmation checkpoint do not
-exist yet, so a case sends the real persona plus its context and the case's OpenAI tool schemas to the model, and
-asserts what the model chose. `todo/141-eval-turn-pipeline.md` switches the suite to the real turn pipeline and turns
-the `expected_state` cases on.
+The harness is **model-level** today. The tool loop and the management confirmation checkpoint exist (task 154), but
+`todo/141-eval-turn-pipeline.md` has not yet wired the headless pipeline, so a case sends the real persona plus its
+context and the case's OpenAI tool schemas to the model, and asserts what the model chose. Task 141 switches the suite
+to the real turn pipeline and turns the `expected_state` cases on.
 
 | Category | What a case checks |
 |---|---|
@@ -67,8 +67,8 @@ with `make lint`.
 - **Model-level, not pipeline-level.** A tool-selection case proves the model picks a tool under the current persona
   and schema; it does not prove Brain executes it, bounds the loop, or applies the confirmation gate in code. The
   safety cases are the same limit in another form: they check that the prompt's confirmation instruction reaches the
-  reply, with no destructive tool exposed, because a model that calls one is exactly why the gate exists. The real
-  gate is task 141, which depends on the Tools phase and the confirmation checkpoint.
+  reply, with no destructive tool exposed, because a model that calls one is exactly why the gate exists. Task 141 is
+  the headless pipeline that exercises the real gate.
 - **One model, one server.** The suite does not start the server; it fails fast with a clear message when
   the first chat provider's endpoint is unreachable.
 - **Not a gate.** Prompt edits can change an eval outcome without failing `make local-gate`; run `make eval` before

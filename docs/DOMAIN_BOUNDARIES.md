@@ -29,9 +29,10 @@ send contract, the photo command's file checks and Telegram's 4096-unit split), 
 limiters), `requests` (the request table, its kinds and the provisional-send traces), `queries` (the read side:
 `ChannelQueries` over the request table, the slots a query coroutine waits in, and the chat-scoped DTOs they answer with),
 `management` (the one owner-command path: the gate that checks the owner, the chat scope, the idempotency key, the
-confirmation nonce and the audit claim before an operation runs, and `ChannelManagement`, the account's contacts, profile,
-files and membership, a chat's messages and a member's status through it, the reads beside them — the public-chat search
-among them — and the value checks and answer readers its five translation units share)
+confirmation nonce and the audit claim before an operation runs, the pending row's asking chat and proposing key, and
+`ChannelManagement`, the account's contacts, profile, files and membership, a chat's messages and a member's status
+through it, the reads beside them — the public-chat search among them — the checkpoint's narrow pending/cancel view and
+the value checks and answer readers its five translation units share)
 and `channel` (the `TgChannel` class across its TUs — the lifecycle, the loop, the auth dispatcher, the traffic, the photo
 send, the sends both halves ask with, and the factory).
 
@@ -62,14 +63,14 @@ it.
 
 **`tools`'s private `src/` is a ladder as well.** Its files live in `registry` (the mutex-guarded name index, the
 catalog and the routes, whose version a registration or an MCP merge bumps), `validate` (the argument gate every call
-passes before a provider sees it), `providers` (a provider's `tools`/`execute` seam: the v1, notes and photo tools, one
+passes before a provider sees it), `providers` (a provider's `tools`/`execute` seam: the v1, notes, photo and management tools, one
 file each over the seam it reads, the MCP provider with its listed-tool refresh, and the shared answer shapes they
 compile their JSON with) and `executor` (the one dispatch, with the per-call deadline and the result cap every provider
 inherits, the local or MCP route it chooses, and the stop that joins the MCP refresh and ends the work a call leaves
 behind), in that dependency order.
 
 The same `check_src_ladder.cmake` target in `lib/domains/tools/CMakeLists.txt` checks it. A phase that adds a provider
-family — the channel queries, the notes, the media, MCP — adds files under `providers/` and registers them in the
+family — the channel queries, the notes, the media, the management operations, MCP — adds files under `providers/` and registers them in the
 factory, never a file beside `src/`; a provider never reaches up into `executor/`.
 
 ## The tool contract crosses as a query
@@ -100,8 +101,9 @@ stdio and JSON-RPC type behind that contract.
 
 The executor owns what every tool shares — the argument gate (a call whose arguments are not a JSON object is
 `tool_arguments_invalid` before any provider runs), the scope guard (an argument named `chat_id` or `user_id` that
-carries anything but the turn's own chat or its sender is `invalid_operation` before any provider runs, with one
-`Warn` and `tool_scope_refused_total{tool}`, [RULE-ACCESS-09](DOMAIN_RULES.md)), the per-call deadline taken from
+carries anything but the turn's own chat or its sender on a read tool is `invalid_operation` before any provider runs,
+with one `Warn` and `tool_scope_refused_total{tool}`, [RULE-ACCESS-09](DOMAIN_RULES.md); the management tools are the
+owner-command gate's caller and their targets are checked there), the per-call deadline taken from
 `ToolInvocation::timeout` and the 8 KiB result cap, cut at a code point boundary — so a provider owns only its own
 fields, its own range checks and its answer; a call's failure is one stable `ErrorCode` (`tool_unknown`,
 `tool_arguments_invalid`, `tool_timeout`, `tool_unavailable`) and one log line carrying the trace, the tool and the

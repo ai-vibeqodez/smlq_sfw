@@ -46,7 +46,7 @@ namespace aw::smlq_sfw::channel_tg {
    checks they all share (management/value_checks.hpp) and the answers they all read (management/answers.hpp). A
    membership is the one operation whose target id may be Telegram's to assign: a creation's row names the chat the
    account was about to make, id 0, and a join answers a pending request as readily as a membership. */
-class ChannelManagement final : public core::IChannelManagement {
+class ChannelManagement final : public core::IChannelManagement, public core::IConfirmationCheckpoint {
 public:
     /* Registers `request` under `slot` and sends it; false when the session cannot send it, which the read answers without
        waiting. The slot is the session's shared table's, so the answer comes back the way a query's does. */
@@ -140,6 +140,13 @@ public:
 
     [[nodiscard]] aw::tpl::threading::tasks::Task<core::ManagementResponse>
     set_member_status(core::SetChatMemberStatusCommand call) override;
+
+    [[nodiscard]] aw::tpl::threading::tasks::Task<
+        std::expected<std::optional<core::PendingConfirmationView>, core::Error>>
+    pending(core::TraceId trace_id, core::UserId actor, core::ChatId chat_id) override;
+
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<bool, core::Error>>
+    cancel(core::TraceId trace_id, core::UserId actor, core::ChatId chat_id) override;
 
     /* The session is gone — stopped, or destroyed without a stop: no further request is sent by this half. Its waiting
        slots are the channel's to fail, because both halves wait in the same table. Idempotent. */

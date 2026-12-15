@@ -46,11 +46,17 @@ constexpr const char* kSelectRow =
 /* expires_at is TEXT in the fixed-width form, so a text comparison is the chronological one. */
 constexpr const char* kInsertConfirmation =
     "INSERT INTO pending_confirmations (nonce, trace_id, actor_user_id, operation, target_type, target_id, expires_at, "
-    "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+    "created_at, chat_id, idempotency_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 constexpr const char* kSweepConfirmations = "DELETE FROM pending_confirmations WHERE expires_at <= ?";
 constexpr const char* kConsumeConfirmation =
-    "DELETE FROM pending_confirmations WHERE nonce = ? AND operation = ? AND target_type = ? AND target_id = ? AND "
-    "expires_at > ?";
+    "DELETE FROM pending_confirmations WHERE nonce = ? AND actor_user_id = ? AND chat_id = ? AND operation = ? AND "
+    "target_type = ? AND target_id = ? AND expires_at > ?";
+constexpr const char* kSelectPending =
+    "SELECT nonce, trace_id, actor_user_id, operation, target_type, target_id, expires_at, created_at, chat_id, "
+    "idempotency_key FROM pending_confirmations WHERE actor_user_id = ? AND chat_id = ? ORDER BY created_at DESC "
+    "LIMIT 1";
+constexpr const char* kCancelConfirmations =
+    "DELETE FROM pending_confirmations WHERE actor_user_id = ? AND chat_id = ?";
 
 std::optional<core::ManagementOp> operation_of(std::string_view name) {
     /* Every operation the build has, from core's own list: a row of any operation reads back, so a retried key answers
@@ -92,9 +98,19 @@ SqliteAuditStore::open(core::PendingConfirmation confirmation) {
 }
 
 aw::tpl::threading::tasks::Task<std::expected<bool, core::Error>>
-SqliteAuditStore::consume(core::TraceId trace_id, std::string_view nonce, core::ManagementOp op,
-                          core::ManagementTarget target, core::Timestamp now) {
-    co_return consume_now(trace_id, nonce, op, target, now);
+SqliteAuditStore::consume(core::TraceId trace_id, std::string_view nonce, core::UserId actor, core::ChatId chat_id,
+                          core::ManagementOp op, core::ManagementTarget target, core::Timestamp now) {
+    co_return consume_now(trace_id, nonce, actor, chat_id, op, target, now);
+}
+
+aw::tpl::threading::tasks::Task<std::expected<std::optional<core::PendingConfirmation>, core::Error>>
+SqliteAuditStore::pending(core::TraceId trace_id, core::UserId actor, core::ChatId chat_id) {
+    co_return pending_now(trace_id, actor, chat_id);
+}
+
+aw::tpl::threading::tasks::Task<std::expected<bool, core::Error>>
+SqliteAuditStore::cancel(core::TraceId trace_id, core::UserId actor, core::ChatId chat_id) {
+    co_return cancel_now(trace_id, actor, chat_id);
 }
 
 aw::tpl::threading::tasks::Task<std::expected<std::optional<core::AuditRecord>, core::Error>>
@@ -135,6 +151,8 @@ std::expected<std::size_t, core::Error> SqliteAuditStore::open_now(const core::P
     if (rc == SQLITE_OK) rc = bind_i64(stmt.get(), 6, confirmation.target.id);
     if (rc == SQLITE_OK) rc = bind_text(stmt.get(), 7, format_timestamp(confirmation.expires_at));
     if (rc == SQLITE_OK) rc = bind_text(stmt.get(), 8, format_timestamp(confirmation.created_at));
+    if (rc == SQLITE_OK) rc = bind_i64(stmt.get(), 9, confirmation.chat_id);
+    if (rc == SQLITE_OK) rc = bind_text(stmt.get(), 10, confirmation.idempotency_key);
     if (rc != SQLITE_OK) return std::unexpected(failure(rc, "confirmation open", confirmation.trace_id));
     rc = sqlite3_step(stmt.get());
     if (rc != SQLITE_DONE) return std::unexpected(failure(rc, "confirmation open", confirmation.trace_id));
@@ -144,20 +162,46 @@ std::expected<std::size_t, core::Error> SqliteAuditStore::open_now(const core::P
 /* One statement deletes the row only while it is still open, so a nonce is consumed once even when two callers race:
    SQLite answers the second with zero changed rows. */
 std::expected<bool, core::Error> SqliteAuditStore::consume_now(const core::TraceId& trace_id, std::string_view nonce,
+                                                               core::UserId actor, core::ChatId chat_id,
                                                                core::ManagementOp op, core::ManagementTarget target,
                                                                core::Timestamp now) {
     std::scoped_lock lock(mutex_);
     Statement stmt(db_, kConsumeConfirmation);
     if (stmt.rc() != SQLITE_OK) return std::unexpected(failure(stmt.rc(), "confirmation consume", trace_id));
-    /* The nonce and the step it was issued for are one predicate: a nonce cannot confirm another operation or another
-       target, and the expiry is compared as the fixed-width text the row holds. */
+    /* The nonce and the step it was issued for are one predicate: a nonce cannot confirm another owner's, chat's,
+       operation's or target's call, and the expiry is compared as the fixed-width text the row holds. */
     int rc = bind_text(stmt.get(), 1, nonce);
-    if (rc == SQLITE_OK) rc = bind_text(stmt.get(), 2, core::management_op_name(op));
-    if (rc == SQLITE_OK) rc = bind_text(stmt.get(), 3, core::management_target_name(target.kind));
-    if (rc == SQLITE_OK) rc = bind_i64(stmt.get(), 4, target.id);
-    if (rc == SQLITE_OK) rc = bind_text(stmt.get(), 5, format_timestamp(now));
+    if (rc == SQLITE_OK) rc = bind_i64(stmt.get(), 2, actor);
+    if (rc == SQLITE_OK) rc = bind_i64(stmt.get(), 3, chat_id);
+    if (rc == SQLITE_OK) rc = bind_text(stmt.get(), 4, core::management_op_name(op));
+    if (rc == SQLITE_OK) rc = bind_text(stmt.get(), 5, core::management_target_name(target.kind));
+    if (rc == SQLITE_OK) rc = bind_i64(stmt.get(), 6, target.id);
+    if (rc == SQLITE_OK) rc = bind_text(stmt.get(), 7, format_timestamp(now));
     if (rc == SQLITE_OK) rc = sqlite3_step(stmt.get());
     if (rc != SQLITE_DONE) return std::unexpected(failure(rc, "confirmation consume", trace_id));
+    return sqlite3_changes(db_) > 0;
+}
+
+std::expected<std::optional<core::PendingConfirmation>, core::Error>
+SqliteAuditStore::pending_now(const core::TraceId& trace_id, core::UserId actor, core::ChatId chat_id) {
+    std::scoped_lock lock(mutex_);
+    Statement stmt(db_, kSelectPending);
+    if (stmt.rc() != SQLITE_OK) return std::unexpected(failure(stmt.rc(), "confirmation pending", trace_id));
+    int rc = bind_i64(stmt.get(), 1, actor);
+    if (rc == SQLITE_OK) rc = bind_i64(stmt.get(), 2, chat_id);
+    if (rc != SQLITE_OK) return std::unexpected(failure(rc, "confirmation pending", trace_id));
+    return read_pending(stmt.get(), trace_id);
+}
+
+std::expected<bool, core::Error> SqliteAuditStore::cancel_now(const core::TraceId& trace_id, core::UserId actor,
+                                                              core::ChatId chat_id) {
+    std::scoped_lock lock(mutex_);
+    Statement stmt(db_, kCancelConfirmations);
+    if (stmt.rc() != SQLITE_OK) return std::unexpected(failure(stmt.rc(), "confirmation cancel", trace_id));
+    int rc = bind_i64(stmt.get(), 1, actor);
+    if (rc == SQLITE_OK) rc = bind_i64(stmt.get(), 2, chat_id);
+    if (rc == SQLITE_OK) rc = sqlite3_step(stmt.get());
+    if (rc != SQLITE_DONE) return std::unexpected(failure(rc, "confirmation cancel", trace_id));
     return sqlite3_changes(db_) > 0;
 }
 
@@ -212,6 +256,34 @@ std::expected<void, core::Error> SqliteAuditStore::finish_now(const core::TraceI
         return std::unexpected(malformed("audit finish: no claimed row names this operation's key", trace_id));
     }
     return {};
+}
+
+std::expected<std::optional<core::PendingConfirmation>, core::Error>
+SqliteAuditStore::read_pending(sqlite3_stmt* stmt, const core::TraceId& trace_id) {
+    const int rc = sqlite3_step(stmt);
+    if (rc == SQLITE_DONE) return std::optional<core::PendingConfirmation>{};
+    if (rc != SQLITE_ROW) return std::unexpected(failure(rc, "confirmation read", trace_id));
+
+    const auto expires = parse_timestamp(column_text(stmt, 6));
+    const auto created = parse_timestamp(column_text(stmt, 7));
+    const auto operation = operation_of(column_text(stmt, 3));
+    const auto kind = kind_of(column_text(stmt, 4));
+    if (!expires || !created || !operation || !kind) {
+        return std::unexpected(
+            malformed("confirmation read: a stored enum or timestamp is not the store's form", trace_id));
+    }
+    core::PendingConfirmation row;
+    row.nonce = column_text(stmt, 0);
+    row.trace_id = column_text(stmt, 1);
+    row.actor = sqlite3_column_int64(stmt, 2);
+    row.op = *operation;
+    row.target.kind = *kind;
+    row.target.id = sqlite3_column_int64(stmt, 5);
+    row.expires_at = *expires;
+    row.created_at = *created;
+    row.chat_id = sqlite3_column_int64(stmt, 8);
+    row.idempotency_key = column_text(stmt, 9);
+    return std::optional<core::PendingConfirmation>{std::move(row)};
 }
 
 std::expected<std::optional<core::AuditRecord>, core::Error> SqliteAuditStore::read_row(sqlite3_stmt* stmt,

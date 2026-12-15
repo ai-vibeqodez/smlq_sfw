@@ -20,6 +20,7 @@
 #include <expected>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace aw::smlq_sfw::core {
@@ -27,6 +28,9 @@ namespace aw::smlq_sfw::core {
 /* The owner-command half, created with the same session (core/channel/management.hpp). Named here only as the third part
    a factory hands back, which is why it is a forward declaration: the read side does not use it. */
 class IChannelManagement;
+
+/* The confirmation checkpoint's narrow half, implemented beside the management half over the same gate and store. */
+class IConfirmationCheckpoint;
 
 namespace channel {
 
@@ -113,9 +117,19 @@ public:
    an error rather than reaching it — and each is empty only for a channel that has no such half, which a test's fake may
    and which the owner-command half is while this build has no command surface to drive it. */
 struct ChannelParts {
+    ChannelParts() = default;
+    ChannelParts(std::unique_ptr<IChannel> channel_part, std::shared_ptr<IChannelQueries> queries_part,
+                 std::shared_ptr<IChannelManagement> management_part,
+                 std::shared_ptr<IConfirmationCheckpoint> confirmations_part = {})
+        : channel(std::move(channel_part)),
+          queries(std::move(queries_part)),
+          management(std::move(management_part)),
+          confirmations(std::move(confirmations_part)) {}
+
     std::unique_ptr<IChannel> channel;
     std::shared_ptr<IChannelQueries> queries;
     std::shared_ptr<IChannelManagement> management;
+    std::shared_ptr<IConfirmationCheckpoint> confirmations;
 };
 
 } // namespace channel

@@ -17,6 +17,7 @@
 #include "core/llm/illm_client.hpp"
 #include "core/telemetry/itelemetry.hpp"
 #include "core/tools/executor.hpp"
+#include "core/trace/turn_trace.hpp"
 #include "core/types.hpp"
 #include "tools/tool_index.hpp"
 
@@ -49,6 +50,10 @@ struct ToolRunOutcome {
     std::int32_t completion_tokens = 0;
     std::size_t rounds = 0;
     std::size_t calls = 0;
+    /* The call the checkpoint interrupted: the loop stops here and the pipeline asks the owner; the name is the
+       registered tool's, never an argument or a nonce. */
+    bool confirmation_pending = false;
+    std::string confirmation_tool;
 };
 
 class ToolRunner final {
@@ -58,7 +63,8 @@ public:
        lookup path a retrieval turn has; absent it, every lookup falls back to the whole catalog. */
     ToolRunner(std::shared_ptr<core::llm::ILLMClient> llm, std::shared_ptr<core::IToolExecutor> tools,
                std::shared_ptr<ToolIndex> tool_index, std::shared_ptr<core::ITelemetry> telemetry,
-               std::int32_t max_rounds, std::function<std::chrono::steady_clock::time_point()> clock);
+               std::int32_t max_rounds, std::function<std::chrono::steady_clock::time_point()> clock,
+               std::shared_ptr<core::ITurnTraceWriter> trace_writer = {});
 
     /* `message_id` is the message the turn answers, 0 for a proactive turn that answers none: a tool that reads or
        marks a message takes it from here, never from an argument the model wrote.
@@ -74,7 +80,7 @@ public:
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<ToolRunOutcome, core::Error>>
     run(core::TraceId trace_id, core::ChatId chat_id, core::MessageId message_id, core::UserId sender_user_id,
         std::vector<core::llm::ChatMessage> messages, aw::tpl::threading::CancellationToken cancel,
-        core::llm::delta_fn on_delta = {});
+        core::llm::delta_fn on_delta = {}, bool owner_confirmed = false);
 
 private:
     std::shared_ptr<core::llm::ILLMClient> llm_;
@@ -82,6 +88,9 @@ private:
     /* The retrieval index a lookup ranks with; Brain owns it, and the catalog snapshot it reads is the turn's. */
     std::shared_ptr<ToolIndex> tool_index_;
     std::shared_ptr<core::ITelemetry> telemetry_;
+    /* The turn's journal: one `tool_exec` step per call that actually ran, names only. Absent in a rig that does
+       not read the journal. */
+    std::shared_ptr<core::ITurnTraceWriter> trace_;
     std::int32_t max_rounds_;
     std::function<std::chrono::steady_clock::time_point()> clock_;
 };

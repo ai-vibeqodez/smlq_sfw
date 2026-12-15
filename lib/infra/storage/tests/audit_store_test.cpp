@@ -70,7 +70,9 @@ core::PendingConfirmation confirmation(std::string nonce, std::int64_t created_a
                                      .op = core::ManagementOp::delete_contacts,
                                      .target = {.kind = core::ManagementTarget::Kind::user, .id = 555},
                                      .expires_at = testing::at(created_at + 300),
-                                     .created_at = testing::at(created_at)};
+                                     .created_at = testing::at(created_at),
+                                     .chat_id = 0,
+                                     .idempotency_key = "cmd:1"};
 }
 
 /* The table's rows in `order`, read through a second connection: the store's own statements are the code under test,
@@ -188,27 +190,27 @@ TEST_CASE("storage: a confirmation is open until its expiry, for its own step, a
     /* A nonce confirms the step it was opened for: the same nonce with another target, or for another operation, is
        refused and leaves the row open for the call it does describe. */
     auto foreign = (*store)
-                       ->consume(testing::trace(), "aaaaaaaaaaaaaaa1", core::ManagementOp::delete_contacts,
+                       ->consume(testing::trace(), "aaaaaaaaaaaaaaa1", 42, 0, core::ManagementOp::delete_contacts,
                                  core::ManagementTarget{.kind = core::ManagementTarget::Kind::user, .id = 999},
                                  testing::at(1765000001))
                        .result();
     REQUIRE(foreign);
     REQUIRE_FALSE(*foreign);
     auto wrong_op = (*store)
-                        ->consume(testing::trace(), "aaaaaaaaaaaaaaa1", core::ManagementOp::block, remove_target(),
-                                  testing::at(1765000001))
+                        ->consume(testing::trace(), "aaaaaaaaaaaaaaa1", 42, 0, core::ManagementOp::block,
+                                  remove_target(), testing::at(1765000001))
                         .result();
     REQUIRE(wrong_op);
     REQUIRE_FALSE(*wrong_op);
 
     auto consumed = (*store)
-                        ->consume(testing::trace(), "aaaaaaaaaaaaaaa1", core::ManagementOp::delete_contacts,
+                        ->consume(testing::trace(), "aaaaaaaaaaaaaaa1", 42, 0, core::ManagementOp::delete_contacts,
                                   remove_target(), testing::at(1765000001))
                         .result();
     REQUIRE(consumed);
     REQUIRE(*consumed);
     auto again = (*store)
-                     ->consume(testing::trace(), "aaaaaaaaaaaaaaa1", core::ManagementOp::delete_contacts,
+                     ->consume(testing::trace(), "aaaaaaaaaaaaaaa1", 42, 0, core::ManagementOp::delete_contacts,
                                remove_target(), testing::at(1765000002))
                      .result();
     REQUIRE(again);
@@ -218,14 +220,14 @@ TEST_CASE("storage: a confirmation is open until its expiry, for its own step, a
        later opening sweeps it, and the sweep compares the fixed-width text the row holds. */
     REQUIRE((*store)->open(confirmation("aaaaaaaaaaaaaaa2", 1765000000)).result());
     auto inside = (*store)
-                      ->consume(testing::trace(), "aaaaaaaaaaaaaaa2", core::ManagementOp::delete_contacts,
+                      ->consume(testing::trace(), "aaaaaaaaaaaaaaa2", 42, 0, core::ManagementOp::delete_contacts,
                                 remove_target(), testing::at(1765000299))
                       .result();
     REQUIRE(inside);
     REQUIRE(*inside);
     REQUIRE((*store)->open(confirmation("aaaaaaaaaaaaaaa3", 1765000000)).result());
     auto outside = (*store)
-                       ->consume(testing::trace(), "aaaaaaaaaaaaaaa3", core::ManagementOp::delete_contacts,
+                       ->consume(testing::trace(), "aaaaaaaaaaaaaaa3", 42, 0, core::ManagementOp::delete_contacts,
                                  remove_target(), testing::at(1765000300))
                        .result();
     REQUIRE(outside);
@@ -239,7 +241,7 @@ TEST_CASE("storage: a confirmation is open until its expiry, for its own step, a
     REQUIRE(row_count(raw, "pending_confirmations") == 1);
     sqlite3_close(raw);
     auto never = (*store)
-                     ->consume(testing::trace(), "aaaaaaaaaaaaaaa9", core::ManagementOp::delete_contacts,
+                     ->consume(testing::trace(), "aaaaaaaaaaaaaaa9", 42, 0, core::ManagementOp::delete_contacts,
                                remove_target(), testing::at(1765000302))
                      .result();
     REQUIRE(never);
@@ -260,8 +262,8 @@ TEST_CASE("storage: an audit row has no column a phone number or a message text 
                                             "target_type", "target_id", "confirmation_id", "idempotency_key",
                                             "status",      "code",      "created_at"};
     REQUIRE(column_names(raw, "management_audit") == expected);
-    const std::vector<std::string> pending{"nonce",       "trace_id",  "actor_user_id", "operation",
-                                           "target_type", "target_id", "expires_at",    "created_at"};
+    const std::vector<std::string> pending{"nonce",     "trace_id",   "actor_user_id", "operation", "target_type",
+                                           "target_id", "expires_at", "created_at",    "chat_id",   "idempotency_key"};
     REQUIRE(column_names(raw, "pending_confirmations") == pending);
     sqlite3_close(raw);
 }
@@ -284,4 +286,75 @@ TEST_CASE("storage: a row this build did not write is one schema error", "[stora
     auto found = (*store)->find(testing::trace(), "cmd:9").result();
     REQUIRE_FALSE(found);
     REQUIRE(found.error().code == core::ErrorCode::memory_schema_error);
+}
+
+/* The pending row binds the asking chat and the call's own key: another chat or owner neither reads nor consumes it,
+   the lookup answers it that way, and cancellation removes it without running anything. */
+TEST_CASE("storage: a pending confirmation is bound to its chat and key, and cancellable", "[storage]") {
+    ScratchStore scratch{"pending_chat"};
+    auto telemetry = std::make_shared<testing::RecordingTelemetry>();
+    auto store = storage::create_audit_store(scratch.path(), telemetry);
+    REQUIRE(store);
+
+    constexpr core::ChatId chat = 500;
+    constexpr core::ChatId other_chat = 501;
+    core::PendingConfirmation row;
+    row.nonce = "aaaaaaaaaaaaaaa1";
+    row.trace_id = testing::trace();
+    row.actor = 42;
+    row.op = core::ManagementOp::delete_contacts;
+    row.target = remove_target();
+    row.expires_at = testing::at(1765000300);
+    row.created_at = testing::at(1765000000);
+    row.chat_id = chat;
+    row.idempotency_key = "cmd:proposal";
+    auto opened = (*store)->open(row).result();
+    REQUIRE(opened);
+
+    auto found = (*store)->pending(testing::trace(), 42, chat).result();
+    REQUIRE(found);
+    REQUIRE(found->has_value());
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access) — the REQUIRE above is the check; Catch2's macro is opaque
+    const auto& pending_row = found->value();
+    REQUIRE(pending_row.chat_id == chat);
+    REQUIRE(pending_row.idempotency_key == "cmd:proposal");
+    const auto other = (*store)->pending(testing::trace(), 42, other_chat).result();
+    REQUIRE(other);
+    REQUIRE_FALSE(other->has_value());
+    const auto stranger = (*store)->pending(testing::trace(), 7, chat).result();
+    REQUIRE(stranger);
+    REQUIRE_FALSE(stranger->has_value());
+
+    /* The stored step is checked against the owner and chat it was issued for. */
+    const auto wrong_actor = (*store)
+                                 ->consume(testing::trace(), row.nonce, 7, chat, core::ManagementOp::delete_contacts,
+                                           remove_target(), testing::at(1765000001))
+                                 .result();
+    REQUIRE(wrong_actor);
+    REQUIRE_FALSE(*wrong_actor);
+    const auto wrong_chat = (*store)
+                                ->consume(testing::trace(), row.nonce, 42, other_chat,
+                                          core::ManagementOp::delete_contacts, remove_target(), testing::at(1765000001))
+                                .result();
+    REQUIRE(wrong_chat);
+    REQUIRE_FALSE(*wrong_chat);
+    const auto consumed = (*store)
+                              ->consume(testing::trace(), row.nonce, 42, chat, core::ManagementOp::delete_contacts,
+                                        remove_target(), testing::at(1765000001))
+                              .result();
+    REQUIRE(consumed);
+    REQUIRE(*consumed);
+
+    /* Cancellation is the owner's one removal and leaves no row behind; another chat cancels nothing. */
+    row.nonce = "aaaaaaaaaaaaaaa2";
+    REQUIRE((*store)->open(row).result());
+    const auto wrong_cancel = (*store)->cancel(testing::trace(), 42, other_chat).result();
+    REQUIRE(wrong_cancel);
+    REQUIRE_FALSE(*wrong_cancel);
+    const auto cancelled = (*store)->cancel(testing::trace(), 42, chat).result();
+    REQUIRE(cancelled);
+    REQUIRE(*cancelled);
+    const auto gone = (*store)->pending(testing::trace(), 42, chat).result();
+    REQUIRE(gone);
+    REQUIRE_FALSE(gone->has_value());
 }

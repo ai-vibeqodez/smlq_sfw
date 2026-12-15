@@ -60,10 +60,11 @@ std::optional<platform::SecretString> console_auth_input(AuthCredential kind, st
 
 core::channel::ChannelParts create_channel(std::shared_ptr<aw::tobus::IEventBus> bus,
                                            const core::TelegramConfig& config,
-                                           std::shared_ptr<core::ITelemetry> telemetry,
-                                           const core::MediaConfig& media) {
+                                           std::shared_ptr<core::ITelemetry> telemetry, const core::MediaConfig& media,
+                                           std::shared_ptr<core::IAuditStore> audit_store) {
     return make_channel(std::move(bus), config, std::move(telemetry), print_login_qr, console_auth_input,
-                        make_td_client, {}, core::make_random_trace_id_fn(), kShutdownStepTimeout, media);
+                        make_td_client, {}, core::make_random_trace_id_fn(), kShutdownStepTimeout, media,
+                        std::move(audit_store));
 }
 
 core::channel::ChannelParts make_channel(std::shared_ptr<aw::tobus::IEventBus> bus, const core::TelegramConfig& config,
@@ -80,7 +81,9 @@ core::channel::ChannelParts make_channel(std::shared_ptr<aw::tobus::IEventBus> b
        caller must never pair one half with another channel's. */
     auto queries = channel->queries();
     auto management = channel->management();
-    return {std::move(channel), std::move(queries), std::move(management)};
+    std::shared_ptr<core::IConfirmationCheckpoint> confirmations;
+    if (management) confirmations = management;
+    return {std::move(channel), std::move(queries), std::move(management), std::move(confirmations)};
 }
 
 } // namespace aw::smlq_sfw::channel_tg

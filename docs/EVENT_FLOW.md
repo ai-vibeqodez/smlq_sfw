@@ -169,7 +169,8 @@ per call through the executor, one `role: "tool"` message per call id and one mo
 `llm.tools.max_rounds` (4) rounds, 4 calls a round, 1,000 tokens of results in total, 10 s a tool and 90 s a message,
 with cancellation checked between rounds and between executions. The catalog is the tools the build registers —
 `list_chats`, `view_messages_around`, `search_messages`, `search_chats`, `react_with_emoji`, `remember_note`,
-`search_notes`, `take_photo` and `record_audio` — and the mode is the catalog's size against the prompt's exposure bound of eight tools
+`search_notes`, `take_photo` and `record_audio`, plus the twenty management tools of RULE-ACCESS-08 when the channel
+has a management half — and the mode is the catalog's size against the prompt's exposure bound of eight tools
 and 1,200 characters: a catalog that fits is offered whole, so the model calls a tool directly.
 Above it the registry is **retrieved, never truncated**: round 1 offers the one metatool, `find_tools` (`intent`
 required, `mood` optional), and `brain::ToolIndex` embeds the catalog's own retrieval text — the name, the description
@@ -181,10 +182,13 @@ An embedder that cannot build the index, and a ranking that names nothing, expos
 never left without an action. A call executes only when the round's exposure names it; an unknown tool, invalid
 arguments, a timeout or an unavailable provider is an error result the model reads and can correct from, never a
 failed turn ([MEMORY.md § Prompt budget](MEMORY.md#prompt-budget)). Before a provider is chosen, the executor checks
-the call's scope ([RULE-ACCESS-09](DOMAIN_RULES.md)): an argument named `chat_id` or `user_id` must carry the turn's
-own chat or its sender, and any other value is `invalid_operation` — one `Warn` naming the key and the trace,
-`tool_scope_refused_total{tool}`, and no query and no command at all. One guard, in `ToolExecutor::run`, so every tool
-inherits it and no provider repeats it.
+the call's read scope ([RULE-ACCESS-09](DOMAIN_RULES.md)): an argument named `chat_id` or `user_id` must carry the
+turn's own chat or its sender, and any other value is `invalid_operation` — one `Warn` naming the key and the trace,
+`tool_scope_refused_total{tool}`, and no query and no command at all. The twenty management tools are the
+owner-command path's caller: their target is the owner's named user or chat and is checked by the gate
+(RULE-ACCESS-08), while a message operation still acts only in the triggering chat apart from the forward's named
+destination, so the read-scope guard skips that family. One guard, in `ToolExecutor::run`, so every read tool inherits
+it and no provider repeats it.
 
 **MCP servers join the same catalog.** `tools::McpToolProvider` lists each configured server in the background at most
 once a 60-second window on the injected clock and merges what it lists under `mcp__<server>__<tool>`: lowercase
@@ -206,7 +210,9 @@ the catalog now, and no argument, result, header or env value reaches a log, a l
 Every generation is also one `llm_requests_total{status}` increment and one `llm_generation_latency_seconds`
 observation, the turn's round count is one `llm_tool_rounds` observation, every call is one
 `tool_calls_total{tool,status}` and one `tool_latency_seconds{tool}`, and a lookup is one
-`tool_lookup_total{status}` ([RUNTIME § Health endpoint](RUNTIME.md#health-endpoint)).
+`tool_lookup_total{status}` ([RUNTIME § Health endpoint](RUNTIME.md#health-endpoint)). The turn pipeline records one
+`tool_exec` journal step per call that actually ran, names only, and a `confirm_interrupt` step when a confirmed call
+opens its checkpoint ([RUNTIME § Turn traces](RUNTIME.md#turn-traces)).
 
 **A photo outlives its turn.** `take_photo` is the one tool whose work is not done when its call answers: a picture is
 minutes of rendering, and the lane answers one conversation at a time, so the call is authorised, validated and answered
@@ -434,14 +440,15 @@ answered now, so the queue changes when a reply is written, never whether (`RULE
 
 ## The owner command
 
-A management operation does not travel as an event: the owner's command reaches `channel_tg` directly and the channel
-answers it, because an operation Telegram may refuse or make wait is a request with an answer and not a fact the rest
-of the process reads. The command handler builds one `core::ManagementCommand` — the trace, the actor, the operation,
-the typed target, the idempotency key and, on a second call, the nonce — and hands it with the operation's body to
-`ConfirmationGate`; the tool path reaches the same gate through `core::IChannelManagement`, so an operation is never a
-second implementation behind the model's words. `channel_tg`'s `ChannelManagement` is that seam's implementer: each
-write is one bounded TDLib request — `addContact`, `removeContacts`, `importContacts`, `setMessageSenderBlockList` — and
-the block list it writes is the account's own, visible in every Telegram client at once, never a list this build keeps.
+A management operation does not travel as an event: the model's management tool reaches `channel_tg` directly and the
+channel answers it, because an operation Telegram may refuse or make wait is a request with an answer and not a fact the
+rest of the process reads. The tool provider builds one `core::ManagementCommand` — the trace, the actor, the operation,
+the typed target, the asking chat, the idempotency key and, on the owner's answer turn, its `owner_confirmed` flag — and
+hands it with the operation's body to `ConfirmationGate`; a direct owner command would reach the same gate through
+`core::IChannelManagement`, so an operation is never a second implementation behind the model's words. `channel_tg`'s
+`ChannelManagement` is that seam's implementer: each write is one bounded TDLib request — `addContact`, `removeContacts`,
+`importContacts`, `setMessageSenderBlockList` — and the block list it writes is the account's own, visible in every
+Telegram client at once, never a list this build keeps.
 
 The gate decides in one order, and each step is what makes the next one safe. A sender that is not
 `telegram.husband_user_id` is `permission_denied` (106) — `permission_denied_total` moves, one `Warn` names the trace and
@@ -457,10 +464,17 @@ retry keeps its key. A 429 the account was told about pauses every
 method and is the one case the operation is recorded for: the call that received it is answered and audited `failed`
 with that code, and no operation is retried before the pause ends.
 
-A destructive or privileged operation then needs its second step: the call without a nonce opens one in
-`pending_confirmations` and answers `confirmation_required` (107) with it, five minutes of life and nothing run; the
-call carrying it consumes it once and proceeds. An expired, already consumed or never issued nonce is
-`confirmation_expired` (108). Only then is the key claimed, and the claim is on disk before the operation's request:
+A destructive or privileged operation then needs its second step. The call without a nonce opens one row in
+`pending_confirmations` for the owner, the chat that asked, the operation, its target and the proposing call's
+idempotency key, and answers `confirmation_required` (107) with it — five minutes of life and nothing run. The model
+tool path strips the nonce: the turn pipeline records `confirm_interrupt`, publishes the fixed ask, and the owner answers
+`подтверждаю` in that same chat. That sets `owner_confirmed` on the next tool call; the model re-proposes the operation,
+and the gate looks the row up by owner, chat, operation and target, consumes its nonce once and proceeds, auditing the
+proposing call's trace and key. A second answer, a replay or a repeated proposal never runs it twice; `отмена` removes
+the row and runs nothing, and a repeated proposal of the same step answers the one row already open rather than opening
+another. An expired, already consumed, never-issued or other-chat, -owner, -operation or -target confirmation is
+`confirmation_expired` (108), and the nonce never reaches the model, a tool result or a log. Only then is the key
+claimed, and the claim is on disk before the operation's request:
 the operation runs, its outcome is written into the claimed row (`applied`, or `failed` with the operation's own code),
 and the answer is the same status. A store that cannot claim, consume or finish answers the operation `failed` with the
 store's code — a destructive call never looks applied past an audit it could not write. The operation's own time is

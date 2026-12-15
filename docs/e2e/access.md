@@ -1,8 +1,10 @@
 # Access scenarios
 
-Who may talk to the bot: the allowlist `Roster` builds from Telegram, how it follows Telegram's own answers, and how a
-login is refused. Eight cases drive the configured graph against the fake `ITdClient`; one is a live login an operator
-runs by eye. `[auto-e2e]` cases never reach the network, never sleep, and advance the injected steady clock instead.
+Who may talk to the bot: the allowlist `Roster` builds from Telegram, how it follows Telegram's own answers, the
+owner's management confirmations, and how a login is refused. Eight cases drive the configured graph against the fake
+`ITdClient`, one drives the turn pipeline over the production tools and gate with a fake management half and a temp
+database, and one is a live login an operator runs by eye. `[auto-e2e]` cases never reach the network, never sleep, and
+advance the injected steady clock instead.
 
 **Sources:** [DOMAIN_RULES § Access — who may interact](../DOMAIN_RULES.md#access--who-may-interact),
 [§ Chat — which inbound messages are answered](../DOMAIN_RULES.md#chat--which-inbound-messages-are-answered),
@@ -114,6 +116,18 @@ named is dropped before admission is ever read (`RULE-CHAT-03/04`).
   - exit: `2`
   - health: after the restart, `GET /health` reads `tg_health_authorized 1` and `tg_health_connected 1`, the latter only once TDLib reports `connectionStateReady`
   - action: the session directory under `telegram.tdlib_db_path` holds `td.binlog` and is owner-only — mode `0700` on POSIX, a protected owner-only DACL on Windows
+
+### E2E-ACCESS-10 — every management tool runs only through the owner's confirmation rule
+- **Tag:** [auto-e2e] · drive=graph · source: [RULE-ACCESS-08](../DOMAIN_RULES.md#access--who-may-interact), [RULE-ACCESS-09](../DOMAIN_RULES.md#access--who-may-interact), [EVENT_FLOW § The owner command](../EVENT_FLOW.md#the-owner-command)
+- **Setup:** the production tools factory over a fake channel management half whose every method hands its typed command to the real `ConfirmationGate` over a temp SQLite audit store; the production `TurnPipeline` over a scripted `ILLMClient` with `facts.enabled=false`; the model is offered one management tool at a time (its real catalog spec); the husband `telegram.husband_user_id=424242` owns chat `77`; the trace is a fresh turn id each turn.
+- **Action:** for each of the twenty write tools, the model asks for it once; for the thirteen `requires_confirmation` tools the owner then answers `подтверждаю` in the same chat and the model re-proposes the same call; for the seven non-confirmed tools the first call is the only one.
+- **Assert:**
+  - action: a destructive or privileged proposal reaches its management method but runs no action, opens one `pending_confirmations` row bound to actor `424242`, chat `77` and that proposing call's key, and leaves `management_audit` empty
+  - reply: the proposal publishes the fixed confirmation ask naming the tool and `подтверждаю`; no nonce appears in a reply, tool result or log
+  - action: the owner's `подтверждаю` in chat `77` makes the next call carry the pipeline's `owner_confirmed` flag; the same operation runs once, consumes its nonce and writes one `management_audit` row under the proposing call's idempotency key
+  - action: the seven non-confirmed tools run on the owner's one call, through the same gate and its owner check, with no pending row
+  - db: after each tool's turn the store holds exactly the expected `management_audit` rows: none for a proposal, one `applied` row for an execution, keyed by the proposing call's key
+  - trace: the turn journal holds one `tool_exec` step per executed tool call, names only, and one `confirm_interrupt` step for the proposal
 
 ## Notes
 

@@ -14,6 +14,7 @@
 #include "core/events/messaging.hpp"
 #include "core/llm/illm_client.hpp"
 #include "core/tools/executor.hpp"
+#include "core/trace/turn_trace.hpp"
 #include "core/trace_id.hpp"
 
 #include "handlers/turn_handler.hpp"
@@ -112,6 +113,7 @@ struct ScriptedExecutor final : core::IToolExecutor {
     std::vector<core::ToolInvocation> invocations;
     std::function<std::string(const core::ToolInvocation&)> answer;
     std::function<std::optional<core::ErrorCode>(const core::ToolInvocation&)> fail;
+    std::function<bool(const core::ToolInvocation&)> confirmation;
 
     [[nodiscard]] core::ToolCatalog list_tools(core::TraceId) const override { return catalog; }
 
@@ -121,8 +123,30 @@ struct ScriptedExecutor final : core::IToolExecutor {
         if (const auto code = fail ? fail(invocation) : std::nullopt) {
             co_return std::unexpected(core::Error{*code, "scripted failure", invocation.trace_id});
         }
-        co_return core::ToolResult{invocation.call.id, answer ? answer(invocation) : std::string{R"({"ok":true})"},
-                                   false};
+        auto result =
+            core::ToolResult{invocation.call.id, answer ? answer(invocation) : std::string{R"({"ok":true})"}, false};
+        if (confirmation && confirmation(invocation)) {
+            result.content = R"({"error":"confirmation required","code":"confirmation_required"})";
+            result.is_error = true;
+            result.confirmation_required = true;
+        }
+        co_return result;
+    }
+};
+
+/* The turn's journal, recorded in memory: one `tool_exec` per executed call and the checkpoint's `confirm_interrupt`,
+   names only. */
+struct RecordingTrace final : core::ITurnTraceWriter {
+    std::vector<core::TurnStep> steps;
+
+    void record(core::TurnStep step) override { steps.push_back(std::move(step)); }
+    void stop() override {}
+
+    [[nodiscard]] std::vector<core::TurnStep> of(core::TurnStepKind kind) const {
+        std::vector<core::TurnStep> chosen;
+        for (const auto& step : steps)
+            if (step.kind == kind) chosen.push_back(step);
+        return chosen;
     }
 };
 
@@ -144,13 +168,13 @@ inline core::ToolSpec spec(std::string name, std::size_t description_chars = 20,
                           std::move(tags)};
 }
 
-inline events::TurnRequestEvent turn_event() {
+inline events::TurnRequestEvent turn_event(std::string text = "hello", std::string_view trace = "0123456789abcdef") {
     ch::MessageReceivedEvent evt;
-    evt.trace_id = core::SequentialTraceIdSource::for_index(0x0123456789abcdef);
+    evt.trace_id = std::string{trace};
     evt.message.chat_id = 77;
     evt.message.message_id = 5;
     evt.message.sender_user_id = 424242;
-    evt.message.text = "hello";
+    evt.message.text = std::move(text);
     return events::request_for(evt);
 }
 
@@ -176,6 +200,16 @@ struct Rig {
         std::make_shared<btesting::TestPromptSource>("companion");
     std::shared_ptr<ToolIndex> index = std::make_shared<ToolIndex>(llm);
     btesting::RecordingSleep sleep;
+    /* The owner whose answer the checkpoint accepts, the text of the message the next run sends, and the two fakes the
+       checkpoint's cases install. */
+    core::UserId husband = 0;
+    std::string message_text = "hello";
+    std::shared_ptr<core::IConfirmationCheckpoint> confirmations;
+    std::shared_ptr<RecordingTrace> trace;
+    /* A production-shaped executor (the management tools over a real gate) for the cases that drive one; empty keeps
+       the scripted one above. `trace_id` is the trace the next run carries, a fresh turn id in production. */
+    std::shared_ptr<core::IToolExecutor> real_tools;
+    std::string trace_id = "0123456789abcdef";
     std::mutex mu;
     std::vector<ch::SendMessageCommand> msgs;
     aw::tobus::Subscription sub;
@@ -196,11 +230,13 @@ struct Rig {
             create_personality_engine(memory, telemetry), btesting::make_mood_engine(memory, telemetry),
             btesting::make_attitude_engine(memory, telemetry), btesting::make_activity_engine(telemetry), prompt_source,
             ReplyStyle{false, {}}, std::make_shared<btesting::FixedDelay>(std::chrono::milliseconds{0}), sleep,
-            core::FactsConfig{.enabled = false}, core::UserId{}, [clock = clock] { return clock->t; },
+            core::FactsConfig{.enabled = false}, husband, [clock = clock] { return clock->t; },
             btesting::FixedWallClock{}, std::shared_ptr<core::IDeferredTurnStore>{}, core::PresenceConfig{},
-            next_quiet_end_fn{}, executor, core::LlmToolsConfig{.max_rounds = rounds},
-            std::shared_ptr<core::channel::IChannelQueries>{}, std::shared_ptr<core::media::ITranscriber>{},
-            std::shared_ptr<core::media::IImageDescriber>{}, /*live_reply=*/true, index));
+            next_quiet_end_fn{}, real_tools ? real_tools : std::shared_ptr<core::IToolExecutor>{executor},
+            core::LlmToolsConfig{.max_rounds = rounds}, std::shared_ptr<core::channel::IChannelQueries>{},
+            std::shared_ptr<core::media::ITranscriber>{}, std::shared_ptr<core::media::IImageDescriber>{},
+            /*live_reply=*/true, index, nonce_fn{},
+            /*rerank_enabled=*/false, confirmations, trace));
     }
 
     /* One turn, run to completion. `cancel` lets a case cut the loop from inside the fake model. */
@@ -209,7 +245,9 @@ struct Rig {
         tasks::TaskGroup group;
         /* The handler owns the pipeline the coroutine runs on: it has to outlive the spawn. */
         const auto owner = handler(rounds);
-        tasks::co_spawn(group, owner->handle_batch(std::deque<events::TurnRequestEvent>{turn_event()}, cancel.token()),
+        tasks::co_spawn(group,
+                        owner->handle_batch(std::deque<events::TurnRequestEvent>{turn_event(message_text, trace_id)},
+                                            cancel.token()),
                         [&failure](std::exception_ptr e) { failure = e; });
         group.wait();
         bus->drain().wait();

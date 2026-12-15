@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <expected>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -22,7 +23,7 @@ namespace aw::smlq_sfw::channel_tg::testing {
    step, which is how a destructive call is proven not to run past an audit it could not write. */
 class FakeAuditStore final : public core::IAuditStore {
 public:
-    enum class Step : std::uint8_t { none, open, consume, find, claim, finish };
+    enum class Step : std::uint8_t { none, open, consume, pending, cancel, find, claim, finish };
 
     std::vector<core::PendingConfirmation> confirmations;
     std::vector<core::AuditRecord> rows;
@@ -39,18 +40,39 @@ public:
     }
 
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<bool, core::Error>>
-    consume(core::TraceId trace_id, std::string_view nonce, core::ManagementOp op, core::ManagementTarget target,
-            core::Timestamp now) override {
+    consume(core::TraceId trace_id, std::string_view nonce, core::UserId actor, core::ChatId chat_id,
+            core::ManagementOp op, core::ManagementTarget target, core::Timestamp now) override {
         if (fail == Step::consume) co_return std::unexpected(failure("consume", trace_id));
         for (auto row = confirmations.begin(); row != confirmations.end(); ++row) {
             if (row->nonce != nonce) continue;
-            /* The step the nonce was issued for is part of it: another operation or target is not what it confirmed. */
-            if (row->op != op || row->target.kind != target.kind || row->target.id != target.id) co_return false;
+            /* The step the nonce was issued for is part of it: another owner, chat, operation or target is not what it
+               confirmed. */
+            if (row->actor != actor || row->chat_id != chat_id || row->op != op || row->target.kind != target.kind ||
+                row->target.id != target.id)
+                co_return false;
             if (row->expires_at <= now) co_return false;
             confirmations.erase(row);
             co_return true;
         }
         co_return false;
+    }
+
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::optional<core::PendingConfirmation>, core::Error>>
+    pending(core::TraceId trace_id, core::UserId actor, core::ChatId chat_id) override {
+        if (fail == Step::pending) co_return std::unexpected(failure("pending", trace_id));
+        for (const auto& row : std::views::reverse(confirmations)) {
+            if (row.actor == actor && row.chat_id == chat_id) co_return row;
+        }
+        co_return std::optional<core::PendingConfirmation>{};
+    }
+
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<bool, core::Error>>
+    cancel(core::TraceId trace_id, core::UserId actor, core::ChatId chat_id) override {
+        if (fail == Step::cancel) co_return std::unexpected(failure("cancel", trace_id));
+        const auto removed = std::erase_if(confirmations, [actor, chat_id](const core::PendingConfirmation& row) {
+            return row.actor == actor && row.chat_id == chat_id;
+        });
+        co_return removed > 0;
     }
 
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::optional<core::AuditRecord>, core::Error>>

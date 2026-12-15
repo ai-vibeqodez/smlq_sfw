@@ -53,6 +53,7 @@ aw_smlq_sfw__add_domain(channel_tg
         tests/test_request_tracker.cpp
         tests/test_lifecycle.cpp
         tests/test_management.cpp
+        tests/test_management_confirmation.cpp
         tests/test_management_contacts.cpp
         tests/test_management_profile.cpp
         tests/test_management_messages.cpp

@@ -325,6 +325,18 @@ tasks::Task<core::ManagementResponse> ChannelManagement::set_profile_photo(core:
     co_return co_await gate_->run(std::move(command), [this, &trace, &path] { return upload_photo(trace, path); });
 }
 
+/* The checkpoint's two reads: the pending confirmation, with no nonce, and its cancellation. Both go through the gate
+   beside the writes so the owner check and the clock are the same ones every operation uses. */
+tasks::Task<std::expected<std::optional<core::PendingConfirmationView>, core::Error>>
+ChannelManagement::pending(core::TraceId trace_id, core::UserId actor, core::ChatId chat_id) {
+    co_return co_await gate_->pending(std::move(trace_id), actor, chat_id);
+}
+
+tasks::Task<std::expected<bool, core::Error>> ChannelManagement::cancel(core::TraceId trace_id, core::UserId actor,
+                                                                        core::ChatId chat_id) {
+    co_return co_await gate_->cancel(std::move(trace_id), actor, chat_id);
+}
+
 /* ----- the request and the session's half ----- */
 
 tasks::Task<PendingQueries::Answer> ChannelManagement::request(RequestKind kind, core::TraceId trace_id,

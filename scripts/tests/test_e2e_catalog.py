@@ -1,4 +1,4 @@
-"""Regression checks for the E2E catalog grammar: the repository's 177 cases, and the errors a bad catalog raises.
+"""Regression checks for the E2E catalog grammar: the repository's 178 cases, and the errors a bad catalog raises.
 
 The cases build throwaway `docs/e2e/` trees and read them with `scripts/e2e_catalog.py`; nothing here runs a harness.
 """
@@ -46,8 +46,8 @@ class CatalogTests(unittest.TestCase):
 
     def test_the_repository_catalog_is_the_expected_size(self) -> None:
         cases = e2e_catalog.parse_cases(e2e_catalog.ROOT)
-        self.assertEqual(len(cases), 177)
-        self.assertEqual(sum(case.auto for case in cases), 172)
+        self.assertEqual(len(cases), 178)
+        self.assertEqual(sum(case.auto for case in cases), 173)
         self.assertEqual(sum(not case.auto for case in cases), 5)
         self.assertEqual(len({case.id for case in cases}), len(cases))
 
@@ -78,7 +78,7 @@ class CatalogTests(unittest.TestCase):
     def test_select_filters_by_id_prefix_and_drive(self) -> None:
         cases = e2e_catalog.parse_cases(e2e_catalog.ROOT)
         chosen = e2e_catalog.select(cases, "E2E-ACCESS-", False, False)
-        self.assertEqual({case.id for case in chosen}, {f"E2E-ACCESS-0{n}" for n in range(1, 10)})
+        self.assertEqual({case.id for case in chosen}, {f"E2E-ACCESS-{n:02d}" for n in range(1, 11)})
         self.assertTrue(all(case.drive == "graph" for case in e2e_catalog.select(cases, None, True, False)))
         self.assertTrue(all(case.drive == "process" for case in e2e_catalog.select(cases, None, False, True)))
 
@@ -86,7 +86,7 @@ class CatalogTests(unittest.TestCase):
         cases = e2e_catalog.parse_cases(e2e_catalog.ROOT)
         complete, missing, manual = e2e_catalog.coverage(cases, {"E2E-ACCESS-01"})
         self.assertEqual([case.id for case in complete], ["E2E-ACCESS-01"])
-        self.assertEqual(len(missing), 171)
+        self.assertEqual(len(missing), 172)
         self.assertEqual(len(manual), 5)
 
 

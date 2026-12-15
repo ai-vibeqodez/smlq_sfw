@@ -71,7 +71,7 @@ TEST_CASE("storage: provider_usage is the next migration and its down drops the 
     ScratchDatabase scratch{"migration"};
     sqlite3* raw = open_raw(scratch.path());
     REQUIRE(storage::migrate(raw));
-    REQUIRE(storage::schema_version() == 16);
+    REQUIRE(storage::schema_version() == 17);
     REQUIRE(table_exists(raw, "provider_usage"));
     REQUIRE(storage::rollback_to(raw, 15));
     CHECK_FALSE(table_exists(raw, "provider_usage"));

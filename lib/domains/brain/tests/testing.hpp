@@ -166,10 +166,10 @@ struct RecordingTelemetry final : core::ITelemetry {
     std::atomic<int> deferred_pending{-1};
     /* The tool loop's one observation: the last round count a turn reported. */
     std::atomic<int> tool_rounds{-1};
-    /* The metatool's own calls and lookups, one slot per bounded label, and every executor call by its label: ten
-       labels in this build, `take_photo` included — the count grows in the same commit as `core::ToolName`. */
-    std::array<std::atomic<int>, 10> tool_calls{};
-    std::array<std::atomic<int>, 10> tool_latencies{};
+    /* The metatool's own calls and lookups, one slot per bounded label, and every executor call by its label: the
+       count grows in the same commit as `core::ToolName`. */
+    std::array<std::atomic<int>, 13> tool_calls{};
+    std::array<std::atomic<int>, 13> tool_latencies{};
     std::array<std::atomic<int>, 3> tool_lookups{};
 
     void tool_call(core::ToolName tool, core::ToolStatus) override {

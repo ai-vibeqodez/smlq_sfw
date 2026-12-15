@@ -104,6 +104,7 @@ add_executable(${PROJECT_NAME}_e2e_tests EXCLUDE_FROM_ALL
     ${PROJECT_SOURCE_DIR}/lib/domains/channel_tg/tests/test_receive_boundary.cpp
     ${PROJECT_SOURCE_DIR}/app/tests/app_test.cpp
     ${PROJECT_SOURCE_DIR}/app/tests/test_import_history.cpp
+    ${PROJECT_SOURCE_DIR}/app/tests/test_management_turn.cpp
     ${PROJECT_SOURCE_DIR}/app/tests/test_approve_personality.cpp
     ${PROJECT_SOURCE_DIR}/app/tests/test_traces.cpp
 )

@@ -18,6 +18,7 @@
 #include "brain/proactive.hpp"
 #include "brain/prompt_source.hpp"
 #include "character/reply_style.hpp"
+#include "core/channel/management.hpp"
 #include "core/channel/message.hpp"
 #include "core/channel/queries.hpp"
 #include "core/config/facts.hpp"
@@ -30,6 +31,7 @@
 #include "core/storage/memory_store.hpp"
 #include "core/telemetry/itelemetry.hpp"
 #include "core/tools/executor.hpp"
+#include "core/trace/turn_trace.hpp"
 #include "core/types.hpp"
 #include "tools/tool_index.hpp"
 
@@ -92,7 +94,32 @@ struct TurnInput {
 struct SentReply {
     bool answered = false;
     std::string published;
+    /* A destructive or privileged tool stopped at the checkpoint: the reply is the confirmation ask, not a model
+       reply, and the pending row waits for the owner's explicit answer. */
+    bool confirmation_pending = false;
+    std::string confirmation_tool;
 };
+
+/* What one turn left behind: whether a reply reached the bus and whether its checkpoint is waiting for the owner's
+   explicit confirmation. The state is this value and the `confirm_interrupt` journal step, never the reply's text. */
+struct TurnOutcome {
+    bool answered = false;
+    bool confirmation_pending = false;
+    std::string confirmation_tool;
+};
+
+/* What the checkpoint read from the owner's one message: whether the fixed confirmation lets the next tool call resume
+   the pending row, or the cancellation outcome that ends the turn. */
+struct CheckpointAnswer {
+    bool owner_confirmed = false;
+    std::optional<TurnOutcome> ended;
+};
+
+/* The owner's explicit confirmation and cancellation in chat. The words are fixed so the pipeline never guesses from
+   prose: the model re-proposes the pending call after the first, and the second removes the pending row without
+   running anything. */
+inline constexpr std::string_view kOwnerConfirmation = "подтверждаю";
+inline constexpr std::string_view kOwnerCancellation = "отмена";
 
 class TurnPipeline final {
 public:
@@ -109,7 +136,9 @@ public:
                  std::shared_ptr<core::channel::IChannelQueries> channel_queries = {},
                  std::shared_ptr<core::media::ITranscriber> transcriber = {},
                  std::shared_ptr<core::media::IImageDescriber> describer = {}, bool live_reply = true,
-                 std::shared_ptr<ToolIndex> tool_index = {}, nonce_fn nonce = {}, bool rerank_enabled = false)
+                 std::shared_ptr<ToolIndex> tool_index = {}, nonce_fn nonce = {}, bool rerank_enabled = false,
+                 std::shared_ptr<core::IConfirmationCheckpoint> confirmations = {},
+                 std::shared_ptr<core::ITurnTraceWriter> trace_writer = {})
         : sleep_(std::move(sleep)),
           clock_(std::move(clock)),
           wall_(std::move(wall)),
@@ -138,13 +167,15 @@ public:
           tools_config_(tools_config),
           presence_(presence),
           live_reply_(live_reply),
-          rerank_enabled_(rerank_enabled) {}
+          rerank_enabled_(rerank_enabled),
+          confirmations_(std::move(confirmations)),
+          trace_(std::move(trace_writer)) {}
 
     /* The turn, run to completion: everything the input needs is read here, the reply goes to the bus, and the two
        tails follow it on the same lane. A turn that shutdown cancelled before its publish sends and records nothing;
        a proactive turn records its own suppression when one of its gates stopped it. */
-    [[nodiscard]] aw::tpl::threading::tasks::Task<void> run(TurnInput input,
-                                                            aw::tpl::threading::CancellationToken cancel);
+    [[nodiscard]] aw::tpl::threading::tasks::Task<TurnOutcome> run(TurnInput input,
+                                                                   aw::tpl::threading::CancellationToken cancel);
 
     /* What the husband reads when the model could not be reached. */
     static constexpr std::string_view kFallbackReply = "Извини, сейчас не могу ответить. Попробуй чуть позже.";
@@ -160,6 +191,13 @@ public:
 
 private:
     [[nodiscard]] std::chrono::steady_clock::time_point now() const { return clock_(); }
+
+    /* The checkpoint's own read of the owner's answer: the fixed confirmation resumes the pending row and the fixed
+       cancellation removes it, publishing the one notice a cancellation gets. Answers an outcome when cancellation
+       ended the turn, and sets `owner_confirmed` when the next tool call may resume the pending operation. */
+    [[nodiscard]] aw::tpl::threading::tasks::Task<CheckpointAnswer>
+    checkpoint_answer(std::string_view text, core::UserId sender_user_id, core::TraceId trace, core::ChatId chat_id,
+                      core::MessageId message_id);
 
     /* One record per suppressed proactive occurrence: the reason and the trace, counted once and never the text. A
        suppression is final for that occurrence, so nothing here is retried. */
@@ -231,7 +269,7 @@ private:
        exchange, and what was published is what it judges. */
     [[nodiscard]] aw::tpl::threading::tasks::Task<SentReply>
     send_reply(TurnInput input, core::MessageId message_id, core::UserId sender_user_id,
-               std::vector<core::llm::ChatMessage> messages, std::string last_reply,
+               std::vector<core::llm::ChatMessage> messages, std::string last_reply, bool owner_confirmed,
                aw::tpl::threading::CancellationToken cancel, std::chrono::steady_clock::time_point started);
 
     /* The pieces onto the bus, each rendered on its own: `model` is the command every piece is a copy of — the
@@ -329,6 +367,11 @@ private:
     /* Whether `llm.rerank_endpoint` is configured: off means no call and the `disabled` series, not an attempted
        request. Read per turn off a pipeline built once, so the setting is restart-only. */
     bool rerank_enabled_ = false;
+    /* The checkpoint's narrow view of the channel: whether this owner has a pending confirmation in this chat and the
+       cancellation that removes it. Absent for a rig or a channel with no management half. */
+    std::shared_ptr<core::IConfirmationCheckpoint> confirmations_;
+    /* The turn's journal: `confirm_interrupt` is recorded here, beside the ToolRunner's `tool_exec` steps. */
+    std::shared_ptr<core::ITurnTraceWriter> trace_;
 };
 
 } // namespace aw::smlq_sfw::brain

@@ -88,15 +88,17 @@ A non-zero exit allows Compose restart policies and supervisors to take over.
 
 Every message carries a 16-char hex `trace_id`, carried through the Event Bus. Every LLM generation of a turn is one row
 in `turn_traces`, in the same SQLite file as the conversation, keyed by the
-turn's `trace_id`. The row is metadata only: `step_index`, `node_name` (`query_rewrite`, `model_turn`, `facts_extract`,
-`mood_proposal` and `attitude_proposal` today; `tool_exec` and `confirm_interrupt` arrive with their phases),
-`tokens_in`, `tokens_out`, `latency_ms`, `tool_calls` (the names the model asked for, comma-separated), `status`
+turn's `trace_id`. The row is metadata only: `step_index`, `node_name` (`query_rewrite`, `model_turn`, `tool_exec`,
+`confirm_interrupt`, `facts_extract`, `mood_proposal` and `attitude_proposal`), `tokens_in`, `tokens_out`,
+`latency_ms`, `tool_calls` (the names the model asked for, comma-separated), `status`
 (`ok`, `error`, `timeout`, `fallback`) and `created_at`. There is no column — and no log line — for a message, a reply,
 a prompt, a tool argument
 or a tool result; a field that cannot hold content cannot leak it.
 
 The composition root wraps the one `ILLMClient` in `brain::TracingLlmClient`, so every generation the reply handler
-makes is recorded without the handler knowing. A write is asynchronous: the writer owns a second connection and a
+makes is recorded without the handler knowing; the same writer is handed to the turn pipeline, which records one
+`tool_exec` step per call that actually ran and a `confirm_interrupt` step when a confirmed tool opens its checkpoint.
+A write is asynchronous: the writer owns a second connection and a
 bounded queue, `record()` only enqueues, and the turn never waits on SQLite. A failed or dropped write is one `Warn`
 and nothing else — tracing can never fail a reply. `stop()` drains the queue after Brain's lane is joined, so the last
 turn's steps land before the process exits.
@@ -179,8 +181,8 @@ Every label value is a fixed enum:
   `transcription_requests_total{status="ok|error|timeout"}`, `vision_requests_total{status="ok|error|timeout"}`,
   `tts_requests_total{status="ok|error|timeout"}`, `web_fetch_total{status="ok|rejected|error|timeout"}` and
   `web_items_total{status="stored|duplicate|error"}`;
-- `tool_calls_total{tool="list_chats|view_messages_around|search_messages|search_chats|react_with_emoji|remember_note|search_notes|take_photo|record_audio|find_tools|mcp|unknown",status="ok|refused|error"}`
-- `tool_scope_refused_total{tool="list_chats|view_messages_around|search_messages|search_chats|react_with_emoji|remember_note|search_notes|take_photo|record_audio|find_tools|mcp|unknown"}`
+- `tool_calls_total{tool="list_chats|view_messages_around|search_messages|search_chats|react_with_emoji|remember_note|search_notes|take_photo|record_audio|find_tools|mcp|management|unknown",status="ok|refused|error"}`
+- `tool_scope_refused_total{tool="list_chats|view_messages_around|search_messages|search_chats|react_with_emoji|remember_note|search_notes|take_photo|record_audio|find_tools|mcp|management|unknown"}`
   — the tool label is the registry's own enum, plus Brain's `find_tools` metatool, never a name, an argument or a result
   the model wrote;
 - `tool_lookup_total{status="ok|empty|fallback"}` — one retrieval lookup by what its ranking produced; the intent, the
@@ -364,16 +366,18 @@ being counted as media, and a kind core names but no phase reads (`video`, `docu
 corrects from (a reaction the chat does not offer, an argument the schema does not name), `error` a code the executor
 answered (an unknown name, arguments that are not a JSON object, the 10 s deadline, a failed query);
 `tool_latency_seconds{tool}` is the same call's time, from the argument gate to the answer. `tool` is the registry's own
-enum — one value per tool the build ships, `mcp` for every tool an MCP server contributes, plus `find_tools`, Brain's
-own metatool, plus `unknown` for a name nobody serves — never the name, an argument or a result the model wrote, and a
+enum — one value per tool the build ships, `mcp` for every tool an MCP server contributes, `management` for every
+owner-command tool (their operation is `management_ops_total`'s label), plus `find_tools`, Brain's own metatool, plus
+`unknown` for a name nobody serves — never the name, an argument or a result the model wrote, and a
 call is one `Debug` line (`Error` when it failed) with its `trace_id`, its label and its status. A metatool call is the
 one exception to "the executor ran it": Brain answers `find_tools` itself and reports it under its own label.
 
 `tool_scope_refused_total{tool}` counts the calls the scope guard refused before any provider ran: an argument named
-a chat or a user outside the turn's own — `chat_id` or `user_id`, the two names a tool that takes a target uses —
-answered `invalid_operation` and one `Warn` naming the trace, the tool, the key and the code, never the value. The call
-is one `refused` in `tool_calls_total` as well; the two families answer different questions — how often the guard fired,
-and how the call ended.
+a chat or a user outside the turn's own on a read tool — `chat_id` or `user_id`, the two names a read tool uses for its
+target — answered `invalid_operation` and one `Warn` naming the trace, the tool, the key and the code, never the value.
+The twenty management tools are the owner-command gate's caller and are checked there, so the read-scope guard skips
+their family. The call is one `refused` in `tool_calls_total` as well; the two families answer different questions —
+how often the guard fired, and how the call ended.
 
 `tool_lookup_total{status}` counts the retrieval lookups — `ok` a ranking that named a tool, `empty` one that named
 none, `fallback` an index that could not be built — and both non-`ok` statuses leave the whole catalog exposed. One

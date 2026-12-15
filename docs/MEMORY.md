@@ -48,8 +48,9 @@ its own transaction, recording `user_version` in that same transaction. A step i
 file already ran the earlier ones. The list is Memory's `conversation_messages`, Recall's `embeddings`, Facts'
 `facts`, History import's `import_cursor`, Personality's `personality_profile` and `personality_example`, Mood's
 `mood_state`, Attitude's `contact_attitude`, Tracing's `turn_traces`, Media's `kind` column, Notes' `notes` and `note_embeddings` tables and Web's
-`web_documents` and `web_chunks` with `web_chunk_embeddings`, and the provider caps' `provider_usage`; later phases
-append their files the same way — Contacts' audit and confirmation tables. A file whose
+`web_documents` and `web_chunks` with `web_chunk_embeddings`, the provider caps' `provider_usage`, Contacts' audit and
+confirmation tables and the confirmation's asking chat and proposing key; later phases append their files the same
+way. A file whose
 version is past this build's list is refused with `memory_schema_error`, never written. `rollback_to` runs the `down`
 statements newest first; the bot itself only migrates up, so rollback is the restore drill and the test that keeps
 every `down` inverse of its `up`.
@@ -219,7 +220,9 @@ CREATE TABLE pending_confirmations (
   target_type TEXT NOT NULL CHECK (target_type IN ('user', 'chat', 'profile')),
   target_id INTEGER NOT NULL,
   expires_at TEXT NOT NULL,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  chat_id INTEGER NOT NULL,
+  idempotency_key TEXT NOT NULL
 );
 CREATE INDEX pending_confirmations_expiry ON pending_confirmations (expires_at);
 
@@ -337,8 +340,10 @@ CREATE TABLE provider_usage (
   username, bio, chat title or file path has one ([§ The management audit](#the-management-audit)).
 - `pending_confirmations` is one open nonce per destructive or privileged operation, the nonce being the key:
   `expires_at` is 300 s after `created_at`, in the fixed-width text form the sweep's index compares, and the row is
-  deleted by the call that consumes it or swept by the next confirmation opened after it
-  ([§ The management audit](#the-management-audit)).
+  deleted by the call that consumes it or swept by the next confirmation opened after it. `chat_id` is the chat the
+  asking call came from and `idempotency_key` is the proposing call's key: the owner's explicit answer in that same
+  chat resumes the row and the audit row keeps that proposing key, while another chat, owner, operation or target sees
+  no row ([§ The management audit](#the-management-audit)).
 
 ## Notes
 
@@ -936,16 +941,19 @@ tables are the channel's own — it asks `core::IAuditStore` and never `IMemoryS
   still runs.
 - **The second step.** A destructive or privileged operation — deleting contacts, an import, the block list, a profile
   change, a message of a chat deleted, rewritten or forwarded, a group or a channel created, and a member muted or
-  banned — is requested first: the call without a nonce stores
-  one in `pending_confirmations` and answers `confirmation_required` (107) with it. The nonce is 16 hexadecimal characters from the channel's trace-id source,
+  banned — is requested first: the call without a nonce stores one in `pending_confirmations` for the owner, the chat
+  that asked, the operation, its target and the proposing call's idempotency key, and answers
+  `confirmation_required` (107) with it. The nonce is 16 hexadecimal characters from the channel's trace-id source,
   lives `kConfirmationTtl` = 300 s from `created_at`, and is deleted by the call that consumes it, so the same command
-  cannot execute twice. The deletion is one predicate over the nonce, the operation and the target the row was opened
-  for: a nonce confirms the step it described and no other, so one leaked from a call cannot run a different
-  destructive call. A nonce that is expired, already consumed, issued for another operation or target, or never issued
-  is `confirmation_expired` (108), and the next confirmation opened sweeps the expired rows away — the one moment an
-  unused nonce's lapse is observable, so the count it removes is `confirmation_expiry_total`
-  ([Runtime § Health endpoint](RUNTIME.md#health-endpoint)). The message repeated with the nonce *is* the confirmation —
-  no chat dialogue resumes a pending operation ([ROADMAP](ROADMAP.md)).
+  cannot execute twice. The deletion is one predicate over the nonce, the owner, the chat, the operation and the target
+  the row was opened for: a nonce confirms the step it described and no other, so one leaked from a call cannot run a
+  different destructive call. The tool path never shows the nonce — the turn pipeline records `confirm_interrupt`,
+  asks the owner, and on the owner's explicit `подтверждаю` in that same chat the next call resumes the row with
+  `owner_confirmed`, runs once and audits the proposing call's key; `отмена` removes the row and runs nothing. A nonce
+  that is expired, already consumed, issued for another owner, chat, operation or target, or never issued is
+  `confirmation_expired` (108), and the next confirmation opened sweeps the expired rows away — the one moment an unused
+  nonce's lapse is observable, so the count it removes is `confirmation_expiry_total`
+  ([Runtime § Health endpoint](RUNTIME.md#health-endpoint)).
 - **Redaction is the schema.** The columns are the ids, the operation's and the statuses' bounded names, the nonce and
   the trace: no phone number, name or message text has a column to be written to, and the store's test pins the column
   set so a phase that adds one adds its redaction in the same commit. The two file transfers are one row of it too: the

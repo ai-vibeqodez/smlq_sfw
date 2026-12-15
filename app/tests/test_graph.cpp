@@ -62,7 +62,7 @@ TEST_CASE("app: the graph builds with the tool executor, the image generator and
     const auto graph = app::wiring::build_graph(
         config,
         [](std::shared_ptr<aw::tobus::IEventBus>, const core::TelegramConfig&, std::shared_ptr<core::ITelemetry>,
-           const core::MediaConfig&) {
+           const core::MediaConfig&, std::shared_ptr<core::IAuditStore>) {
             return aw::smlq_sfw::core::channel::ChannelParts{std::make_unique<IdleChannel>(), nullptr, nullptr};
         },
         std::make_shared<app::wiring::RunState>(stop));
@@ -108,7 +108,7 @@ TEST_CASE("app: the graph builds with the tool executor, the image generator and
     const auto reader = app::wiring::build_graph(
         reading,
         [](std::shared_ptr<aw::tobus::IEventBus>, const core::TelegramConfig&, std::shared_ptr<core::ITelemetry>,
-           const core::MediaConfig&) {
+           const core::MediaConfig&, std::shared_ptr<core::IAuditStore>) {
             return aw::smlq_sfw::core::channel::ChannelParts{std::make_unique<IdleChannel>(), nullptr, nullptr};
         },
         std::make_shared<app::wiring::RunState>(stop));
@@ -133,7 +133,7 @@ TEST_CASE("app: the graph builds with the tool executor, the image generator and
     const auto with_mcp = app::wiring::build_graph(
         speaking_mcp,
         [](std::shared_ptr<aw::tobus::IEventBus>, const core::TelegramConfig&, std::shared_ptr<core::ITelemetry>,
-           const core::MediaConfig&) {
+           const core::MediaConfig&, std::shared_ptr<core::IAuditStore>) {
             return aw::smlq_sfw::core::channel::ChannelParts{std::make_unique<IdleChannel>(), nullptr, nullptr};
         },
         std::make_shared<app::wiring::RunState>(stop));
@@ -148,7 +148,7 @@ TEST_CASE("app: the graph builds with the tool executor, the image generator and
     const auto muted = app::wiring::build_graph(
         silent,
         [](std::shared_ptr<aw::tobus::IEventBus>, const core::TelegramConfig&, std::shared_ptr<core::ITelemetry>,
-           const core::MediaConfig&) {
+           const core::MediaConfig&, std::shared_ptr<core::IAuditStore>) {
             return aw::smlq_sfw::core::channel::ChannelParts{std::make_unique<IdleChannel>(), nullptr, nullptr};
         },
         std::make_shared<app::wiring::RunState>(stop));

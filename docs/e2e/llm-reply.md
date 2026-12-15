@@ -184,7 +184,7 @@ count is read from the double's own log; a case whose signals are only the outbo
 - **A call turn is unit-level only in this build.** The double has no tool scenario and answers no call turn, so no
   mock run produces one
   ([LOCAL § Test double](../LOCAL.md#test-double-for-http-services)); no `[auto-e2e]` case here can produce a turn with
-  calls, and `tool_exec` is a step name that arrives with its phase ([RUNTIME § Turn traces](../RUNTIME.md#turn-traces)).
+  calls, though `tool_exec` is now a journal step like any other ([RUNTIME § Turn traces](../RUNTIME.md#turn-traces)).
   The call grammar — at most four calls, an argument object of at most 8 KiB, the assistant `tool_calls` turn replayed
   with one `role: "tool"` turn per call id and a missing or repeated id synthesized as `call_<round>_<index>` — is
   pinned field by field by `lib/infra/llm/tests/llm_test.cpp` ([LLM § What pins this contract](../LLM.md#what-pins-this-contract)),

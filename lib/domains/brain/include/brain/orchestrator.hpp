@@ -14,6 +14,7 @@
 #include "core/config/presence.hpp"
 #include "core/config/proactive.hpp"
 #include "core/config/quiet_hours.hpp"
+#include "core/channel/management.hpp"
 #include "core/channel/queries.hpp"
 #include "core/events/channel.hpp"
 #include "core/llm/illm_client.hpp"
@@ -22,6 +23,7 @@
 #include "core/storage/memory_store.hpp"
 #include "core/telemetry/itelemetry.hpp"
 #include "core/tools/executor.hpp"
+#include "core/trace/turn_trace.hpp"
 
 #include <aw/tpl/threading/cancellation_token.hpp>
 #include <aw/tpl/threading/cancellation_token_source.hpp>
@@ -152,7 +154,8 @@ create_orchestrator(std::shared_ptr<aw::tobus::IEventBus> bus, std::shared_ptr<c
                     std::shared_ptr<core::channel::IChannelQueries> channel_queries = {},
                     std::shared_ptr<core::media::ITranscriber> transcriber = {},
                     std::shared_ptr<core::media::IImageDescriber> describer = {}, const OrchestratorDeps& deps = {},
-                    bool rerank_enabled = false);
+                    bool rerank_enabled = false, std::shared_ptr<core::ITurnTraceWriter> trace_writer = {},
+                    std::shared_ptr<core::IConfirmationCheckpoint> confirmations = {});
 
 } // namespace aw::smlq_sfw::brain
 

@@ -266,7 +266,10 @@ struct Confirmation {
    call that needs none ignores it. `trigger_chat_id` is the chat the owner's command came from: a message operation may
    act inside that chat only (a forward, whose `target` is the chat its messages land in, reads them from there), and a
    command naming another chat as the one it acts in is `invalid_operation` before the store is asked anything. It is 0
-   for every operation that is not about a chat's messages. */
+   for every operation that is not about a chat's messages. `origin_chat_id` is the chat the asking turn came from for
+   every operation, message or not: the pending confirmation is bound to that chat so only the same chat's owner can
+   answer it. `owner_confirmed` is the tool path's explicit second step — the owner answered in that same chat — and
+   resumes the pending row rather than opening another; the nonce never leaves the channel. */
 struct ManagementCommand {
     TraceId trace_id;
     UserId actor{};
@@ -275,6 +278,8 @@ struct ManagementCommand {
     ChatId trigger_chat_id = 0;
     std::string idempotency_key;
     std::string confirmation_nonce;
+    ChatId origin_chat_id = 0;
+    bool owner_confirmed = false;
 };
 
 } // namespace aw::smlq_sfw::core

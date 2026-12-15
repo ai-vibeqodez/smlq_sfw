@@ -77,6 +77,11 @@ struct PendingConfirmation {
     ManagementTarget target;
     Timestamp expires_at;
     Timestamp created_at;
+    /* The chat the asking command came from: the explicit answer must come from the same owner in this chat. */
+    ChatId chat_id = 0;
+    /* The key the asking call was made under: the resumed operation claims and audits that call's row, not the answer
+       turn's own. */
+    std::string idempotency_key;
 };
 
 /* The management audit's storage, independent of the database behind it. Every method can fail — the store is I/O —
@@ -95,12 +100,23 @@ public:
     [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<std::size_t, Error>>
     open(PendingConfirmation confirmation) = 0;
 
-    /* Consumes the nonce once, and only for the step it was issued for: `true` when it was open, names this operation
-       and this target, and is gone now; `false` when it was expired, already consumed, never issued, or opened for
-       another operation or target. A false is the ordinary refusal — nothing was deleted and nothing throws — and it is
-       what keeps a leaked nonce from confirming a different destructive call. */
+    /* Consumes the nonce once, and only for the step it was issued for: `true` when it was open, names this owner, this
+       chat, this operation and this target, and is gone now; `false` when it was expired, already consumed, never
+       issued, or opened for another owner, chat, operation or target. A false is the ordinary refusal — nothing was
+       deleted and nothing throws — and it is what keeps a leaked nonce from confirming a different destructive call. */
     [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<bool, Error>>
-    consume(TraceId trace_id, std::string_view nonce, ManagementOp op, ManagementTarget target, Timestamp now) = 0;
+    consume(TraceId trace_id, std::string_view nonce, UserId actor, ChatId chat_id, ManagementOp op,
+            ManagementTarget target, Timestamp now) = 0;
+
+    /* The newest open confirmation this owner opened in this chat, expired or not: the gate decides expiry against the
+       channel's clock, and the nonce stays inside the channel. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<std::optional<PendingConfirmation>, Error>>
+    pending(TraceId trace_id, UserId actor, ChatId chat_id) = 0;
+
+    /* Removes every pending row this owner opened in this chat; true when one was there. The one cancellation path,
+       and nothing runs. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<bool, Error>>
+    cancel(TraceId trace_id, UserId actor, ChatId chat_id) = 0;
 
     /* The row recorded under `idempotency_key`, if any: a retry answers from it instead of running again. */
     [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<std::optional<AuditRecord>, Error>>

@@ -27,7 +27,7 @@ aw::tpl::threading::tasks::Task<void> TurnHandler::handle_batch(std::deque<core:
     for (auto& request : batch)
         for (auto& message : request.messages)
             input.current.push_back(std::move(message));
-    co_await pipeline_->run(std::move(input), cancel);
+    (void)co_await pipeline_->run(std::move(input), cancel);
 }
 
 } // namespace aw::smlq_sfw::brain

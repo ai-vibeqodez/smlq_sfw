@@ -70,14 +70,15 @@ inline constexpr std::array<core::ProactiveSuppression, 7> kProactiveSuppression
     core::ProactiveSuppression::cooldown, core::ProactiveSuppression::daily_budget,
     core::ProactiveSuppression::activity, core::ProactiveSuppression::duplicate,
     core::ProactiveSuppression::resource};
-/* Every tool a build ships, Brain's `find_tools` metatool and the one `mcp` label an MCP server's tool is counted
-   under, plus the label an unregistered name is counted under: the series exist before the first call, so a dashboard
-   does not come alive one tool at a time. */
-inline constexpr std::array<core::ToolName, 12> kToolNames{
+/* Every tool a build ships, Brain's `find_tools` metatool, the one `mcp` label an MCP server's tool is counted under
+   and the one `management` label every owner-command tool is counted under, plus the label an unregistered name is
+   counted under: the series exist before the first call, so a dashboard does not come alive one tool at a time. */
+inline constexpr std::array<core::ToolName, 13> kToolNames{
     core::ToolName::unknown,         core::ToolName::list_chats,   core::ToolName::view_messages_around,
     core::ToolName::search_messages, core::ToolName::search_chats, core::ToolName::react_with_emoji,
     core::ToolName::remember_note,   core::ToolName::search_notes, core::ToolName::take_photo,
-    core::ToolName::find_tools,      core::ToolName::record_audio, core::ToolName::mcp};
+    core::ToolName::find_tools,      core::ToolName::record_audio, core::ToolName::mcp,
+    core::ToolName::management};
 inline constexpr std::array<core::ToolStatus, 3> kToolStatuses{core::ToolStatus::ok, core::ToolStatus::refused,
                                                                core::ToolStatus::error};
 /* What a `find_tools` lookup ranked: the metatool's own family, with the two fallbacks it can end in. */

@@ -4,6 +4,7 @@
 #include "executor/tool_executor.hpp"
 
 #include "providers/channel_tools.hpp"
+#include "providers/management_tools.hpp"
 #include "providers/notes_tools.hpp"
 #include "providers/record_audio.hpp"
 #include "providers/take_photo.hpp"
@@ -166,16 +167,21 @@ tasks::Task<std::expected<core::ToolResult, core::Error>> ToolExecutor::run(core
     }
     /* The turn's own scope, before a provider is chosen or any work is started: a call that names another chat or
        user runs nothing — no query, no command — and the model reads the one refusal it can correct from. The line
-       names the key it read, never the value the model wrote. */
-    if (const auto key = scope_violation(invocation, *arguments); !key.empty()) {
-        const auto code = code_name(core::ErrorCode::invalid_operation);
-        telemetry_->tool_scope_refused(registry_.label_of(tool));
-        tel::Warn("tools: call refused trace_id={} tool={} argument={} code={} — the argument names a chat or a user "
-                  "outside the turn",
-                  trace, tool, key, code);
-        auto answer = refusal(fmt::format("the argument '{}' names a chat or a user outside this turn", key), code);
-        answer.call_id = call_id;
-        co_return answer;
+       names the key it read, never the value the model wrote. A management tool is the owner-command path's caller:
+       its target may be another user or chat because the owner's own gate (RULE-ACCESS-08) authorizes it, while a
+       message operation's chat is still checked against the triggering chat by that gate before any nonce or row. */
+    if (route->label != core::ToolName::management) {
+        if (const auto key = scope_violation(invocation, *arguments); !key.empty()) {
+            const auto code = code_name(core::ErrorCode::invalid_operation);
+            telemetry_->tool_scope_refused(registry_.label_of(tool));
+            tel::Warn(
+                "tools: call refused trace_id={} tool={} argument={} code={} — the argument names a chat or a user "
+                "outside the turn",
+                trace, tool, key, code);
+            auto answer = refusal(fmt::format("the argument '{}' names a chat or a user outside this turn", key), code);
+            answer.call_id = call_id;
+            co_return answer;
+        }
     }
 
     if (route->mcp && !mcp_) {
@@ -233,7 +239,7 @@ std::shared_ptr<core::IToolExecutor> create_tool_executor(std::shared_ptr<core::
                                                           std::shared_ptr<aw::tobus::IEventBus> bus,
                                                           std::shared_ptr<core::IMemoryStore> memory,
                                                           std::shared_ptr<core::llm::ILLMClient> llm, PhotoDeps photo,
-                                                          VoiceDeps voice, McpDeps mcp) {
+                                                          VoiceDeps voice, McpDeps mcp, ManagementDeps management) {
     /* The one place a concrete provider may be named: a build's provider set is added here with the phase that ships
        it, and nothing above this factory names one. A family whose seam is absent registers no tool — a state
        `ChannelParts` allows and a real channel never is — so the catalog is the set that can actually answer. */
@@ -281,6 +287,14 @@ std::shared_ptr<core::IToolExecutor> create_tool_executor(std::shared_ptr<core::
         tel::Warn("tools: no event bus — record_audio is not registered");
     } else {
         executor->add_provider(make_record_audio_tool({photo_bus, voice.tts, voice.husband_user_id, voice.max_chars}));
+    }
+    /* The management family: the owner's own command path behind the channel's typed seam. A channel without the
+       management half (a fake, never the production factory) contributes no tool, so the model is never offered an
+       operation the build cannot answer. */
+    if (!management.management) {
+        tel::Warn("tools: no channel management — the management tools are not registered");
+    } else {
+        executor->add_provider(make_management_tools(std::move(management.management)));
     }
     /* The MCP family: no server is listed until its refresh thread runs, and a server that cannot answer contributes
        nothing rather than failing the build. */

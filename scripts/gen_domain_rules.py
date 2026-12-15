@@ -80,7 +80,13 @@ ROWS += [
     ("ACCESS", "08",
      "Telegram management operations (contacts, joins, profile, deletion, moderation, media) require an owner command, "
      "and a destructive or privileged operation additionally a second explicit confirmation "
-     "(EVENT_FLOW.md § The owner command). Each operation is one bounded request "
+     "(EVENT_FLOW.md § The owner command). The model reaches the same seam through one thin tool per write and the "
+     "turn pipeline's confirmation checkpoint: a confirmed proposal opens exactly one pending row for the owner, the "
+     "chat that asked, the operation, the target and the proposing call's key; the nonce never reaches the model, a "
+     "tool result or a log, and the owner's explicit `подтверждаю` in that chat lets the next call resume that row "
+     "once, while `отмена` removes it and runs nothing. Another chat, owner, operation or target, an expired or "
+     "consumed row and a repeated proposal run nothing; the pending row survives a restart with its five-minute "
+     "expiry and sweep. Each operation is one bounded request "
      "over the channel's own seam — a block writes the account's block list, which is Telegram's and never a list this "
      "build keeps — and asks the channel's throttle first: the flood pause of RULE-RATE-06, the quota of the chat the "
      "operation names and the method's own budget, so a 429 is never retried before the delay the server stated. A message operation acts inside the chat the owner's "
@@ -107,7 +113,8 @@ ROWS += [
      "administer is not acted in. Both refusals are `invalid_operation` before the request, are counted by "
      "`permission_denied_total`, and log the chat, the member, the operation and the rule's name — never a name, a "
      "username or a word of theirs.",
-     "`ConfirmationGate` and `ChannelManagement` (channel_tg/src/management/); `OutboundLimiter::allow_management`",
+     "`ConfirmationGate` and `ChannelManagement` (channel_tg/src/management/); `OutboundLimiter::allow_management`; "
+     "`ManagementTools` (tools/src/providers/management_tools.cpp); `brain::TurnPipeline`'s confirmation checkpoint",
      "implemented (Contacts, the profile, the message operations, the two file transfers, the Groups membership and "
      "member status)",
      [("channel_tg: an owner command adds a contact and a confirmed one removes it", None),
@@ -151,18 +158,33 @@ ROWS += [
       ("channel_tg: a membership call honours the flood wait and is not retried before it", None),
       ("channel_tg: a join Telegram declines is a failed operation, not a membership", None),
       ("channel_tg: a join request waiting for a moderator is an applied operation", None),
-      ("storage: a row of every operation reads back as that operation", None)]),
+      ("storage: a row of every operation reads back as that operation", None),
+      ("storage: a pending confirmation is bound to its chat and key, and cancellable", None),
+      ("channel_tg: an explicit owner answer in the same chat resumes the pending call once", None),
+      ("channel_tg: a repeated proposal leaves exactly one pending confirmation", None),
+      ("channel_tg: another chat, operation or target with an explicit answer runs nothing", None),
+      ("channel_tg: the checkpoint shows the pending view and cancellation removes it", None),
+      ("tools: the management catalog is the twenty operations, one tool each", None),
+      ("tools: every management tool reaches its own typed method and keeps the turn's command fields", None),
+      ("tools: a confirmation-first call answers the checkpoint state and no nonce", None),
+      ("brain: a confirmation-first tool call asks the owner and records confirm_interrupt", None),
+      ("brain: an explicit owner confirmation marks the next tool call owner_confirmed", None),
+      ("brain: an explicit owner cancellation clears the pending row and runs no tool", None),
+      ("app: every management tool runs only after its confirmation rule, through the real gate and tool loop", None)]),
     ("ACCESS", "09",
      "**A tool acts where its message was.** A tool call executes only on the chat of the message that triggered it, "
      "with that sender's authority: a query returns that chat's messages and no other chat's, a tool that changes "
      "Telegram state goes through the owner-command path of RULE-ACCESS-08, and a tool result the model asked for is "
-     "never published as a message (DOMAIN_BOUNDARIES.md § The tool contract crosses as a query). The scope is "
-     "checked before any provider runs: an argument named `chat_id` or `user_id` — the two names a tool that takes a "
-     "target uses — must carry the turn's chat or its sender as an integer, and anything else is `invalid_operation` "
-     "(706), one `Warn`, `tool_scope_refused_total{tool}` and no query or command at all. Every chat-scoped read of "
-     "the turn — the stored window, the recall, the facts, the notes a tool reads, the mood and standing rows — carries "
-     "the turn's chat, so no chat's conversation, facts or notes reach another chat's prompt or tool result; the web "
-     "chunks are the operator's shared knowledge and are outside this scope.",
+     "never published as a message (DOMAIN_BOUNDARIES.md § The tool contract crosses as a query). The read scope is "
+     "checked before any provider runs: an argument named `chat_id` or `user_id` — the two names a read or note tool "
+     "uses for its target — must carry the turn's chat or its sender as an integer, and anything else is "
+     "`invalid_operation` (706), one `Warn`, `tool_scope_refused_total{tool}` and no query or command at all. The "
+     "twenty management tools are the owner-command path's caller and are checked by that gate instead (RULE-ACCESS-08): "
+     "their target may be the owner's named user or chat, while a message operation still acts only in the triggering "
+     "chat apart from the forward's named destination, which the gate refuses before a nonce or a row. Every other "
+     "chat-scoped read of the turn — the stored window, the recall, the facts, the notes a tool reads, the mood and "
+     "standing rows — carries the turn's chat, so no chat's conversation, facts or notes reach another chat's prompt "
+     "or tool result; the web chunks are the operator's shared knowledge and are outside this scope.",
      "`ToolExecutor::run`; `scope_violation` (tools/src/validate/scope.cpp); the seven providers "
      "(tools/src/providers/); `SetReactionCommand` (core/events/messaging.hpp); `ChannelQueries` "
      "(channel_tg/src/queries/); `brain::TurnPipeline::run`", "implemented",
@@ -179,7 +201,10 @@ ROWS += [
       ("tools: a call naming the turn's own chat and sender reaches the tool", None),
       ("tools: a two-chat store answers a search with the turn's chat alone", None),
       ("brain: a prompt carries the turn's chat alone, and no other chat's recall or facts", None),
-      ("channel_tg: a reaction command sends setMessageReactions for that chat and message", None)]),
+      ("channel_tg: a reaction command sends setMessageReactions for that chat and message", None),
+      ("tools: management targets are the owner's command, not the read scope", None),
+      ("brain: a confirmation-first tool call asks the owner and records confirm_interrupt", None),
+      ("app: every management tool runs only after its confirmation rule, through the real gate and tool loop", None)]),
     ("ACCESS", "10",
      "**An MCP tool runs only for a configured and enabled server, with the triggering turn's authority, and its "
      "output is untrusted data.** With `mcp.enabled` off no client is built and no MCP tool exists; with it on, "

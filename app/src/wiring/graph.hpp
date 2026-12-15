@@ -17,6 +17,7 @@
 
 #include "core/image/iimage_generator.hpp"
 #include "core/media/imedia.hpp"
+#include "core/storage/audit_store.hpp"
 #include "core/storage/deferred_turn_store.hpp"
 #include "core/storage/memory_store.hpp"
 #include "core/tools/executor.hpp"
@@ -62,6 +63,9 @@ struct Graph {
     /* The sleep gate's queue: the reply pipeline writes it and the tick below reads it, so the run holds one of each
        over the one database file. */
     std::shared_ptr<core::IDeferredTurnStore> deferred;
+    /* The management audit and its pending confirmations: the channel's owner-command half and the tools factory
+       share it, and the pipeline's checkpoint reads the same pending row. */
+    std::shared_ptr<core::IAuditStore> audit;
     /* `llm.system_prompt` behind the app's reloadable holder: Brain's handler reads it on every generation and the
        reload thread replaces it, so a validated swap reaches the next reply. */
     std::shared_ptr<ConfigPromptSource> prompt_source;

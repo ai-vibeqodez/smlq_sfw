@@ -6,6 +6,7 @@
 #include "core/channel/ichannel.hpp"
 #include "core/channel/queries.hpp"
 #include "core/config.hpp"
+#include "core/storage/audit_store.hpp"
 #include "core/telemetry/itelemetry.hpp"
 
 #include <aw/tobus/event_bus.hpp>
@@ -21,10 +22,10 @@ namespace aw::smlq_sfw::channel_tg {
  *  core::ITelemetry is the no-op). The returned queries read the same session the channel owns — one client, one
  *  receive thread, one request table — so a caller keeps them for the life of the channel and answers
  *  channel_query_fail once it is gone. */
-aw::smlq_sfw::core::channel::ChannelParts create_channel(std::shared_ptr<aw::tobus::IEventBus> bus,
-                                                         const aw::smlq_sfw::core::TelegramConfig& config,
-                                                         std::shared_ptr<aw::smlq_sfw::core::ITelemetry> telemetry,
-                                                         const aw::smlq_sfw::core::MediaConfig& media);
+aw::smlq_sfw::core::channel::ChannelParts
+create_channel(std::shared_ptr<aw::tobus::IEventBus> bus, const aw::smlq_sfw::core::TelegramConfig& config,
+               std::shared_ptr<aw::smlq_sfw::core::ITelemetry> telemetry, const aw::smlq_sfw::core::MediaConfig& media,
+               std::shared_ptr<aw::smlq_sfw::core::IAuditStore> audit_store = {});
 
 } // namespace aw::smlq_sfw::channel_tg
 
