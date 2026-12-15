@@ -101,9 +101,9 @@ TEST_CASE("config: omitted keys keep the documented defaults", "[core][config]")
     REQUIRE(tg.outbound_rate.refill_per_sec == 20.0 / 60.0);
 
     REQUIRE(cfg->llm.providers.size() == 1);
-    REQUIRE(cfg->llm.providers.front().name == "local-gemma");
-    REQUIRE(cfg->llm.providers.front().endpoint == "http://llama-server-cpu:6969");
-    REQUIRE(cfg->llm.providers.front().model == "gemma-3-12b-it-abliterated.q4_k_m.gguf");
+    REQUIRE(cfg->llm.providers.front().name == "local-qwen4");
+    REQUIRE(cfg->llm.providers.front().endpoint == "http://llama-server-gpu:6969");
+    REQUIRE(cfg->llm.providers.front().model == "qwen4-35b-a3b");
     REQUIRE(cfg->llm.providers.front().api_key.empty());
     REQUIRE_FALSE(cfg->llm.providers.front().dimension.has_value());
     REQUIRE_FALSE(cfg->llm.providers.front().daily_token_cap.has_value());

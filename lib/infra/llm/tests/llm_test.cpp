@@ -118,7 +118,7 @@ TEST_CASE("llm: a tool request carries the native tools, the automatic choice an
 }
 
 /* The replay: an assistant turn carries the calls it asked for, and the tool turns that answer them carry the ids, in
-   the shape docker/gemma-chat-template.jinja renders. */
+   the shape the reply template renders. */
 TEST_CASE("llm: an assistant call turn and its results are replayed under their ids", "[llm]") {
     auto transport = std::make_shared<testing::ScriptedTransport>();
     transport->replies.emplace_back(ok("готово"));

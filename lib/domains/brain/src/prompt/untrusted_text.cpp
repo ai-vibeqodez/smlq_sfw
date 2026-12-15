@@ -17,10 +17,13 @@ namespace aw::smlq_sfw::brain::detail {
 
 namespace {
 
-/* The control tokens of the deployed Gemma reply template: text a forged one can pass for a turn boundary or a tool
-   call, so it is removed rather than shown escaped. */
-constexpr std::array<std::string_view, 4> kControlTokens{"<start_of_turn>", "<end_of_turn>", "<tool_call>",
-                                                         "<tool_response>"};
+/* The control tokens of the deployed Qwen4 reply template: text a forged one can pass for a turn boundary, a tool
+   call or a reasoning block, so it is removed rather than shown escaped. */
+constexpr std::array<std::string_view, 19> kControlTokens{
+    "<|im_start|>",  "<|im_end|>",      "<tools>",          "</tools>",       "<tool_call>",
+    "</tool_call>",  "<function>",      "</function>",      "<parameter>",    "</parameter>",
+    "<think>",       "</think>",        "<|vision_start|>", "<|vision_end|>", "<|image_pad|>",
+    "<|video_pad|>", "<|audio_start|>", "<|audio_pad|>",    "<|audio_end|>"};
 
 /* The length of the control token `text` opens with at `index`, or zero. A loop and not a `ranges::find_if`, whose
    result is a raw pointer under libc++ and a class iterator under MSVC — no single `auto` spelling fits both. */

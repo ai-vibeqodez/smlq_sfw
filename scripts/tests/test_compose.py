@@ -440,9 +440,9 @@ class MakeTargetTests(unittest.TestCase):
     def test_local_starts_the_servers_and_the_dashboards_then_the_host_bot(self) -> None:
         argv = self.argv_of("local")
         self.assertIn("--scenario=local", argv)
-        self.assertEqual(argv[3:7], ["--scenario=local", "--brain=cpu", "--embed=cpu", "--obs"])
+        self.assertEqual(argv[3:7], ["--scenario=local", "--brain=gpu", "--embed=cpu", "--obs"])
         self.assertEqual(argv[-9:],
-                         ["up", "-d", "llama-server-cpu", "llama-embed-cpu", "llama-rerank-cpu", "comfyui", "tts",
+                         ["up", "-d", "llama-server-gpu", "llama-embed-cpu", "llama-rerank-cpu", "comfyui", "tts",
                           "prometheus", "grafana"])
         output = subprocess.run(["make", "--no-print-directory", "-n", "local"], stdout=subprocess.PIPE,
                                 encoding="utf-8", cwd=compose.ROOT, check=True).stdout
@@ -462,7 +462,7 @@ class MakeTargetTests(unittest.TestCase):
         self.assertIn("--obs", self.argv_of("local"))
         self.assertNotIn("--obs", self.argv_of("local", "COMPOSE_LLM_OBS=0"))
         self.assertEqual(self.argv_of("local", "COMPOSE_LLM_OBS=0")[-5:],
-                         ["llama-server-cpu", "llama-embed-cpu", "llama-rerank-cpu", "comfyui", "tts"])
+                         ["llama-server-gpu", "llama-embed-cpu", "llama-rerank-cpu", "comfyui", "tts"])
 
     def test_the_double_s_run_selects_no_model_server_and_no_image_or_speech_server(self) -> None:
         """The WireMock scenario has no GPU, no ComfyUI and no Piper: its fragment is the double's alone, so nothing
@@ -551,11 +551,11 @@ class MakeTargetTests(unittest.TestCase):
     def test_prod_is_the_one_production_entry_point(self) -> None:
         argv = self.argv_of("prod")
         self.assertIn("--scenario=prod", argv)
-        self.assertIn("--brain=cpu", argv)
+        self.assertIn("--brain=gpu", argv)
         self.assertIn("--embed=cpu", argv)
         self.assertIn("--obs", argv)
         self.assertEqual(argv[-2:], ["up", "-d"])
-        self.assertIn("--brain=gpu", self.argv_of("prod", "COMPOSE_LLM_BRAIN=gpu"))
+        self.assertIn("--brain=cpu", self.argv_of("prod", "COMPOSE_LLM_BRAIN=cpu"))
         self.assertNotIn("--obs", self.argv_of("prod", "COMPOSE_LLM_OBS=0"))
 
     def test_prod_down_and_logs_reach_every_profile(self) -> None:

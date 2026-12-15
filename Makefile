@@ -25,7 +25,7 @@ SMLQ_BIN         := $(if $(filter Windows_NT,$(OS)),,./)dist/$(PRESET)/bin/smlq_
 #
 # Two independent device choices — the reply (brain) server and the embedding server — each cpu or gpu, plus the
 # dashboards on or off (their default). COMPOSE_SERVICE is the container logs/shell/login act on.
-COMPOSE_LLM_BRAIN  ?= cpu
+COMPOSE_LLM_BRAIN  ?= gpu
 COMPOSE_LLM_EMBED  ?= cpu
 COMPOSE_LLM_OBS    ?= 1
 COMPOSE_SERVICE    ?= smlq_sfw
@@ -90,7 +90,7 @@ help:
 	@echo "  make local-update-deps       Pull ../tpl and ../tobus, drop their Conan packages, and make deps again"
 	@echo "  make local-clean             Remove build/, dist/, and coverage artifacts"
 	@echo ""
-	@echo "Ways to run — COMPOSE_LLM_BRAIN=<cpu|gpu>, COMPOSE_LLM_EMBED=<cpu|gpu> (both cpu by default),"
+	@echo "Ways to run — COMPOSE_LLM_BRAIN=<cpu|gpu>, COMPOSE_LLM_EMBED=<cpu|gpu> (reply gpu, embedding cpu by default),"
 	@echo "                COMPOSE_LLM_OBS=<1|0> (the dashboards, on by default):"
 	@echo "  make local                   Bot on the host, its servers and dashboards in Docker"
 	@echo "  make local-docker            The bot in the development container too (source and build mounted: cached builds)"

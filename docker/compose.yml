@@ -8,19 +8,22 @@ x-service-healthcheck: &service-healthcheck
 
 # One model and its vision projector for both servers; both must be in the `models` volume (DOCKER, Profiles).
 # --alias fixes the model id clients send: without it the server advertises the mount path
-# (/models/gemma-3-12b-it-abliterated.q4_k_m.gguf), which changes with the volume layout.
+# (/models/Qwen4-35B-A3B-Uncensored-Heretic-v2-UD-Q4_K_XL-00001-of-00002.gguf), which changes with the volume layout.
+# Qwen4 is a MoE model: --fit places what fits on the card and keeps the rest of the experts in host RAM; --load-mode
+# none reads the CPU-overridden tensors into RAM instead of mmap (the mmap path was about 45x slower here).
 x-llama-command: &llama-command
   ["--host", "0.0.0.0", "--port", "6969",
-   "--model", "/models/gemma-3-12b-it-abliterated.q4_k_m.gguf",
-   "--mmproj", "/models/mmproj-mlabonne_gemma-3-12b-it-abliterated-f16.gguf",
-   "--alias", "gemma-3-12b-it-abliterated",
-   "--jinja", "--chat-template-file", "/models/gemma-chat-template.jinja",
-   "--ctx-size", "32768", "--parallel", "1",
+   "--model", "/models/Qwen4-35B-A3B-Uncensored-Heretic-v2-UD-Q4_K_XL-00001-of-00002.gguf",
+   "--mmproj", "/models/mmproj-Qwen4-35B-A3B-BF16.gguf",
+   "--alias", "qwen4-35b-a3b",
+   "--jinja", "--chat-template-kwargs", '{"enable_thinking": false}',
+   "--ctx-size", "8192", "--parallel", "1",
    "-fa", "on", "--cache-type-k", "q8_0", "--cache-type-v", "q8_0",
-   "--n-gpu-layers", "99", "--threads", "8",
+   "--fit", "on", "--fit-target", "1536", "--load-mode", "none",
+   "--threads", "8",
    "--batch-size", "2048", "--ubatch-size", "1024",
-   "--temp", "1.0", "--top-p", "0.95", "--top-k", "64",
-   "--min-p", "0.0", "--repeat-penalty", "1.0"]
+   "--temp", "1.0", "--top-p", "0.95", "--top-k", "20",
+   "--min-p", "0.0", "--presence-penalty", "0.0"]
 
 x-llama-healthcheck: &llama-healthcheck
   <<: *service-healthcheck

@@ -120,7 +120,7 @@ nlohmann::json tool_spec(const core::ToolSpec& spec) {
 }
 
 /* One chat turn: its text always, the calls it asked for when it asked, and the id a tool result answers. The template
-   in docker/gemma-chat-template.jinja reads exactly these three, and an absent key is the template's "not a call
+   reads exactly these three, and an absent key is the template's "not a call
    turn" — so the two optional keys are merged in rather than written empty. */
 nlohmann::json wire_message(const core::llm::ChatMessage& message) {
     using nlohmann::json;

@@ -101,11 +101,11 @@ class ReleaseHashesTests(unittest.TestCase):
         self.assertTrue(version)
         self.assertEqual(
             {name for _, name in models},
-            {"gemma-3-12b-it-abliterated.q4_k_m.gguf",
-             "mmproj-mlabonne_gemma-3-12b-it-abliterated-f16.gguf",
+            {"Qwen4-35B-A3B-Uncensored-Heretic-v2-UD-Q4_K_XL-00001-of-00002.gguf",
+             "Qwen4-35B-A3B-Uncensored-Heretic-v2-UD-Q4_K_XL-00002-of-00002.gguf",
+             "mmproj-Qwen4-35B-A3B-BF16.gguf",
              "nomic-embed-text-v1.5.Q8_0.gguf",
-             "bge-reranker-v2-m3-Q8_0.gguf",
-             "gemma-chat-template.jinja"},
+             "bge-reranker-v2-m3-Q8_0.gguf"},
         )
 
 

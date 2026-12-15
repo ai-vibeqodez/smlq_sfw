@@ -49,7 +49,7 @@ The design behind this picture: [Architecture](docs/ARCHITECTURE.md).
 - **Language:** C++23
 - **Build:** Make, CMake, Ninja, Conan
 - **Telegram:** TDLib (userbot, QR or phone-code auth)
-- **LLM:** Gemma 3 12B IT abliterated via llama.cpp for replies (port 6969; local GGUF + mmproj files) and nomic-embed-text-v1.5 for embeddings (a second server, 768 dimensions)
+- **LLM:** Qwen4-35B-A3B Uncensored Heretic v2 via llama.cpp for replies (port 6969; local GGUF shards + mmproj, hybrid GPU/host-RAM fit) and nomic-embed-text-v1.5 for embeddings (a second server, 768 dimensions)
 - **Photos:** ComfyUI (Flux 2 Klein, Krea2)
 - **Voice:** Piper over Wyoming (TCP 10200); OGG/Opus encoded in process with libopus and libogg; notes cached on disk by content; `record_audio` sends one to the husband alone
 - **Memory:** SQLite (future: PostgreSQL)

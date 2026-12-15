@@ -73,9 +73,8 @@ struct LlmConfig {
     /* The built-in defaults are the local one-entry arrays documented in CONFIGURATION § Keys (config_test.cpp pins
        them against config.base.json). A later entry is tried after an earlier one is rate-limited, quota-exhausted,
        timed out or unavailable. */
-    std::vector<ProviderConfig> providers{{"local-gemma", "http://llama-server-cpu:6969", "",
-                                           "gemma-3-12b-it-abliterated.q4_k_m.gguf", std::nullopt, std::nullopt,
-                                           std::nullopt, std::nullopt, std::nullopt}};
+    std::vector<ProviderConfig> providers{{"local-qwen4", "http://llama-server-gpu:6969", "", "qwen4-35b-a3b",
+                                           std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt}};
     std::vector<ProviderConfig> embedding_providers{{"local-nomic", "http://llama-embed-cpu:6969", "",
                                                      "nomic-embed-text-v1.5", 768, std::nullopt, std::nullopt,
                                                      std::nullopt, std::nullopt}};

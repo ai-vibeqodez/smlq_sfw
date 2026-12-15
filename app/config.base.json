@@ -2,10 +2,10 @@
     "llm": {
         "providers": [
             {
-                "name": "local-gemma",
-                "endpoint": "http://llama-server-cpu:6969",
+                "name": "local-qwen4",
+                "endpoint": "http://llama-server-gpu:6969",
                 "api_key": "",
-                "model": "gemma-3-12b-it-abliterated.q4_k_m.gguf"
+                "model": "qwen4-35b-a3b"
             }
         ],
         "use_mock": false,

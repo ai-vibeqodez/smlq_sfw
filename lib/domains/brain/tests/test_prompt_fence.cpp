@@ -89,18 +89,21 @@ core::channel::IncomingMessage forwarded(core::MessageId id, std::string text) {
 
 } // namespace
 
-/* RULE-MEMORY-07 (docs/DOMAIN_RULES.md): the words of a transcript or a description are never prompt markup. The four
-   control tokens of the reply template go whole; `&`, `<` and `>` become entities in that order, so an input already
-   carrying one is escaped again; the C0 controls other than newline and tab are dropped; UTF-8 passes byte for byte. */
+/* RULE-MEMORY-07 (docs/DOMAIN_RULES.md): the words of a transcript or a description are never prompt markup. The reply
+   template's control tokens go whole; `&`, `<` and `>` become entities in that order, so an input already carrying one
+   is escaped again; the C0 controls other than newline and tab are dropped; UTF-8 passes byte for byte. */
 TEST_CASE("brain: untrusted text loses the reply template's control tokens, is escaped once and keeps its words",
           "[brain][prompt][RULE-MEMORY-07]") {
     using namespace std::string_literals;
-    REQUIRE(detail::sanitize("a<start_of_turn>b<end_of_turn>c<tool_call>d<tool_response>e") == "abcde");
+    REQUIRE(
+        detail::sanitize("a<|im_start|>b<|im_end|>c<tools>d</tools>e<tool_call>f</tool_call>g<function>h</function>i"
+                         "<parameter>j</parameter>k<think>l</think>m<|vision_start|>n<|image_pad|>o<|vision_end|>"
+                         "p<|video_pad|>q<|audio_start|>r<|audio_pad|>s<|audio_end|>t") == "abcdefghijklmnopqrst");
     REQUIRE(detail::sanitize("2 < 3 & 4 > 1") == "2 &lt; 3 &amp; 4 &gt; 1");
     REQUIRE(detail::sanitize("&lt;") == "&amp;lt;");
     REQUIRE(detail::sanitize("a\r\x00\x1f b\tc\nd привет"s) == "a b\tc\nd привет");
     /* A near-miss is markup like any other: the removal is of the exact tokens, not of a pattern. */
-    REQUIRE(detail::sanitize("<START_OF_TURN> < tool_call>") == "&lt;START_OF_TURN&gt; &lt; tool_call&gt;");
+    REQUIRE(detail::sanitize("<|IM_START|> < tool_call>") == "&lt;|IM_START|&gt; &lt; tool_call&gt;");
 }
 
 /* The frame is the helper's alone: it opens with the rule, carries the turn's nonce in both of its tags and sanitizes

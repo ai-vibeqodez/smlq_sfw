@@ -21,7 +21,7 @@ schemas, its tool descriptions and its eval cases.
 2. **The data is this repository's contracts, never a real conversation.** A generator builds the SFT set from the
    shipped persona, the fixed prompt lines (the speaker line per standing, the mood guidance), the fence rule, the
    side-call instructions and their schemas, the nine tool descriptions with their parameter schemas, and
-   `tools/evals/cases.jsonl`. One row is a `messages` list the shipped `docker/gemma-chat-template.jinja` renders:
+   `tools/evals/cases.jsonl`. One row is a `messages` list the shipped Qwen4 native template renders:
    a tool case is a `tool_calls` assistant turn followed by a `tool` result turn; a side-call case is its instruction
    plus a burst and the strict-schema answer. The assistant-only mask is on: the loss is taken on the reply alone.
 3. The prompt text is read from one source of truth. A Catch2 case under `app/tests/` writes the manifest
@@ -31,10 +31,9 @@ schemas, its tool descriptions and its eval cases.
 4. `huefy_ml`'s shape is kept and generalized: `max_seq_length` is a config value sized for a full turn (≥ 2,048),
    the export name is `<name>.<quant>.gguf` from the config, the dataset has a held-out split, and the config
    carries the LoRA rank, alpha, epochs, learning rate and quantization.
-5. **The 16 GB budget is stated with numbers before a run.** For the shipped `gemma-3-12b-it-abliterated` the task
-   records the QLoRA fit (4-bit base, bf16 adapters, `adamw_8bit`, batch 1–2 with accumulation) in
-   `tools/train/README.md`. A base model that does not fit — `Qwen4-35B-A3B` at 4 bit is ~18 GB before an adapter —
-   is recorded as not trainable here, and the task stops rather than half-trains.
+5. **The 16 GB budget is stated with numbers before a run.** For the shipped reply model the task records the QLoRA fit
+   (4-bit base, bf16 adapters, `adamw_8bit`, batch 1–2 with accumulation) in `tools/train/README.md`. A base model that
+   does not fit the 16 GB card is recorded as not trainable here, and the task stops rather than half-trains.
 6. **Training starts only on a measured failure.** The baseline is `make eval` in pipeline mode on the base model with
    `--skip-judge`, per category. A LoRA is trained for a category only when that category fails cases the prompt
    does not already explain; no failure, no training — the decision and its numbers go to `docs/EVALS.md` § Model

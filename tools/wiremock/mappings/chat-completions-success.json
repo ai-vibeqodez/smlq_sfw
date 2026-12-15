@@ -24,7 +24,7 @@
         }
       ],
       "created": 1796575314,
-      "model": "/models/gemma-3-12b-it-abliterated.q4_k_m.gguf",
+      "model": "qwen4-35b-a3b",
       "system_fingerprint": "b12375-9d25e0014",
       "object": "chat.completion",
       "usage": {

@@ -56,7 +56,7 @@ TEST_CASE("config: llm accepts ordered provider arrays and keeps a default embed
     auto defaults = parse_config(config_json("llm", ""));
     REQUIRE(defaults);
     REQUIRE(defaults->llm.providers.size() == 1);
-    CHECK(defaults->llm.providers.front().name == "local-gemma");
+    CHECK(defaults->llm.providers.front().name == "local-qwen4");
     REQUIRE(defaults->llm.embedding_providers.size() == 1);
     CHECK(defaults->llm.embedding_providers.front().name == "local-nomic");
 }
@@ -194,13 +194,13 @@ TEST_CASE("config: llm.use_mock is a boolean switch, off by default", "[core][co
     auto off = parse_config(config_json("llm", ""));
     REQUIRE(off);
     CHECK(!off->llm.use_mock);
-    CHECK(off->llm.providers.front().endpoint == "http://llama-server-cpu:6969");
+    CHECK(off->llm.providers.front().endpoint == "http://llama-server-gpu:6969");
     CHECK(off->http_mock.endpoint == "http://http-mock:8080"); /* the Compose service name, by default */
 
     auto on = parse_config(config_json("llm", R"("use_mock":true)"));
     REQUIRE(on);
     CHECK(on->llm.use_mock);
-    CHECK(on->llm.providers.front().endpoint == "http://llama-server-cpu:6969"); /* the real server is still named */
+    CHECK(on->llm.providers.front().endpoint == "http://llama-server-gpu:6969"); /* the real server is still named */
 
     /* A bot run on the host reaches the double through the loopback port the development override publishes. Its
        address is the root section the image and voice features will share, not an llm key. */

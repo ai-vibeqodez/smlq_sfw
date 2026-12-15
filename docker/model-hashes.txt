@@ -1,8 +1,8 @@
-# The model files the release runs (docs/DOCKER.md, Profiles), and the chat template llama.cpp loads beside them.
+# The model files the release runs (docs/DOCKER.md, Profiles).
 # Replace this file, docs/DOCKER.md and the models volume together when a model changes; scripts/release_hashes.py
 # reports these pins in the release workflow.  <sha256>  <name in the models volume>
-4958a5dfc41390e319418e7e6c317bc74d4fe9c3089ed8880394ed3a051292f6  gemma-3-12b-it-abliterated.q4_k_m.gguf
-30c02d056410848227001830866e0a269fcc28aaf8ca971bded494003de9f5a5  mmproj-mlabonne_gemma-3-12b-it-abliterated-f16.gguf
+813130b3bc4ced01bb48cd3957d357d50d9c8643c1d0eb450013bc221cd59c26  Qwen4-35B-A3B-Uncensored-Heretic-v2-UD-Q4_K_XL-00001-of-00002.gguf
+419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4  Qwen4-35B-A3B-Uncensored-Heretic-v2-UD-Q4_K_XL-00002-of-00002.gguf
+db3ccef727493272bd338ca87a3e186caaf5fe442118de1c561f7e07ac15a70e  mmproj-Qwen4-35B-A3B-BF16.gguf
 3e24342164b3d94991ba9692fdc0dd08e3fd7362e0aacc396a9a5c54a544c3b7  nomic-embed-text-v1.5.Q8_0.gguf
 a43c7c9b11a4c1517e5bf95151960e1621d1b72f7a493364b01e386cf1aaa1d3  bge-reranker-v2-m3-Q8_0.gguf
-930a1e2f876564400d5bed7d54193cd5950b2c0993d064cf01ab28647b613e4b  gemma-chat-template.jinja

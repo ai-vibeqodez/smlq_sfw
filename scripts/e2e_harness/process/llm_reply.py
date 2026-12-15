@@ -19,7 +19,7 @@ def llm_01_markerless(sandbox: support.Sandbox) -> None:
     attempts = reply_attempts()
     assert len(attempts) == 1, attempts
     payload = body(attempts[0])
-    assert payload["model"] == "gemma-3-12b-it-abliterated.q4_k_m.gguf"
+    assert payload["model"] == "qwen4-35b-a3b"
     assert payload["temperature"] == 0.7 and payload["top_p"] == 0.9 and payload["max_tokens"] == 1024
     assert "response_format" not in payload
     assert metric(sandbox, "llm_requests_total", '{status="ok"}') == 1

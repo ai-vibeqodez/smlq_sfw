@@ -31,7 +31,7 @@
 namespace aw::smlq_sfw::infra::llm {
 
 struct LlamaDescriberOptions {
-    std::string endpoint; /* base URL, no trailing slash: "http://llama-server-cpu:6969" — the reply server's */
+    std::string endpoint; /* base URL, no trailing slash: "http://llama-server-gpu:6969" — the reply server's */
     std::string
         model; /* what the server was started with, sent as `model`; `media.vision_model`, else the primary chat provider's model */
     /* The describer's instruction. Part of the cache identity, and bounded by the adapter's own reserve. */

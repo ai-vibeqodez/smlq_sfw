@@ -32,9 +32,9 @@ in C++. A spec's `search_text` — the Russian context tags Brain's retrieval in
 model reads a tool's name, description and schema and nothing else.
 
 The server's context is 8,192 tokens ([DOCKER](DOCKER.md#profiles)) and the system prompt is budgeted at 1,200 of them
-([CONFIGURATION](CONFIGURATION.md#keys)). The deployed `docker/gemma-chat-template.jinja` renders exactly this protocol
-— the `<tools>` preamble, an assistant turn's `<tool_call>` blocks and each `role: "tool"` result as `<tool_response>`
-([DOCKER § Profiles](DOCKER.md#profiles)).
+([CONFIGURATION](CONFIGURATION.md#keys)). The deployed Qwen4 model's native GGUF template renders exactly this protocol — the `<tools>` preamble, an
+assistant turn's `<tool_call>` blocks and each `role: "tool"` result as the `tool` role ([DOCKER §
+Profiles](DOCKER.md#profiles)).
 
 ### The static prefix and caching
 
@@ -372,7 +372,7 @@ through the executor's one line, with the trace, the tool and the code. Never th
 ## Seeing: the describer
 
 `infra::llm::LlamaDescriber` answers `core::media::IImageDescriber` against the primary chat provider's server — the
-one llama.cpp instance that loads Gemma 3 and its vision projector, so Seeing adds a requester and no service
+one llama.cpp instance that loads Qwen4 and its vision projector, so Seeing adds a requester and no service
 ([DOCKER § Profiles](DOCKER.md#profiles)). One `POST` to that provider's documented `/v1/chat/completions` whose single
 user turn is two content parts:
 

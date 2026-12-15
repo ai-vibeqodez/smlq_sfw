@@ -22,7 +22,7 @@ count is read from the double's own log; a case whose signals are only the outbo
 - **Assert:**
   - reply: one outbound message, its text the double's plain `message.content`
   - action: `GET http://127.0.0.1:8080/__admin/requests` shows one reply attempt for that turn — the markerless row, no retry
-  - action: that POST carries `model` `gemma-3-12b-it-abliterated.q4_k_m.gguf`, `temperature 0.7`, `top_p 0.9`, `max_tokens 1024`
+  - action: that POST carries `model` `qwen4-35b-a3b`, `temperature 0.7`, `top_p 0.9`, `max_tokens 1024`
   - action: no reply POST carries `response_format` — only the two schema tails do; the reply carries the live tool catalog
   - metrics: `llm_requests_total{status="ok"} += 1`; `tg_messages_sent_total{status="ok"} += 1`
   - trace: the turn's journal holds one `query_rewrite` step and one `model_turn` step, both `status='ok'`

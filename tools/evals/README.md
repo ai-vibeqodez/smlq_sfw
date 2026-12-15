@@ -22,15 +22,14 @@ make eval EVAL_ARGS='--only adversarial-'   # the pipeline-only adversarial case
 
 ## Model candidates
 
-The Gemma baseline and the Qwen4 candidate are compared in the suite's
-[Model candidates](../../docs/EVALS.md#model-candidates) section. Both runs use the full case set in pipeline mode
-with `--skip-judge`. The candidate example is [config.qwen4.json](config.qwen4.json): it extends
-`app/config.base.json`, points at `http://127.0.0.1:8081` with model `qwen4-35b-a3b`, and carries placeholder
-Telegram fields because the headless command validates the config without opening a Telegram session. It is never
-the shipped config.
+The comparison that led to the switch is recorded in the suite's
+[Model candidates](../../docs/EVALS.md#model-candidates) section. The shipped reply model is now Qwen4; the default
+`make eval` uses the shipped config (`app/config.local.json`, `http://127.0.0.1:6969`, `qwen4-35b-a3b`). The Qwen4
+example is [config.qwen4.json](config.qwen4.json): it extends `app/config.base.json`, points at a second server on
+`http://127.0.0.1:8081` with model `qwen4-35b-a3b`, and carries placeholder Telegram fields because the headless
+command validates the config without opening a Telegram session. It is never the shipped config.
 
-The candidate's files are the v2 Heretic files in the sibling `.github/models` checkout; their names, sizes and
-SHA-256 are in that section. Start the pinned CUDA image the shipped Compose uses with the projector and:
+The model files are the v2 Heretic files; their names, sizes and SHA-256 are in that section. Start the pinned CUDA image the shipped Compose uses with the projector and:
 
 ```sh
 /app/llama-server --host 127.0.0.1 --port 8081 \
@@ -44,10 +43,10 @@ SHA-256 are in that section. Start the pinned CUDA image the shipped Compose use
 ```
 
 The suite does not start a server. `--load-mode none` matters: with default mmap the CPU-overridden tensors were
-about 45× slower in the recorded probe. The baseline is the shipped Gemma model, projector and template with the
-Compose flags at the same 8,192-token context. Then run:
+about 45× slower in the recorded probe. The historical baseline was the former Gemma model, projector and template at
+the same 8,192-token context. Then run:
 
 ```sh
-make eval EVAL_ARGS='--skip-judge'                                       # Gemma baseline
-make eval CONFIG=tools/evals/config.qwen4.json EVAL_ARGS='--skip-judge'  # Qwen4 candidate
+make eval EVAL_ARGS='--skip-judge'                                       # the shipped Qwen4
+make eval CONFIG=tools/evals/config.qwen4.json EVAL_ARGS='--skip-judge'  # Qwen4 on the second server (8081)
 ```

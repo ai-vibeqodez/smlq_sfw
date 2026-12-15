@@ -10,7 +10,7 @@ dashboards are on by default. `make help` lists every target; the variables are 
 | The bot runs… | With the real servers | With the WireMock double |
 |---|---|---|
 | **On the host** — `make local` | `make local-models` once per host, then `make local`: the reply server on `127.0.0.1:6969`, the embedding server on `127.0.0.1:6970` and the reranker on `127.0.0.1:6971`, then the host binary. `llm.providers[0].endpoint: http://127.0.0.1:6969`, `llm.embedding_providers[0].endpoint: http://127.0.0.1:6970`, `llm.rerank_endpoint: http://127.0.0.1:6971` | `make local-mock`: the double on `127.0.0.1:8080`. `llm.use_mock: true`, `http_mock.endpoint: http://127.0.0.1:8080` |
-| **In the development container** — `make local-docker` | `make local-models` once per host, then `make local-docker COMPOSE_LLM_BRAIN=cpu` or `gpu` with `COMPOSE_LLM_EMBED` the same; the container waits for its servers' health checks, ComfyUI's included. the first `llm.providers` entry at `http://llama-server-cpu:6969` or `http://llama-server-gpu:6969`, with the first `llm.embedding_providers` entry and `llm.rerank_endpoint` following the same suffix | `make local-docker-mock`; the container waits for the double. `llm.use_mock: true`, with `http_mock.endpoint` at its default `http://http-mock:8080` |
+| **In the development container** — `make local-docker` | `make local-models` once per host, then `make local-docker` (the default reply is gpu and the embedding/reranker cpu; `COMPOSE_LLM_BRAIN` and `COMPOSE_LLM_EMBED` choose the devices); the container waits for its servers' health checks, ComfyUI's included. The base names the default `http://llama-server-gpu:6969` reply, `http://llama-embed-cpu:6969` embedding and `http://llama-rerank-cpu:6969` reranker; a mode file that selects another device overrides the three endpoints with the matching `-cpu`/`-gpu` names | `make local-docker-mock`; the container waits for the double. `llm.use_mock: true`, with `http_mock.endpoint` at its default `http://http-mock:8080` |
 | **In the release image** — `make prod-login` once, then `make prod` | `make prod-models` once per host, then `make prod` (or with the two device variables) — the bot runs beside the servers it names and waits for their health checks, ComfyUI's included. The same `llm.providers` / `llm.embedding_providers` / `llm.rerank_endpoint` as the container | not available: `--mock` exits 2 under a production scenario — the double never reaches a production graph |
 
 Every mode has its own override over `config.base.json`, and each target passes its own as `--config`: a container
@@ -55,8 +55,9 @@ The production target is the whole graph — the bot, the three servers it names
 
 ```bash
 cp app/config.prod.json.example app/config.prod.json  # telegram credentials; the file names the device's servers
-make prod                                         # cpu reply + cpu embedding + cpu reranker
-make prod COMPOSE_LLM_BRAIN=gpu COMPOSE_LLM_EMBED=gpu
+make prod                                         # gpu reply + cpu embedding + cpu reranker
+make prod COMPOSE_LLM_EMBED=gpu                   # the embedding and reranker on CUDA too
+make prod COMPOSE_LLM_BRAIN=cpu                   # the CPU reply profile (needs the model in host RAM)
 make prod COMPOSE_LLM_OBS=0                       # the bot and its servers alone
 ```
 
@@ -67,7 +68,7 @@ The bot waits for its servers' health checks (the fragments under `docker/profil
 ComfyUI and Piper), so its first replies do not fall back and its first picture request finds the image server up.
 The first `llm.providers` entry, the first `llm.embedding_providers` entry and `llm.rerank_endpoint` in `config.prod.json` must name the servers
 `COMPOSE_LLM_BRAIN` / `COMPOSE_LLM_EMBED` start — the CPU and GPU servers have two names each, so one file cannot
-address both; the base the template extends names the CPU trio. `make prod-down` stops every service of every profile (a plain `docker compose down` leaves the
+address both; the base names the default GPU reply and CPU embedding/reranking, and the mode file overrides the device names. `make prod-down` stops every service of every profile (a plain `docker compose down` leaves the
 profiled servers running); `make prod-logs [COMPOSE_SERVICE=<name>]` follows a container's logs; `make prod-shell`
 opens a bash in the bot container; `make prod-config` renders the merged production model without starting anything,
 and `make prod-models` fills the models volume. The WireMock double is local only: `--mock` is refused under
@@ -76,16 +77,16 @@ and `make prod-models` fills the models volume. The WireMock double is local onl
 ## Replacing a model
 
 The model files are outside the image and live in the `models` volume. A replacement is an explicit deployment, never a
-hot swap inside the process. Put the new GGUF files (and, if changed, `gemma-chat-template.jinja`) in `data/llm`, check
+hot swap inside the process. Put the new GGUF files (the reply shards and their projector included) in `data/llm`, check
 their bytes against the manifest, load them into the volume, and restart the servers:
 
 ```bash
-sha256sum data/llm/*.gguf docker/gemma-chat-template.jinja   # compare with docker/model-hashes.txt
+sha256sum data/llm/*.gguf   # compare with docker/model-hashes.txt
 make prod-models
-make prod-down && make prod                                    # add the COMPOSE_LLM_* choices if they are not cpu/cpu
+make prod-down && make prod                                    # the default is gpu reply, cpu embedding and reranker
 ```
 
-`make prod-models` prints the hashes it sees in the volume and loads the template too. `make prod-down` followed by
+`make prod-models` prints the hashes it sees in the volume. `make prod-down` followed by
 `make prod` restarts the bot and the three selected servers; the first completion after the restart moves
 `llm_health_last_ok_timestamp_seconds` and `/ready` becomes `200`. `llm_requests_total{status="ok"}` rising without
 `unavailable`, `timeout` or `invalid_response` is the confirmation that the new files load and answer. A server that

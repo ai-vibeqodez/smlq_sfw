@@ -155,7 +155,7 @@ smoke: build
 	@$(PYTHON) scripts/smoke.py $(SMLQ_BIN) $(VERSION)
 
 # ── Local Compose ──
-# The three ways to run it. COMPOSE_LLM_BRAIN / COMPOSE_LLM_EMBED pick each server's device (cpu by default; the
+# The three ways to run it. COMPOSE_LLM_BRAIN / COMPOSE_LLM_EMBED pick each server's device (reply gpu, embedding cpu by default; the
 # reranker follows the embedding server) and COMPOSE_LLM_OBS=1 (the default) adds Prometheus + Grafana. The servers of
 # a run that is not the double's are the three model servers, ComfyUI, which the image generator calls, and Piper,
 # which the speech client calls. The scenarios and their files: DOCKER, Compose services; the helpers below the entry
@@ -217,7 +217,7 @@ local-shell:
 local-config:
 	$(LOCAL_COMPOSE) config
 
-# Load the GGUFs and the chat template into the `models` volume — once per host, through the Docker API (tar over
+# Load the GGUFs and their projector into the `models` volume — once per host, through the Docker API (tar over
 # stdin), not a bind: the daemon resolves binds against its own filesystem and cannot see a checkout on a network
 # share (LOCAL, One service alone). Verify the hashes it prints against DOCKER, Profiles. One volume serves every
 # scenario (the project name is the same), so prod-models is this recipe too.
@@ -227,6 +227,4 @@ local-models:
 	@ls "$(COMPOSE_MODELS_SRC)"/*.gguf >/dev/null 2>&1 || { echo "no .gguf in $(COMPOSE_MODELS_SRC)"; exit 2; }
 	tar -C "$(COMPOSE_MODELS_SRC)" -cf - -- *.gguf | docker run --rm -i -v $(COMPOSE_PROJECT)_models:/m alpine:3.21 sh -c \
 		'tar -xf - -C /m && cd /m && sha256sum *.gguf'
-	tar -C docker -cf - -- gemma-chat-template.jinja | docker run --rm -i -v $(COMPOSE_PROJECT)_models:/m alpine:3.21 \
-		sh -c 'tar -xf - -C /m'
 	@echo "loaded into $(COMPOSE_PROJECT)_models; compare hashes with docs/DOCKER.md, then restart the servers"
