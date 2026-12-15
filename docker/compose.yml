@@ -204,6 +204,9 @@ services:
     runtime: nvidia
     environment:
       NVIDIA_VISIBLE_DEVICES: ${NVIDIA_VISIBLE_DEVICES:-all}
+      # DynamicVRAM's default host buffer pins the Krea 2 weights in RAM; beside Qwen4 on a 32 GB host the read
+      # fails with ENOMEM before the first step. Reading file slices straight to VRAM avoids that host copy.
+      CLI_ARGS: --disable-pinned-memory
     deploy:
       resources:
         reservations:

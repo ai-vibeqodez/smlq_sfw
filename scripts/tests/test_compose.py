@@ -441,6 +441,12 @@ class ScenarioFileTests(unittest.TestCase):
             self.assertNotIn(":/root\n", body, name)
             self.assertNotIn(":/workspace\n", body, name)
 
+    def test_comfyui_does_not_pin_the_weights_in_host_ram(self) -> None:
+        """DynamicVRAM's default host buffer pins the Krea 2 weights; beside Qwen4 the read fails with ENOMEM, so
+        the image is told not to pin."""
+        body = (compose.ROOT / "docker" / "compose.yml").read_text(encoding="utf-8")
+        self.assertIn("CLI_ARGS: --disable-pinned-memory", body)
+
     def test_piper_is_waited_for_by_its_fragment_alone_and_published_on_loopback_under_local(self) -> None:
         """`depends_on` lives in the fragments and nowhere else, Piper's in its own file; and the local files are the
         only ones that publish its Wyoming port — the host-run bot's `voice.endpoint` names 127.0.0.1:10200."""

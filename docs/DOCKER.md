@@ -71,7 +71,10 @@ The image owns and unpacks its ComfyUI code, so only data persists: the named `c
 `/root/ComfyUI/models` and `comfyui-custom-nodes` at `/root/ComfyUI/custom_nodes`; under `local` those are
 `./tools/ComfyUI/ComfyUI-Shared/models` and `./tools/ComfyUI/ComfyUI-Shared/custom_nodes`. Krea 2's files go into
 `models/diffusion_models`, `models/text_encoders`, `models/vae` and `models/loras`; `portrait_v1` needs no custom node.
-The API is unauthenticated on the Compose network; host binding is loopback-only.
+The API is unauthenticated on the Compose network; host binding is loopback-only. The service starts ComfyUI with
+`--disable-pinned-memory`: DynamicVRAM otherwise builds a host buffer that pins the Krea 2 weights in RAM, and on a
+host that also holds Qwen4 the first render fails with `HostBuffer.read_file_slice` (ENOMEM); reading file slices
+straight to VRAM avoids the host copy, at some cost in load speed.
 
 The generator's templates are not ComfyUI's workspace: they are the `<name>.json` files under `image.workflow_dir`, in
 ComfyUI's API format and under the contract of [LLM § Drawing: the image generator](LLM.md#drawing-the-image-generator).
