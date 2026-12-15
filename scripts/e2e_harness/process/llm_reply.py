@@ -25,6 +25,7 @@ def llm_01_markerless(sandbox: support.Sandbox) -> None:
     assert metric(sandbox, "llm_requests_total", '{status="ok"}') == 1
     assert metric(sandbox, "tg_messages_sent_total", '{status="ok"}') == 1
     assert wait_trace(sandbox, "model_turn") == ["ok"]
+    assert wait_trace(sandbox, "query_rewrite") == ["ok"]
     logs = wait_log(sandbox, "brain: llm reply")
     assert "llm: completion ok" in logs
 

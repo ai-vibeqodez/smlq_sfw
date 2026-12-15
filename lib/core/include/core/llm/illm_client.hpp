@@ -10,6 +10,7 @@
 
 #include "core/error.hpp"
 #include "core/tools/tool.hpp"
+#include "core/trace/turn_trace.hpp"
 #include "core/types.hpp"
 
 #include <aw/tpl/threading/cancellation_token.hpp>
@@ -62,6 +63,9 @@ struct GenerateRequest {
     TraceId trace_id;
     std::vector<ChatMessage> messages;
     ResponseSchema response_schema = ResponseSchema::reply;
+    /* The journal node this generation is; unset derives it from `response_schema`. Recall's query rewrite is a
+       plain-text call that is not the reply, so it names `query_rewrite` here. */
+    std::optional<core::TurnStepKind> step_kind;
     std::optional<GenerateBound> bound;
     /* The tools the model may call on this request: the exposed catalog `brain::ToolRunner` reads from
        `core::IToolExecutor::list_tools`. Empty means no tool turn is possible; with tools the request carries no

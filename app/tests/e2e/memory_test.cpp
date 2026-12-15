@@ -116,9 +116,9 @@ TEST_CASE("E2E-MEMORY-07 — The prompt window is the newest 24 messages, oldest
         REQUIRE(sqlite3_exec(db, statement.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK);
     }
     channel.inject(e2e::E2eChannel::message(e2e::kChat, e2e::kHusband, "свежее", 2007, e2e::kServerTime + 1000));
-    REQUIRE(e2e::wait_until([&] { return !graph.model()->recorded().empty(); }));
+    REQUIRE(e2e::wait_until([&] { return !e2e::reply_requests(*graph.model()).empty(); }));
     for (const auto& line : graph.channel().log().lines())
         if (line.contains("brain: prompt")) UNSCOPED_INFO(line);
     CHECK(graph.channel().log().line_containing(spdlog::level::debug, "messages=26 selected=25").size() > 0);
-    CHECK(graph.model()->recorded().front().messages.size() == 26);
+    CHECK(e2e::reply_requests(*graph.model()).front().messages.size() == 26);
 }

@@ -25,7 +25,7 @@ count is read from the double's own log; a case whose signals are only the outbo
   - action: that POST carries `model` `gemma-3-12b-it-abliterated.q4_k_m.gguf`, `temperature 0.7`, `top_p 0.9`, `max_tokens 1024`
   - action: no reply POST carries `response_format` — only the two schema tails do; the reply carries the live tool catalog
   - metrics: `llm_requests_total{status="ok"} += 1`; `tg_messages_sent_total{status="ok"} += 1`
-  - trace: the turn's journal holds one `model_turn` step with `status='ok'`
+  - trace: the turn's journal holds one `query_rewrite` step and one `model_turn` step, both `status='ok'`
   - log: one `llm: completion ok` at `Debug` and one `brain: llm reply` at `Info`
 
 ### E2E-LLM-02 — LLM_TEST_UNAVAILABLE: a connection reset, both retries, then the fallback

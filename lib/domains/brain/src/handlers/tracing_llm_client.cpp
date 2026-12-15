@@ -58,7 +58,7 @@ public:
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<core::llm::GenerateResponse, core::Error>>
     generate(core::llm::GenerateRequest request, aw::tpl::threading::CancellationToken cancel) override {
         const core::TraceId trace = request.trace_id;
-        const core::TurnStepKind kind = kind_of(request.response_schema);
+        const core::TurnStepKind kind = request.step_kind.value_or(kind_of(request.response_schema));
         const auto started = clock_();
         try {
             auto result = co_await inner_->generate(std::move(request), cancel);
@@ -78,13 +78,14 @@ public:
     generate_streaming(core::llm::GenerateRequest request, aw::tpl::threading::CancellationToken cancel,
                        core::llm::delta_fn on_delta) override {
         const core::TraceId trace = request.trace_id;
+        const core::TurnStepKind kind = request.step_kind.value_or(core::TurnStepKind::model_turn);
         const auto started = clock_();
         try {
             auto result = co_await inner_->generate_streaming(std::move(request), cancel, std::move(on_delta));
-            record(trace, core::TurnStepKind::model_turn, 0, 0, result ? nullptr : &result.error(), started);
+            record(trace, kind, 0, 0, result ? nullptr : &result.error(), started);
             co_return std::move(result);
         } catch (const aw::tpl::OperationCanceledException&) {
-            cancelled(trace, core::TurnStepKind::model_turn, started);
+            cancelled(trace, kind, started);
             throw;
         }
     }

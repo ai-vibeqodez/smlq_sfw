@@ -162,6 +162,23 @@ TEST_CASE("brain: a traced failure carries the schema's status", "[brain][trace]
     REQUIRE(writer->steps.at(0).tokens_out == 0);
 }
 
+/* A plain-text call that is not the reply names its own node: recall's query rewrite is `query_rewrite`, not a second
+   `model_turn` beside the reply. */
+TEST_CASE("brain: a request's own step kind is recorded instead of the schema's", "[brain][trace]") {
+    auto inner = std::make_shared<ScriptedLlm>();
+    auto writer = std::make_shared<RecordingWriter>();
+    auto traced = brain::trace_llm_client(inner, writer, StepClock{});
+    const auto trace = core::SequentialTraceIdSource::for_index(4);
+    auto request = request_for(trace, cllm::ResponseSchema::reply);
+    request.step_kind = core::TurnStepKind::query_rewrite;
+
+    const auto result = traced->generate(std::move(request), aw::tpl::threading::CancellationToken{}).result();
+    REQUIRE(result.has_value());
+    REQUIRE(writer->steps.size() == 1);
+    CHECK(writer->steps.at(0).kind == core::TurnStepKind::query_rewrite);
+    CHECK(writer->steps.at(0).status == core::TurnStepStatus::ok);
+}
+
 /* A stream is the inner client's to make — the decorator forwards, never the buffered `generate` — and it is one
    `model_turn` step like any reply, with no token counts: the stream's contract carries the text and nothing else. */
 TEST_CASE("brain: a traced stream is forwarded and recorded as one step with no counts", "[brain][trace]") {

@@ -113,7 +113,7 @@ TEST_CASE("E2E-ATTITUDE-01 — The husband's chat says so, and no standing propo
     channel.settle();
     deliver(graph, kHusbandChat, e2e::kHusband, "привет", 2001, 1);
 
-    const auto replies = requests(*graph.model(), cllm::ResponseSchema::reply);
+    const auto replies = e2e::reply_requests(*graph.model());
     REQUIRE(replies.size() == 1);
     const auto& prompt = replies.front().messages.front().content;
     CHECK(prompt.contains("Кто говорит: твой муж."));
@@ -160,7 +160,7 @@ TEST_CASE("E2E-ATTITUDE-02 — A first exchange still reads a stranger, and his 
 
     /* The next reply's own read: still a stranger, and the line says who is speaking. */
     deliver(graph, kContactChat, e2e::kContact, "привет", 3002, 2);
-    const auto replied = requests(*graph.model(), cllm::ResponseSchema::reply);
+    const auto replied = e2e::reply_requests(*graph.model());
     REQUIRE(replied.size() == 2);
     CHECK(replied.at(1).messages.front().content.contains("Кто говорит: не муж."));
     CHECK(replied.at(1).messages.front().content.contains("незнакомец"));

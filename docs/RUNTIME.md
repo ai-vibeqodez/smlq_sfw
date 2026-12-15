@@ -88,10 +88,11 @@ A non-zero exit allows Compose restart policies and supervisors to take over.
 
 Every message carries a 16-char hex `trace_id`, carried through the Event Bus. Every LLM generation of a turn is one row
 in `turn_traces`, in the same SQLite file as the conversation, keyed by the
-turn's `trace_id`. The row is metadata only: `step_index`, `node_name` (`model_turn`, `facts_extract`, `mood_proposal`
-today; `query_rewrite`, `tool_exec` and `confirm_interrupt` arrive with their phases), `tokens_in`, `tokens_out`,
-`latency_ms`, `tool_calls` (the names the model asked for, comma-separated), `status` (`ok`, `error`, `timeout`,
-`fallback`) and `created_at`. There is no column — and no log line — for a message, a reply, a prompt, a tool argument
+turn's `trace_id`. The row is metadata only: `step_index`, `node_name` (`query_rewrite`, `model_turn`, `facts_extract`,
+`mood_proposal` and `attitude_proposal` today; `tool_exec` and `confirm_interrupt` arrive with their phases),
+`tokens_in`, `tokens_out`, `latency_ms`, `tool_calls` (the names the model asked for, comma-separated), `status`
+(`ok`, `error`, `timeout`, `fallback`) and `created_at`. There is no column — and no log line — for a message, a reply,
+a prompt, a tool argument
 or a tool result; a field that cannot hold content cannot leak it.
 
 The composition root wraps the one `ILLMClient` in `brain::TracingLlmClient`, so every generation the reply handler

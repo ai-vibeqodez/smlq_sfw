@@ -174,6 +174,7 @@ TurnPipeline::rewrite_recall_query(core::TraceId trace, core::ChatId chat_id, st
     }
     core::llm::GenerateRequest request;
     request.trace_id = trace;
+    request.step_kind = core::TurnStepKind::query_rewrite;
     request.bound = core::llm::GenerateBound{kRewriteTimeout, 0};
     request.messages = detail::prefixed_side_call(persona, kQueryRewriteInstruction);
     request.messages.push_back({.role = "user", .content = std::string{query}, .tool_calls = {}, .tool_call_id = {}});

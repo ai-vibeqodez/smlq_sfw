@@ -32,6 +32,11 @@ namespace e2e {
 namespace brain = aw::smlq_sfw::brain;
 namespace core = aw::smlq_sfw::core;
 
+/* The recall query rewrite is a plain completion too: its instruction sits second instead of the reply's prompt. */
+[[nodiscard]] inline bool is_recall_rewrite(const cllm::GenerateRequest& request) {
+    return request.messages.size() > 1 && request.messages.at(1).content.starts_with("Перепиши последнюю строку");
+}
+
 /* The model the graph script writes: replies, an empty facts answer, a neutral mood delta and a neutral standing
    delta by schema, and a one-dimensional embedding. Every request is kept, so a prompt case asserts what the model was
    told; the standing's answer is a case's to set, because the caps it meets are what that case pins. */
@@ -68,8 +73,7 @@ struct E2eModel final : cllm::ILLMClient {
         case cllm::ResponseSchema::reply:
             /* A recall-rewrite request is a plain completion too: an empty answer makes it fall back to the raw
                query, so a case that is not about the rewrite keeps the query it always embedded. */
-            if (request.messages.size() > 1 &&
-                request.messages.at(1).content.starts_with("Перепиши последнюю строку")) {
+            if (is_recall_rewrite(request)) {
                 response.reply = rewrite_reply;
             } else {
                 response.reply = reply;
@@ -102,6 +106,15 @@ struct E2eModel final : cllm::ILLMClient {
         return requests;
     }
 };
+
+/* The reply completions alone, not the recall rewrite that also carries the reply schema. */
+[[nodiscard]] inline std::vector<cllm::GenerateRequest> reply_requests(const E2eModel& model) {
+    std::vector<cllm::GenerateRequest> chosen;
+    for (const auto& request : model.recorded())
+        if (request.response_schema == cllm::ResponseSchema::reply && !is_recall_rewrite(request))
+            chosen.push_back(request);
+    return chosen;
+}
 
 /* The channel, the real store and writer, the scripted model and the production Orchestrator over deterministic time.
    A turn flows channel -> bus -> TurnIntake -> turn handler -> pipeline -> SendMessageCommand -> the fake channel's
