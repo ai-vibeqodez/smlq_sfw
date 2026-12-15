@@ -1,5 +1,5 @@
 {
-    "extends": "config.local.json.example",
+    "extends": "config.base.json",
     "llm": {
         "providers": [
             {
@@ -19,10 +19,29 @@
         "rerank_endpoint": "http://127.0.0.1:6971",
         "min_timeout_sec": 90
     },
+    "http_mock": {
+        "endpoint": "http://127.0.0.1:8080"
+    },
     "image": {
         "endpoint": "http://127.0.0.1:6972/comfyui",
         "workflow_dir": "tools/ComfyUI/ComfyUI-Shared/workflows",
         "output_dir": "data/user",
         "submit_timeout_sec": 60
+    },
+    "voice": {
+        "endpoint": "tcp://127.0.0.1:10200",
+        "cache_dir": "data/tts-cache"
+    },
+    "storage": {
+        "path": "data/state.sqlite3"
+    },
+    "telegram": {
+        "api_id": 0,
+        "api_hash": "YOUR_API_HASH",
+        "phone": "",
+        "tdlib_db_path": "data/tdlib_db",
+        "tdlib_db_key": "",
+        "husband_user_id": 0,
+        "proxy": ""
     }
 }

@@ -10,6 +10,7 @@ overrides only what differs, credentials included. Copy the mode's tracked templ
 | Target | File | Template |
 |---|---|---|
 | `make local`, `make local-run` | `app/config.local.json` | `app/config.local.json.example` |
+| `make local-swap` | `app/config.local-swap.json` | `app/config.local-swap.json.example` |
 | `make local-docker` | `app/config.local-docker.json` | `app/config.local-docker.json.example` |
 | `make local-mock` | `app/config.local-wiremock.json` | `app/config.local-wiremock.json.example` |
 | `make local-docker-mock` | `app/config.local-docker-wiremock.json` | `app/config.local-docker-wiremock.json.example` |

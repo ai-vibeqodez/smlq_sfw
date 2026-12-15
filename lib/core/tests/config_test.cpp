@@ -366,8 +366,8 @@ TEST_CASE("config: a malformed tdlib_db_key is rejected by name without echoing 
 TEST_CASE("config: every mode example is rejected by name without echoing the placeholder", "[core][config]") {
     const auto root = std::filesystem::path(SMLQ_SFW_ROOT);
     constexpr auto examples =
-        std::to_array<const char*>({"app/config.local.json.example", "app/config.local-docker.json.example",
-                                    "app/config.local-wiremock.json.example",
+        std::to_array<const char*>({"app/config.local.json.example", "app/config.local-swap.json.example",
+                                    "app/config.local-docker.json.example", "app/config.local-wiremock.json.example",
                                     "app/config.local-docker-wiremock.json.example", "app/config.prod.json.example"});
     for (const char* example : examples) {
         INFO(example);
