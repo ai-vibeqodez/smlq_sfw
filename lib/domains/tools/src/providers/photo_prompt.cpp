@@ -28,7 +28,8 @@ using nlohmann::json;
 /* The two calls' bounds: the reply's deadline with one retry for the engineering — two prompt fields can need the
    reply's whole reserve — and a short one for a two-field verdict; each reserve is what its answer needs. */
 constexpr llm::GenerateBound kEngineerBound{std::chrono::milliseconds{45'000}, 1, 1024};
-constexpr llm::GenerateBound kVerdictBound{std::chrono::milliseconds{20'000}, 1, 64};
+/* A rejection's fix may run to the schema's 600 characters; 64 tokens cut the verdict before its JSON closed. */
+constexpr llm::GenerateBound kVerdictBound{std::chrono::milliseconds{20'000}, 1, 256};
 
 /* The most each half of the answer is kept at, in code points: the generator's own bound on a prompt. A model that
    wrote past it is cut, at a code point boundary, rather than refused a picture. */

@@ -529,7 +529,7 @@ is the reply's 45 s with one retry and 1,024 tokens.
 **The picture, the description, the verdict.** The picture is generated from `portrait_v1`, the one template this build
 asks for, with a seed of the client's own per attempt; it is described once under the tool's instruction — an inventory
 in the specification's terms, the sides as the viewer sees them, which is what the verdict reads against the mirroring
-rules — and a second side call, the `photo_verdict` schema (20 s, one retry, 64 tokens), judges the description against
+rules — and a second side call, the `photo_verdict` schema (20 s, one retry, 256 tokens), judges the description against
 the brief and the request. An accepted picture is the one delivered: one `SendPhotoCommand` with the generator's path and
 no caption
 ([EVENT_FLOW § 4. The channel executes the reply](EVENT_FLOW.md#4-the-channel-executes-the-reply)). A rejected one

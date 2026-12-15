@@ -205,6 +205,10 @@ TEST_CASE("tools: the husband's photo request is engineered, generated, judged a
     REQUIRE_FALSE(engineering_text.contains("THE PREVIOUS PICTURE"));
     const auto& judged = h.llm->generations.at(1);
     REQUIRE(judged.response_schema == llm::ResponseSchema::photo_verdict);
+    REQUIRE(judged.bound.has_value());
+    const auto verdict_bound = judged.bound.value_or(llm::GenerateBound{});
+    REQUIRE(verdict_bound.max_tokens == 256);
+    REQUIRE(verdict_bound.retries == 1);
     REQUIRE(judged.messages.at(1).content.contains(h.spec->brief));
     REQUIRE(judged.messages.at(1).content.contains("A woman in her twenties"));
 
