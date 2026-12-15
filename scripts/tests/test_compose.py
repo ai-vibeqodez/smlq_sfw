@@ -39,6 +39,8 @@ PINNED = {
     "llama-embed-gpu": "ghcr.io/ggml-org/llama.cpp:server-cuda-v1.1.1",
     "llama-rerank-cpu": "ghcr.io/ggml-org/llama.cpp:server-v1.1.1",
     "llama-rerank-gpu": "ghcr.io/ggml-org/llama.cpp:server-cuda-v1.1.1",
+    "llama-swap": "smlq_llama_swap:dev",
+    "gpu-gate": "smlq_gpu_gate:dev",
 }
 ROOT_ARG = f"--project-directory={compose.ROOT}"
 
@@ -128,6 +130,22 @@ class ArgvTests(unittest.TestCase):
         # '*' already covers the observability services; a second flag would be redundant.
         self.assertEqual(compose.compose_argv("prod", "", "", False, profiles_all=True, rest=["down"], obs=True)[-3:],
                          ["--profile", "*", "down"])
+
+
+    def test_swap_selects_the_dev_broker_and_gate_without_the_server_profiles(self) -> None:
+        argv = compose.compose_argv("local", "", "", False, False, ["up", "-d"], swap=True)
+        self.assertEqual(argv[-10:], ["--profile", "swap", "--profile", "embed-cpu", "--profile", "rerank-cpu",
+                                      "--profile", "tts", "up", "-d"])
+        self.assertIn("docker/profiles/embed-cpu.yml", argv)
+        self.assertIn("docker/profiles/rerank-cpu.yml", argv)
+        self.assertIn("docker/profiles/tts.yml", argv)
+        self.assertNotIn("docker/profiles/brain-gpu.yml", argv)
+        self.assertNotIn("docker/profiles/comfy.yml", argv)
+
+    def test_swap_is_local_only(self) -> None:
+        for scenario in ("prod", "base"):
+            with self.subTest(scenario=scenario), self.assertRaises(SystemExit):
+                compose.compose_argv(scenario, "", "", False, False, ["up"], swap=True)
 
 
 class ChoiceTests(unittest.TestCase):
@@ -354,6 +372,22 @@ class CheckTests(unittest.TestCase):
         with patch.object(compose, "render", render), contextlib.redirect_stderr(io.StringIO()) as err:
             self.assertEqual(compose.check(), 1)
         self.assertIn(f"{compose.COMFY} declares depends_on", err.getvalue())
+
+
+    def test_the_swap_profile_is_checked_when_asked(self) -> None:
+        calls: list[tuple[str, str, str, bool, bool]] = []
+
+        def render(scenario: str, brain: str, embed: str, mock: bool, swap: bool = False) -> tuple[int, dict]:
+            calls.append((scenario, brain, embed, mock, swap))
+            if swap:
+                return 0, model({"llama-embed-cpu": "service_healthy",
+                                 "llama-rerank-cpu": "service_healthy",
+                                 "tts": "service_healthy"}, include_mock=False)
+            return self.conforming(scenario, brain, embed, mock)
+
+        with patch.object(compose, "render", render), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(compose.check(include_swap=True), 0)
+        self.assertIn(("local", "", "", False, True), calls)
 
 
 class PinnedTests(unittest.TestCase):

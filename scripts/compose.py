@@ -85,14 +85,20 @@ def effective_scenario(scenario: str, mock: bool) -> str:
 
 
 def compose_argv(scenario: str, brain: str, embed: str, mock: bool, profiles_all: bool, rest: list[str],
-                 obs: bool = False) -> list[str]:
+                 obs: bool = False, swap: bool = False) -> list[str]:
     """The full `docker compose` argument vector for one invocation."""
     scenario = effective_scenario(scenario, mock)
+    if swap and (scenario != "local" or mock):
+        raise SystemExit("ERROR: --swap is local only and runs no model-server profiles")
     argv = ["docker", "compose", f"--project-directory={ROOT}", "-f", f"{COMPOSE_DIR}/compose.yml"]
     for filename in SCENARIO_FILES[scenario]:
         argv += ["-f", f"{COMPOSE_DIR}/{filename}"]
     if mock:
         argv += ["-f", f"{COMPOSE_DIR}/profiles/mock.yml"]
+    elif swap:
+        # The broker owns qwen and ComfyUI; only the CPU embed/rerank servers and Piper are fragments of this run.
+        argv += ["-f", f"{COMPOSE_DIR}/profiles/embed-cpu.yml", "-f", f"{COMPOSE_DIR}/profiles/rerank-cpu.yml",
+                 "-f", f"{COMPOSE_DIR}/profiles/tts.yml"]
     elif brain and embed:
         argv += ["-f", f"{COMPOSE_DIR}/profiles/brain-{brain}.yml", "-f", f"{COMPOSE_DIR}/profiles/embed-{embed}.yml",
                  "-f", f"{COMPOSE_DIR}/profiles/rerank-{embed}.yml", "-f", f"{COMPOSE_DIR}/profiles/comfy.yml",
@@ -102,6 +108,10 @@ def compose_argv(scenario: str, brain: str, embed: str, mock: bool, profiles_all
     # one so the vector's shape never depends on the variables (the tests assert on it).
     if profiles_all:
         profiles = ["*"]
+    elif swap:
+        profiles = ["swap", "embed-cpu", "rerank-cpu", TTS]
+        if obs:
+            profiles += [OBS_PROFILE]
     else:
         profiles = ["integration"] if mock else (
             [f"brain-{brain}", f"embed-{embed}", f"rerank-{embed}", COMFY, TTS] if brain and embed else [])
@@ -114,13 +124,13 @@ def compose_argv(scenario: str, brain: str, embed: str, mock: bool, profiles_all
     return argv + rest
 
 
-def render(scenario: str, brain: str, embed: str, mock: bool) -> tuple[int, dict]:
+def render(scenario: str, brain: str, embed: str, mock: bool, swap: bool = False) -> tuple[int, dict]:
     """`config --format json` of one combination: its exit status and the model ({} when docker failed).
 
     Every profile is on: a render lists only the services its profiles select, so comparing a bare render
     (profiled services absent) with an overlay one (its servers present) would report the profile as a
     difference. With all profiles on, the only thing that varies between the renders is the -f files."""
-    argv = compose_argv(scenario, brain, embed, mock, profiles_all=True, rest=["config", "--format", "json"])
+    argv = compose_argv(scenario, brain, embed, mock, profiles_all=True, rest=["config", "--format", "json"], swap=swap)
     try:
         proc = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
     except OSError as error:
@@ -139,7 +149,7 @@ def pinned(image: str) -> bool:
     return ("@" in image or ":" in tag) and not tag.endswith(":latest")
 
 
-def check() -> int:
+def check(include_swap: bool = False) -> int:
     failures: list[str] = []
     base_services: set[str] | None = None
     for combination in CHECK_COMBINATIONS:
@@ -187,6 +197,27 @@ def check() -> int:
                         RERANK_SERVER[embed]: "service_healthy", COMFY: "service_healthy", TTS: "service_healthy"}
         if depends != expected:
             failures.append(f"{label}: {BOT} depends_on {json.dumps(depends, sort_keys=True)}, expected {json.dumps(expected, sort_keys=True)}")
+    if include_swap:
+        label = "scenario=local swap=yes"
+        status, model = render("local", "", "", False, swap=True)
+        if status:
+            failures.append(f"{label}: `config` exited with status {status}")
+        else:
+            services = model.get("services", {})
+            if base_services is not None and set(services) != base_services:
+                failures.append(f"{label}: services {sorted(set(services) ^ base_services)} differ from compose.yml")
+            for name, service in sorted(services.items()):
+                image = service.get("image", "")
+                if not image or not pinned(image):
+                    failures.append(f"{label}: {name} image {image!r} is not pinned by digest or a tag other than latest")
+                health = service.get("healthcheck")
+                if not isinstance(health, dict) or not health.get("test") or health.get("disable", False):
+                    failures.append(f"{label}: {name} has no healthcheck")
+            depends = {name: spec.get("condition") for name, spec in services.get(BOT, {}).get("depends_on", {}).items()}
+            expected = {EMBED_SERVER["cpu"]: "service_healthy", RERANK_SERVER["cpu"]: "service_healthy",
+                        TTS: "service_healthy"}
+            if depends != expected:
+                failures.append(f"{label}: {BOT} depends_on {json.dumps(depends, sort_keys=True)}, expected {json.dumps(expected, sort_keys=True)}")
     if failures:
         for line in failures:
             print(f"ERROR: {line}", file=sys.stderr)
@@ -196,7 +227,8 @@ def check() -> int:
 
 
 def run(args: argparse.Namespace, rest: list[str]) -> int:
-    argv = compose_argv(args.scenario, args.brain, args.embed, args.mock, args.profiles_all, rest, obs=args.obs)
+    argv = compose_argv(args.scenario, args.brain, args.embed, args.mock, args.profiles_all, rest, obs=args.obs,
+                        swap=getattr(args, "swap", False))
     try:
         return subprocess.run(argv, cwd=ROOT).returncode
     except FileNotFoundError:
@@ -212,20 +244,26 @@ def main() -> int:
     runner.add_argument("--brain", default="", help="COMPOSE_LLM_BRAIN=<cpu|gpu>: the reply server the bot waits for")
     runner.add_argument("--embed", default="", help="COMPOSE_LLM_EMBED=<cpu|gpu>: the embedding server the bot waits for")
     runner.add_argument("--mock", action="store_true", help="the WireMock double instead of the model servers (local only)")
+    runner.add_argument("--swap", action="store_true", help="dev GPU swap: qwen/ComfyUI through llama-swap and gpu-gate")
     runner.add_argument("--profiles-all", action="store_true", help="--profile '*' instead of the chosen profiles: a command that must reach every service")
     runner.add_argument("--obs", action="store_true", help="COMPOSE_LLM_OBS=1: add the observability profile (Prometheus + Grafana)")
     # REMAINDER, never parsed: `up -d`, `logs -f`, `exec … bash` carry docker compose's own flags, and argparse
     # would reject them as its own — or read a `-d` meant for compose. Every option goes before the subcommand.
     runner.add_argument("rest", nargs=argparse.REMAINDER, help="the compose subcommand and its arguments")
-    commands.add_parser("check", help="render every combination and assert the rules; make ci-docker-check")
+    checker = commands.add_parser("check", help="render every combination and assert the rules; make ci-docker-check")
+    checker.add_argument("--swap", action="store_true", help="also render and check the local swap profile")
     args = parser.parse_args()
     if args.command == "check":
-        return check()
+        return check(include_swap=args.swap)
     args.brain = choice(args.brain, LLM_CHOICES, "COMPOSE_LLM_BRAIN")
     args.embed = choice(args.embed, LLM_CHOICES, "COMPOSE_LLM_EMBED")
     if args.mock:
         if args.brain or args.embed:
             print("ERROR: --mock runs no model server: leave COMPOSE_LLM_BRAIN/COMPOSE_LLM_EMBED unset", file=sys.stderr)
+            return 2
+    elif getattr(args, "swap", False):
+        if args.scenario != "local" or args.brain or args.embed:
+            print("ERROR: --swap is local only and takes no COMPOSE_LLM_BRAIN/COMPOSE_LLM_EMBED", file=sys.stderr)
             return 2
     elif not args.brain or not args.embed:
         print("ERROR: both COMPOSE_LLM_BRAIN and COMPOSE_LLM_EMBED are required (cpu or gpu)", file=sys.stderr)

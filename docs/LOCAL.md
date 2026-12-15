@@ -36,7 +36,18 @@ make local-models                                             # once per host: t
 make local                                                    # bot on the host, servers + dashboards in Docker
 make local COMPOSE_LLM_EMBED=gpu                               # the embedding and reranker on CUDA too
 make local COMPOSE_LLM_OBS=0                                  # no dashboards
+make local-swap                                               # dev GPU swap: Qwen4 <-> ComfyUI, bot on the host
 ```
+
+`make local-swap` is the local photo-development target. It creates the Qwen4 and ComfyUI containers stopped, starts
+the dev-only `llama-swap` broker and `gpu-gate` proxy with the CPU embedding/reranker pair, and builds and runs the
+host binary with `app/config.local-swap.json` (`make local-run SMLQ_CONFIG_PATH=app/config.local-swap.json` does the
+last step). The bot's provider and `image.endpoint` point at the gate on `127.0.0.1:6972`, with the image path
+`/comfyui`; the direct servers keep their usual ports. The gate holds a render lease while ComfyUI makes a picture:
+LLM requests get `409` and the photo continues, so no chat reply is made while the photo renders, as the photo path
+intends. Copy `app/config.local-swap.json.example` to the untracked file and add the Telegram credentials. The broker
+is dev-only; `make prod` never selects the swap profile. `make local-swap` does not support `make local-docker`. The
+first Qwen4 load after ComfyUI releases the card is slow; the model load is the 55-second path documented in DOCKER.
 
 `make local` starts the reply, embedding and reranking servers and the dashboards, then builds and runs the host binary —
 the same `local-run` as above, so Ctrl+C stops the bot and `make local-down` the containers. The model loads for a

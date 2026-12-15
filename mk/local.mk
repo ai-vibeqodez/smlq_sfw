@@ -10,6 +10,9 @@ LOCAL_OBS_SERVICES = $(if $(filter 1,$(COMPOSE_LLM_OBS)),prometheus grafana)
 LOCAL_COMPOSE      = $(PYTHON) scripts/compose.py run --scenario=local --brain=$(COMPOSE_LLM_BRAIN) \
                      --embed=$(COMPOSE_LLM_EMBED) $(LOCAL_OBS)
 LOCAL_MOCK_COMPOSE = $(PYTHON) scripts/compose.py run --scenario=local --mock $(LOCAL_OBS)
+# The dev GPU swap: the broker creates/starts qwen and ComfyUI itself; only CPU embed/rerank and Piper are fragments.
+LOCAL_SWAP_COMPOSE = $(PYTHON) scripts/compose.py run --scenario=local --swap $(LOCAL_OBS)
+LOCAL_SWAP_CREATE  = $(PYTHON) scripts/compose.py run --scenario=local --brain=gpu --embed=cpu
 # The dev container's Conan cache lives in its writable layer while build/<preset> is a host bind whose `.deps.stamp`
 # outlives `make local-down`: after a recreated container lost the cache, the generated CMakeDeps files still name
 # package folders under /root/.conan2 that are gone, and configure stops at find_package with "Library 'aw_tpl' not
@@ -21,7 +24,7 @@ LOCAL_DEPS_CHECK   = sh -c 'for d in $$(sed -n \
                      [ -d "$$d" ] || { rm -f build/$${PRESET}/.deps.stamp; echo "Conan cache lost $$d: rebuilding dependencies"; break; }; done'
 
 .PHONY: local-update-deps local-lock local-quick local-gate local-clean local-run smoke traces trace eval fuzz \
-        local local-docker local-mock local-docker-mock local-down local-logs local-shell local-config local-models
+        local local-docker local-mock local-docker-mock local-swap local-down local-logs local-shell local-config local-models
 
 # make local-update-deps PRESET=clang-22-libcxx-debug
 local-update-deps:
@@ -168,6 +171,14 @@ smoke: build
 local:
 	$(LOCAL_COMPOSE) up -d llama-server-$(COMPOSE_LLM_BRAIN) llama-embed-$(COMPOSE_LLM_EMBED) llama-rerank-$(COMPOSE_LLM_EMBED) comfyui tts $(LOCAL_OBS_SERVICES)
 	"$(MAKE)" local-run
+
+# The local GPU swap: llama-server-gpu and comfyui are created but left stopped; llama-swap owns their start/stop and
+# gpu-gate protects a render from background LLM calls. The bot runs with its own config and the CPU embed/rerank pair.
+# make local-swap
+local-swap:
+	$(LOCAL_SWAP_CREATE) create llama-server-gpu comfyui
+	$(LOCAL_SWAP_COMPOSE) up -d --build llama-swap gpu-gate llama-embed-cpu llama-rerank-cpu tts $(LOCAL_OBS_SERVICES)
+	"$(MAKE)" local-run SMLQ_CONFIG_PATH=$(or $(SMLQ_CONFIG_PATH),app/config.local-swap.json)
 
 # The bot in the development container too. The image is built once and the source, ./build, ./dist, ./data and the
 # ccache volume are mounted, so a code change rebuilds only what ninja sees stale. `local-run` runs inside the

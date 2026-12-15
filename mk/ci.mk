@@ -46,7 +46,7 @@ lines-check:
 
 # make ci-docker-check
 ci-docker-check:
-	@$(PYTHON) scripts/compose.py check
+	@$(PYTHON) scripts/compose.py check --swap
 
 # How far the pinned TDLib is behind upstream master, and never a bump: the recipe is the pin. The one target here
 # that needs the network, which is why no gate runs it — an unreachable API is an error (exit 2), not evidence.

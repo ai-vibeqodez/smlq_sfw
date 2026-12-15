@@ -201,9 +201,18 @@ services:
     image: ghcr.io/ai-dock/comfyui:latest-cuda@sha256:9f99d5383690f85f3f8eb8ccdde41ca3edfbfaecf41dcf53291741c1e8db297e
     profiles: ["comfyui"]
     container_name: comfyui
+    runtime: nvidia
     environment:
       COMFYUI_ARGS: "--listen 0.0.0.0"
       WEB_ENABLE_AUTH: "false"
+      NVIDIA_VISIBLE_DEVICES: ${NVIDIA_VISIBLE_DEVICES:-all}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
     ports:
       - "127.0.0.1:8188:8188"
     volumes:
@@ -213,6 +222,48 @@ services:
     healthcheck:
       <<: *service-healthcheck
       test: ["CMD-SHELL", "curl -fsS http://localhost:8188/system_stats || exit 1"]
+
+  # Dev-only GPU broker: the qwen and ComfyUI containers are created by the local-swap target and started/stopped here.
+  # The swap profile is never selected by make local or make prod; see docs/LOCAL.md and docs/DOCKER.md.
+  llama-swap:
+    image: smlq_llama_swap:dev
+    profiles: ["swap"]
+    container_name: llama-swap
+    build:
+      context: ./docker/llama-swap
+      dockerfile: Dockerfile
+    command: ["-config", "/config/llama-swap.yaml", "-listen", "0.0.0.0:6973"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./docker/llama-swap/config.yaml:/config/llama-swap.yaml:ro
+    expose:
+      - "6973"
+    networks:
+      - smlq-net
+    healthcheck:
+      <<: *service-healthcheck
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:6973/health || exit 1"]
+
+  # Dev-only render lease in front of llama-swap. It sets the lease on a ComfyUI prompt, returns 409 to LLM inference
+  # while it is held, and releases it on the picture, an error or an interrupt.
+  gpu-gate:
+    image: smlq_gpu_gate:dev
+    profiles: ["swap"]
+    container_name: gpu-gate
+    build:
+      context: ./docker/gpu-gate
+      dockerfile: Dockerfile
+    environment:
+      LLAMA_SWAP_URL: "http://llama-swap:6973"
+      LISTEN_PORT: "8080"
+      LEASE_SECONDS: "600"
+    expose:
+      - "8080"
+    networks:
+      - smlq-net
+    healthcheck:
+      <<: *service-healthcheck
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=2)"]
 
   # Behind the `tts` profile, which every run target starting the model servers selects: the speech client
   # synthesizes voice notes here (docs/LLM.md, Speech: the synthesizer), and the bot waits for its health through

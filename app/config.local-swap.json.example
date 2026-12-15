@@ -1,0 +1,26 @@
+{
+    "extends": "config.local.json.example",
+    "llm": {
+        "providers": [
+            {
+                "name": "local-qwen4",
+                "endpoint": "http://127.0.0.1:6972",
+                "model": "qwen4-35b-a3b"
+            }
+        ],
+        "embedding_providers": [
+            {
+                "name": "local-nomic",
+                "endpoint": "http://127.0.0.1:6970",
+                "model": "nomic-embed-text-v1.5",
+                "dimension": 768
+            }
+        ],
+        "rerank_endpoint": "http://127.0.0.1:6971"
+    },
+    "image": {
+        "endpoint": "http://127.0.0.1:6972/comfyui",
+        "workflow_dir": "ComfyUI-Shared/workflows",
+        "output_dir": "data/user"
+    }
+}

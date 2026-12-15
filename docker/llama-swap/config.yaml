@@ -1,0 +1,24 @@
+# Dev-only GPU broker for the local photo loop. Qwen4 and ComfyUI are the two model containers the Makefile creates;
+# llama-swap starts and stops them through the Docker socket. The /comfyui endpoint is the reserved comfyui_auto
+# route: an image request stops Qwen4 and starts ComfyUI, and the next LLM request does the reverse.
+healthCheckTimeout: 180
+logLevel: info
+
+models:
+  "qwen4-35b-a3b":
+    cmd: "docker start -a llama-server-gpu"
+    cmdStop: "docker stop llama-server-gpu"
+    proxy: "http://llama-server-gpu:6969"
+    checkEndpoint: "/health"
+    unloadTimeout: 20
+    ttl: 0
+
+  "comfyui_auto":
+    cmd: "docker start -a comfyui"
+    cmdStop: "docker stop comfyui"
+    proxy: "http://comfyui:8188"
+    # ComfyUI has no /health; its root answers once the server is up.
+    checkEndpoint: "/"
+    unloadTimeout: 30
+    ttl: 30
+    unlisted: true
