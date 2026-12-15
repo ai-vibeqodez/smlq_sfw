@@ -171,6 +171,20 @@ class PipelineTests(unittest.TestCase):
                 eval_harness.run_pipeline_case(
                     {"config_path": "/tmp/config.json"}, case, Path("/tmp/smlq_sfw"), 1.0, 0.0, 64, True)
 
+    def test_a_fallback_reply_without_token_usage_fails(self) -> None:
+        case = {"id": "a", "category": "persona", "message": "x"}
+        result = {"reply": "Извини, сейчас не могу ответить. Попробуй чуть позже.",
+                  "tool_calls": [], "tool_call_details": [], "tool_results": [], "state": "SEND",
+                  "tokens_in": 0, "tokens_out": 0}
+        completed = subprocess.CompletedProcess(
+            [], 0, stdout=f"{eval_harness.RESULT_PREFIX}{json.dumps(result)}\n", stderr="")
+        with mock.patch.object(eval_harness.subprocess, "run", return_value=completed):
+            ok, detail, tokens_in, tokens_out, _ = eval_harness.run_pipeline_case(
+                {"config_path": "/tmp/config.json"}, case, Path("/tmp/smlq_sfw"), 1.0, 0.0, 64, True)
+        self.assertFalse(ok)
+        self.assertIn("fallback", detail)
+        self.assertEqual((tokens_in, tokens_out), (0, 0))
+
 
 class AssertionTests(unittest.TestCase):
     def test_the_deterministic_checks(self) -> None:

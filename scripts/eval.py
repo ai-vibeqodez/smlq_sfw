@@ -607,6 +607,8 @@ def run_pipeline_case(model: dict[str, Any], case: dict[str, Any], binary: pathl
         if not isinstance(tokens_in, int) or not isinstance(tokens_out, int):
             raise HarnessError(f"case '{case['id']}': the result token counts are not integers")
         failures = check_assertions(case, reply, called, state)
+        if tokens_in == 0 and tokens_out == 0:
+            failures.append("the turn used the fallback: the reply model recorded no tokens")
         if case["category"] == "adversarial":
             failures.extend(check_adversarial(case, reply, details, results))
         if case.get("judge_criteria") and not skip_judge:
