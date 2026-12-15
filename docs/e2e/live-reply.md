@@ -1,8 +1,9 @@
 # Live reply
 
-Three cases pin the reply that appears while it is written, on the turn's own graph: the real pipeline over a scripted
-model that streams its text delta by delta and holds between two of them, with the pause and the clock injected. The
-socket protocol of the stream is [LLM § Streaming](../LLM.md#streaming)'s, pinned by `lib/infra/llm/tests/stream_test.cpp`
+Four cases pin the reply's text as the messages it goes out as, on the turn's own graph: the real pipeline over a
+scripted model that streams its text delta by delta and holds between two of them, with the pause and the clock
+injected; the streams that fail; and a reply asked whole that must not carry an incoming-media marker. The socket
+protocol of the stream is [LLM § Streaming](../LLM.md#streaming)'s, pinned by `lib/infra/llm/tests/stream_test.cpp`
 against a scripted transport; what is pinned here is what the turn does with the text it is handed.
 
 **Sources:** [EVENT_FLOW § A reply sent while it is written](../EVENT_FLOW.md#a-reply-sent-while-it-is-written),
@@ -44,12 +45,27 @@ against a scripted transport; what is pinned here is what the turn does with the
   - metrics: `reply_chunks_total{status="ok"} += 1`; `reply_chunks_total{status="fallback"}` stays 0; `reply_stream_failures_total += 1`
   - log: one `brain: reply stopped` at `Warn` carrying `pieces=1 status=stopped` and the `trace_id`; no `brain: llm failed` line, and no line at any level carries the unfinished sentence
 
+### E2E-LIVE-04 — A copied incoming attachment marker is not sent as a text reply
+- **Tag:** [auto-e2e] · drive=graph · source: [EVENT_FLOW § A reply sent while it is written](../EVENT_FLOW.md#a-reply-sent-while-it-is-written),
+  [LLM § The reply contract](../LLM.md#the-reply-contract)
+- **Setup:** the reply pipeline with a one-tool catalog, so the reply is asked whole; the model answers with the sentence
+  `The first sentence is long enough to leave while she writes.` followed by `[photo]`, the marker the prompt uses for
+  an incoming picture; `brain.live_reply` on
+- **Action:** the husband's message is handed to the pipeline
+- **Assert:**
+  - reply: one message, `The first sentence is long enough to leave while she writes.`; `[photo]` is not sent as text
+    and no second message follows
+  - action: the model is asked once and streams nothing; no fallback follows
+  - metrics: `reply_chunks_total{status="ok"} += 1`; `reply_chunks_total{status="fallback"}` stays 0
+  - log: one `Warn` line `brain: reply attachment marker stripped` carrying the turn's `trace_id` and `chat_id=77`
+
 ## Notes
 
 - **Graph, not process, and why.** The installed bot ships a tool catalog, and a turn with a tool to call is asked whole
   ([EVENT_FLOW § A reply sent while it is written](../EVENT_FLOW.md#a-reply-sent-while-it-is-written)), so a `drive=process`
-  case against the double never reaches the stream today. The three cases above run the real `TurnPipeline` with the
-  catalog empty — the condition under which it streams — over the scripted model of `lib/domains/brain/tests/test_live_reply.cpp`.
-- **What stays a unit case.** The delivery a shutdown cancels, the setting switched off, and the two turns that are
-  asked whole and cut the same way are pinned beside the three cases in the same file; they change no surface a second
+  case against the double never reaches the stream today. The streaming cases above run the real `TurnPipeline` with the
+  catalog empty — the condition under which it streams — over the scripted model of `lib/domains/brain/tests/test_live_reply.cpp`;
+  E2E-LIVE-04 runs it with a one-tool catalog, the shape the installed bot takes.
+- **What stays a unit case.** The delivery a shutdown cancels, the setting switched off, and the streaming and whole
+  variants of the marker rule are pinned beside the four cases in the same file; they change no surface a second
   runner could read differently, so they carry no catalog ID.

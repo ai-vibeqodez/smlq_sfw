@@ -22,6 +22,13 @@ inline constexpr std::size_t kReplyChunkMaxChars = 1000;
    whatever the reply ends with, under the gate. */
 inline constexpr std::size_t kReplyChunkMinChars = 40;
 
+/* The reply with the prompt's incoming-provenance markers removed: '[photo]', '[voice note]' (a live note also
+   carries its duration, '[voice note 42 s]'), '[sticker]', '[video note]' and '[forwarded]'. The markers show what he
+   sent and are never a way for her to attach anything; a reply that carries one is the model copying its own prompt.
+   Matching is case-insensitive, a removed marker takes its surrounding blank run with it, and a reply that is only
+   markers comes back empty. */
+[[nodiscard]] std::string without_provenance_markers(std::string_view text);
+
 /* The reply as the chat messages it is sent as, in order. A cut falls after a sentence terminator (`.`, `!`, `?`,
    `…`) that a blank or the end of the reply follows, and at a paragraph break — a blank line; a single line break
    inside a paragraph stays in the message. Each chunk keeps the terminator it ends on, and the blanks a cut falls in

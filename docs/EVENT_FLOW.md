@@ -391,6 +391,13 @@ is dropped rather than sent as a fragment or replaced — one `Warn` naming the 
 text, and `reply_stream_failures_total` ([RUNTIME § Health endpoint](RUNTIME.md#health-endpoint)). Shutdown is the one
 other thing that ends a delivery: the piece that waited is not sent.
 
+Incoming provenance is not an outgoing attachment. The prompt marks what he sent with `[photo] `, `[voice note] ` (a
+live note carries its duration), `[sticker] `, `[video note] ` and `[forwarded] `; a reply that copies one of those
+markers has it stripped before the proactive duplicate gate and before it is cut or sent — in a streamed piece and in
+a whole reply alike, with `brain.live_reply` on or off. A piece that held only markers is not sent, and the turn
+writes one `Warn` naming the trace and chat when it first removes one. The only thing that attaches a file to a chat
+message is a media command, never a marker in text.
+
 ## The proactive turn
 
 Initiative adds the other direction: `brain::ProactiveEngine`, built by `create_orchestrator` beside the handlers and

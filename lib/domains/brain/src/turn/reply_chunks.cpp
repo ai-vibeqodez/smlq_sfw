@@ -4,6 +4,7 @@
 #include "turn/reply_chunks.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -139,7 +140,84 @@ void append_under_ceiling(std::string_view reply, std::size_t begin, std::size_t
     }
 }
 
+/* ASCII case-insensitive equality: the markers are the prompt's own Latin spelling, and a model that capitalises a
+   marker copied it just the same. */
+bool ascii_iequals(std::string_view left, std::string_view right) {
+    if (left.size() != right.size()) return false;
+    for (std::size_t at = 0; at < left.size(); ++at) {
+        char a = left.at(at);
+        char b = right.at(at);
+        if (a >= 'A' && a <= 'Z') a = static_cast<char>(a + ('a' - 'A'));
+        if (b >= 'A' && b <= 'Z') b = static_cast<char>(b + ('a' - 'A'));
+        if (a != b) return false;
+    }
+    return true;
+}
+
+/* What sits between the brackets of one of the prompt's incoming-provenance markers. */
+bool is_provenance_marker(std::string_view body) {
+    constexpr std::array<std::string_view, 5> kPlain{"photo", "voice note", "sticker", "video note", "forwarded"};
+    for (const auto marker : kPlain) {
+        if (ascii_iequals(body, marker)) return true;
+    }
+    /* A live voice note also carries its duration: '[voice note 42 s]'. */
+    constexpr std::string_view kPrefix{"voice note "};
+    constexpr std::string_view kSuffix{" s"};
+    if (body.size() <= kPrefix.size() + kSuffix.size()) return false;
+    if (!ascii_iequals(body.substr(0, kPrefix.size()), kPrefix) ||
+        !ascii_iequals(body.substr(body.size() - kSuffix.size()), kSuffix)) {
+        return false;
+    }
+    return std::ranges::all_of(body.substr(kPrefix.size(), body.size() - kPrefix.size() - kSuffix.size()),
+                               [](char glyph) { return glyph >= '0' && glyph <= '9'; });
+}
+
+/* The blanks that frame a removed marker, all of them when the marker stood alone. */
+bool is_blank(char glyph) {
+    return glyph == ' ' || glyph == '\t' || glyph == '\n' || glyph == '\r' || glyph == '\f' || glyph == '\v';
+}
+
 } // namespace
+
+std::string without_provenance_markers(std::string_view text) {
+    std::string out;
+    out.reserve(text.size());
+    bool removed = false;
+    for (std::size_t at = 0; at < text.size();) {
+        if (text.at(at) == '[') {
+            const auto close = text.find(']', at + 1);
+            if (close != std::string_view::npos && is_provenance_marker(text.substr(at + 1, close - at - 1))) {
+                removed = true;
+                at = close + 1;
+                continue;
+            }
+        }
+        out.push_back(text.at(at));
+        ++at;
+    }
+    if (!removed) return std::string{text};
+
+    std::size_t first = 0;
+    while (first < out.size() && is_blank(out.at(first)))
+        ++first;
+    std::size_t last = out.size();
+    while (last > first && is_blank(out.at(last - 1)))
+        --last;
+    std::string cleaned;
+    cleaned.reserve(last - first);
+    bool horizontal_blank = false;
+    for (std::size_t at = first; at < last; ++at) {
+        const auto glyph = out.at(at);
+        if (glyph == ' ' || glyph == '\t') {
+            if (!horizontal_blank) cleaned.push_back(glyph);
+            horizontal_blank = true;
+        } else {
+            cleaned.push_back(glyph);
+            horizontal_blank = false;
+        }
+    }
+    return cleaned;
+}
 
 std::vector<std::string> reply_chunks(std::string_view reply) {
     std::vector<std::string> chunks;

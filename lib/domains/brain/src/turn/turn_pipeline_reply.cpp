@@ -71,6 +71,30 @@ TurnPipeline::send_reply(TurnInput input, core::MessageId message_id, core::User
     if (!proactive) cmd.message.reply_to_message_id = message_id;
     /* What already reached the bus when a stream fails or shutdown ends the turn: the count the log line names. */
     std::size_t pieces = 0;
+    /* The prompt's incoming-provenance markers ('[photo]', '[voice note]' ...) are reserved for what he sent. A model
+       that copies one into its reply is imitating an attachment, not sending one: strip it and say so once, so no
+       marker ever leaves as a text message. */
+    bool marker_stripped = false;
+    const auto note_marker_stripped = [&] {
+        if (marker_stripped) return;
+        marker_stripped = true;
+        tel::Warn("brain: reply attachment marker stripped trace_id={} chat_id={} — only a tool attaches a file", trace,
+                  chat_id);
+    };
+    const auto clean_reply = [&](std::string_view text) {
+        auto cleaned = without_provenance_markers(text);
+        if (cleaned != text) note_marker_stripped();
+        return cleaned;
+    };
+    const auto clean_pieces = [&](std::vector<std::string> pieces) {
+        std::vector<std::string> sendable;
+        sendable.reserve(pieces.size());
+        for (auto& piece : pieces) {
+            auto cleaned = clean_reply(piece);
+            if (!cleaned.empty()) sendable.push_back(std::move(cleaned));
+        }
+        return sendable;
+    };
 
     /* Eager: the loop, and with it the stream, is running before it is awaited. */
     auto turn = runner.run(trace, chat_id, proactive ? core::MessageId{0} : message_id, sender_user_id,
@@ -79,7 +103,7 @@ TurnPipeline::send_reply(TurnInput input, core::MessageId message_id, core::User
         bool stopped = false;
         try {
             while (!stopped && !turn.await_ready()) {
-                auto batch = chunks->take();
+                auto batch = clean_pieces(chunks->take());
                 const auto count = batch.size();
                 const auto sent = co_await send_pieces(trace, chat_id, cmd, std::move(batch), pieces, cancel);
                 pieces += sent;
@@ -146,6 +170,10 @@ TurnPipeline::send_reply(TurnInput input, core::MessageId message_id, core::User
         co_return SentReply{};
     }
 
+    /* The reply the model wrote is the reply that leaves: an incoming-media marker copied into it is stripped before
+       the duplicate gate and both delivery paths, so a whole reply and a streamed piece obey the same rule. */
+    result->reply = clean_reply(result->reply);
+
     /* The checkpoint interrupted a destructive or privileged call: ask the owner and publish nothing else. The state is
        this branch and the `confirm_interrupt` journal step, never the words the model wrote. The ask names the tool it
        saw and the fixed answer; no nonce, argument or target is in it. */
@@ -169,8 +197,10 @@ TurnPipeline::send_reply(TurnInput input, core::MessageId message_id, core::User
     }
     if (!live_reply_) {
         /* The rendered reply, not the model's: this is the text Telegram echoes in MessageSentEvent, so the
-         * conversation history stores what was actually said. */
+         * conversation history stores what was actually said. A reply that was only an attachment marker leaves
+         * nothing to send. */
         cmd.message.text = style_.render(result->reply);
+        if (cmd.message.text.empty()) co_return SentReply{};
         bus_->publish(cmd);
         tel::Info("brain: llm reply trace={} chat={} reply_len={} prompt_tokens={} completion_tokens={} rounds={} "
                   "calls={}",
@@ -182,7 +212,9 @@ TurnPipeline::send_reply(TurnInput input, core::MessageId message_id, core::User
          * blank text the client did not refuse — goes out whole, as it always did. */
         if (!chunks->begun()) chunks->feed(result->reply);
         auto tail = chunks->rest();
-        if (tail.empty()) tail.push_back(style_.render(result->reply));
+        const bool no_tail = tail.empty();
+        tail = clean_pieces(std::move(tail));
+        if (tail.empty() && no_tail && !result->reply.empty()) tail.push_back(style_.render(result->reply));
         const auto count = tail.size();
         const auto sent = co_await send_pieces(trace, chat_id, cmd, std::move(tail), pieces, cancel);
         if (sent < count) {

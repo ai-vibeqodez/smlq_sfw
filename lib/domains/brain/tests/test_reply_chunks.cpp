@@ -139,6 +139,18 @@ TEST_CASE("brain: an empty or blank reply gives no chunk", "[brain][chunks]") {
     REQUIRE(brain::reply_chunks(" \n Hi. \n") == Chunks{"Hi."});
 }
 
+/* The prompt's incoming provenance is not an outgoing attachment: the reply may not carry the markers. */
+TEST_CASE("brain: incoming provenance markers are stripped from a reply", "[brain][chunks]") {
+    REQUIRE(brain::without_provenance_markers("Сейчас покажу.\n\n[photo]") == "Сейчас покажу.");
+    REQUIRE(brain::without_provenance_markers("[Photo] caption") == "caption");
+    REQUIRE(brain::without_provenance_markers("Вот [voice note] смотри.") == "Вот смотри.");
+    REQUIRE(brain::without_provenance_markers("[voice note 42 s] [sticker] [video note]") == "");
+    REQUIRE(brain::without_provenance_markers("[forwarded] [photo]") == "");
+    REQUIRE(brain::without_provenance_markers("Вот [photo] смотри.") == "Вот смотри.");
+    REQUIRE(brain::without_provenance_markers("обычный ответ") == "обычный ответ");
+    REQUIRE(brain::without_provenance_markers("[photography] [photo_album]") == "[photography] [photo_album]");
+}
+
 /* Pins RULE-CONTENT-09's "no empty piece exists and the pieces together are the reply": on a reply that uses every
    rule,
    and on bytes that are not UTF-8, which pass through as they are — a stray continuation byte joins the character

@@ -258,3 +258,54 @@ TEST_CASE("brain: a turn with a tool to call, or nothing to answer, is asked who
     for (const auto& message : first.cap->msgs)
         REQUIRE_FALSE(message.message.reply_to_message_id.has_value());
 }
+
+/* An incoming media marker is the prompt's notation for what he sent, not an attachment command: the reply loses it,
+   and the turn says so once, in a line that names the trace and chat and nothing of the words. */
+TEST_CASE("E2E-LIVE-04 — A copied incoming attachment marker is not sent as a text reply",
+          "[brain][live][RULE-CONTENT-09][e2e][E2E-LIVE-04]") {
+    btesting::LogCapture logs;
+    Rig whole;
+    whole.llm->buffered = std::string{kFirst} + "[photo]";
+    Run whole_run(whole.handler(whole.sleep, fixed(std::chrono::milliseconds{1500}), /*live=*/true,
+                                std::make_shared<TooledExecutor>()),
+                  inbound(5, "hello"));
+    whole_run.finish();
+    whole.bus->drain().wait();
+    REQUIRE(whole.llm->streams == 0);
+    REQUIRE(whole.llm->generates == 1);
+    REQUIRE(whole.cap->texts() == texts({kFirstPiece}));
+    REQUIRE(whole.telemetry->chunks.at(0) == 1);
+
+    const auto warning = any_line_containing(logs, "brain: reply attachment marker stripped");
+    REQUIRE(warning.contains("trace_id="));
+    REQUIRE(warning.contains("chat_id=77"));
+}
+
+/* The same rule over the other two delivery paths: a streamed reply and one with brain.live_reply off. */
+TEST_CASE("brain: an incoming attachment marker is stripped from a streamed or a whole-reply run", "[brain][live]") {
+    btesting::LogCapture logs;
+    const auto marker_reply = std::string{kFirst} + "[photo]";
+
+    Rig streamed;
+    streamed.llm->deltas = texts({std::string{kFirst}, "[photo]"});
+    streamed.llm->released = 100;
+    Run stream_run(streamed.handler(streamed.sleep, fixed(std::chrono::milliseconds{1500})), inbound(5, "hello"));
+    stream_run.finish();
+    streamed.bus->drain().wait();
+    REQUIRE(streamed.llm->streams == 1);
+    REQUIRE(streamed.cap->texts() == texts({kFirstPiece}));
+    REQUIRE(streamed.telemetry->chunks.at(0) == 1);
+
+    Rig quiet;
+    quiet.llm->buffered = marker_reply;
+    Run quiet_run(quiet.handler(quiet.sleep, fixed(std::chrono::milliseconds{1500}), /*live=*/false),
+                  inbound(5, "hello"));
+    quiet_run.finish();
+    quiet.bus->drain().wait();
+    REQUIRE(quiet.llm->streams == 0);
+    REQUIRE(quiet.llm->generates == 1);
+    REQUIRE(quiet.cap->texts() == texts({kFirstPiece}));
+    REQUIRE(quiet.telemetry->chunks.at(0) == 0);
+
+    REQUIRE_FALSE(any_line_containing(logs, "brain: reply attachment marker stripped").empty());
+}
