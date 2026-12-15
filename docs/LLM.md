@@ -450,10 +450,10 @@ saved with CRLF line endings or a byte order mark.
 optional negative prompt and an optional seed; it gets one PNG of at most 1024×1024 pixels or an `Error`, and never
 sees a socket, a job id or JSON (`RULE-RATE-10`).
 
-**The template.** A template is a file of ComfyUI's API format under `image.workflow_dir` — the shared workflow
-volume's `workflows/` directory, mounted read-only into the bot — named `<workflow>.json` for the request's
-`workflow`, a plain name of at most 64 characters. It is read on every request, so a new version is used by the next
-picture without a restart, and nothing else builds a graph: the caller supplies three values and no nodes. Three
+**The template.** A template is a file of ComfyUI's API format under `image.workflow_dir` — the versioned workflow
+directory the deployment names — named `<workflow>.json` for the request's `workflow`, a plain name of at most 64
+characters. It is read on every request, so a new version is used by the next picture without a restart, and nothing
+else builds a graph: the caller supplies three values and no nodes. Three
 placeholders are filled and no other is allowed — `{{prompt}}` in the text input the positive prompt belongs to, which
 a template must hold; `{{negative_prompt}}` where a template encodes a negative one, as a Flux graph does not; and
 `{{seed}}`, written as text and sent as a number, in every sampler's seed. A request that carries no seed gets one of

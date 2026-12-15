@@ -30,7 +30,7 @@ PINNED = {
     "smlq_sfw": "ghcr.io/ai-warevo/smlq_sfw:1.0.0",
     "llama-server-cpu": "ghcr.io/ggml-org/llama.cpp:server-v1.1.1",
     "llama-server-gpu": "ghcr.io/ggml-org/llama.cpp:server-cuda-v1.1.1",
-    "comfyui": "ghcr.io/ai-dock/comfyui:latest-cuda@sha256:9f99d5383690f85f3f8eb8ccdde41ca3edfbfaecf41dcf53291741c1e8db297e",
+    "comfyui": "yanwk/comfyui-boot:cu126-slim-20261215@sha256:256855af26055f93d82568101d75691d4908b30c5707e8267cdd47c68e4faf20",
     "tts": "rhasspy/wyoming-piper:2.5.5",
     "prometheus": "prom/prometheus:v3.16.0",
     "grafana": "grafana/grafana:13.3.2",
@@ -274,11 +274,11 @@ class CheckTests(unittest.TestCase):
         self.assertIn("scenario=base brain=none embed=none: smlq_sfw depends_on", err.getvalue())
 
     def test_an_unpinned_image_fails_naming_the_service(self) -> None:
-        images = dict(PINNED, **{"comfyui": "ghcr.io/ai-dock/comfyui:latest"})
+        images = dict(PINNED, **{"comfyui": "yanwk/comfyui-boot:latest"})
         with patch.object(compose, "render", lambda s, b, e, m: (0, model(None, images))), \
                 contextlib.redirect_stderr(io.StringIO()) as err:
             self.assertEqual(compose.check(), 1)
-        self.assertIn("comfyui image 'ghcr.io/ai-dock/comfyui:latest' is not pinned", err.getvalue())
+        self.assertIn("comfyui image 'yanwk/comfyui-boot:latest' is not pinned", err.getvalue())
 
     def test_the_right_server_with_the_wrong_condition_fails(self) -> None:
         def render(scenario: str, brain: str, embed: str, mock: bool) -> tuple[int, dict]:
@@ -414,18 +414,32 @@ class ScenarioFileTests(unittest.TestCase):
             self.assertEqual(compose.MOCK in body, name == "compose.local-wiremock.yml", name)
 
     def test_comfyui_is_waited_for_by_its_fragment_alone_and_its_volume_is_the_bot_s_to_read(self) -> None:
-        """`depends_on` lives in the fragments and nowhere else, ComfyUI's in its own file; and the bot mounts ComfyUI's
-        workspace read-only — the templates the image generator reads — under the path `image.workflow_dir` names: the
-        named volume in the base graph, the checkout's own directory under `local`."""
+        """`depends_on` lives in the fragments and nowhere else, ComfyUI's in its own file; and the bot mounts its
+        workflow templates read-only under the path `image.workflow_dir` names: the named volume in the base graph,
+        the checkout's tracked `ComfyUI-Shared` directory under `local`."""
         fragments = {path.name: path.read_text(encoding="utf-8") for path in (compose.ROOT / "docker" / "profiles").glob("*.yml")}
         self.assertEqual(sorted(name for name, body in fragments.items() if "comfyui:" in body), ["comfy.yml"])
         self.assertIn("condition: service_healthy", fragments["comfy.yml"])
         text = {name: (compose.ROOT / "docker" / name).read_text(encoding="utf-8") for name in
                 ("compose.yml", "compose.local.yml", "compose.local-wiremock.yml", "compose.prod.yml")}
         self.assertIn("comfyui-shared:/var/lib/smlq/comfyui:ro", text["compose.yml"])
-        self.assertIn("./ComfyUI-Shared:/var/lib/smlq/comfyui:ro", text["compose.local.yml"])
+        self.assertIn("./tools/ComfyUI/ComfyUI-Shared:/var/lib/smlq/comfyui:ro", text["compose.local.yml"])
         for name, body in text.items():
             self.assertNotIn("depends_on:\n      comfyui", body, name)
+
+    def test_comfyui_persists_models_and_nodes_but_not_the_code(self) -> None:
+        """The model and custom-node data survive a container, but the image keeps and unpacks its own ComfyUI code:
+        a mount of the whole `/root` would freeze an old ComfyUI in place and defeat an image bump."""
+        text = {name: (compose.ROOT / "docker" / name).read_text(encoding="utf-8") for name in
+                ("compose.yml", "compose.local.yml", "compose.local-wiremock.yml", "compose.prod.yml")}
+        self.assertIn("comfyui-models:/root/ComfyUI/models", text["compose.yml"])
+        self.assertIn("comfyui-custom-nodes:/root/ComfyUI/custom_nodes", text["compose.yml"])
+        self.assertIn("./tools/ComfyUI/ComfyUI-Shared/models:/root/ComfyUI/models", text["compose.local.yml"])
+        self.assertIn("./tools/ComfyUI/ComfyUI-Shared/custom_nodes:/root/ComfyUI/custom_nodes",
+                      text["compose.local.yml"])
+        for name, body in text.items():
+            self.assertNotIn(":/root\n", body, name)
+            self.assertNotIn(":/workspace\n", body, name)
 
     def test_piper_is_waited_for_by_its_fragment_alone_and_published_on_loopback_under_local(self) -> None:
         """`depends_on` lives in the fragments and nowhere else, Piper's in its own file; and the local files are the

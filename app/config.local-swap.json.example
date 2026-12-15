@@ -21,7 +21,7 @@
     },
     "image": {
         "endpoint": "http://127.0.0.1:6972/comfyui",
-        "workflow_dir": "ComfyUI-Shared/workflows",
+        "workflow_dir": "tools/ComfyUI/ComfyUI-Shared/workflows",
         "output_dir": "data/user",
         "submit_timeout_sec": 60
     }

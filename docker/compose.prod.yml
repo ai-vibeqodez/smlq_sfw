@@ -15,8 +15,6 @@ services:
 
   comfyui:
     restart: unless-stopped
-    volumes:
-      - comfyui-shared:/workspace
 
   tts:
     restart: unless-stopped

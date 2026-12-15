@@ -58,8 +58,8 @@ services:
       - data:/var/lib/smlq
       - db_data:/var/lib/smlq/db
       - models:/var/lib/smlq/models:ro
-      # The workflow templates the image generator reads (image.workflow_dir): ComfyUI's own workspace volume, mounted
-      # read-only, so the bot can never write into it (DOCKER, Profiles).
+      # The workflow templates the image generator reads (image.workflow_dir), mounted read-only so the bot can
+      # never write into them (DOCKER, Profiles).
       - comfyui-shared:/var/lib/smlq/comfyui:ro
     # No depends_on here on purpose: Compose would start a server to satisfy it even under no profile, and
     # the bot must still run alone. Each server's dependency lives in its own file,
@@ -195,16 +195,14 @@ services:
     healthcheck: *llama-healthcheck
 
   # Behind a profile that every run target starting the model servers selects: the image generator calls it
-  # (docs/LLM.md § Drawing). The image publishes no version tags, so it is pinned by digest; the tag is kept for
-  # readability.
+  # (docs/LLM.md § Drawing). The older ai-dock image was frozen at ComfyUI 0.2.2 and cannot load Krea 2; this dated
+  # community image carries it and is pinned by index digest (DOCKER).
   comfyui:
-    image: ghcr.io/ai-dock/comfyui:latest-cuda@sha256:9f99d5383690f85f3f8eb8ccdde41ca3edfbfaecf41dcf53291741c1e8db297e
+    image: yanwk/comfyui-boot:cu126-slim-20261215@sha256:256855af26055f93d82568101d75691d4908b30c5707e8267cdd47c68e4faf20
     profiles: ["comfyui"]
     container_name: comfyui
     runtime: nvidia
     environment:
-      COMFYUI_ARGS: "--listen 0.0.0.0"
-      WEB_ENABLE_AUTH: "false"
       NVIDIA_VISIBLE_DEVICES: ${NVIDIA_VISIBLE_DEVICES:-all}
     deploy:
       resources:
@@ -215,8 +213,11 @@ services:
               capabilities: [gpu]
     ports:
       - "127.0.0.1:8188:8188"
+    # The image owns the ComfyUI code and unpacks it into the container; only data is persisted, so an image bump
+    # brings its own ComfyUI with it.
     volumes:
-      - comfyui-shared:/workspace
+      - comfyui-models:/root/ComfyUI/models
+      - comfyui-custom-nodes:/root/ComfyUI/custom_nodes
     networks:
       - smlq-net
     healthcheck:
@@ -359,5 +360,7 @@ volumes:
   db_data:
   models:
   comfyui-shared:
+  comfyui-models:
+  comfyui-custom-nodes:
   piper-data:
   prometheus-data:

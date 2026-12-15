@@ -23,7 +23,7 @@
     },
     "image": {
         "endpoint": "http://127.0.0.1:8188",
-        "workflow_dir": "ComfyUI-Shared/workflows",
+        "workflow_dir": "tools/ComfyUI/ComfyUI-Shared/workflows",
         "output_dir": "data/user"
     },
     "voice": {

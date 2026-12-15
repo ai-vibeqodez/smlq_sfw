@@ -6,7 +6,6 @@ reference/
 todo/
 docs/
 db_data/
-ComfyUI-Shared/
 *.env
 config.json
 app/config.local.json

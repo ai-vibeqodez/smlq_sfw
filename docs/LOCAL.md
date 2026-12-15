@@ -28,7 +28,8 @@ The servers and the dashboards are one graph; the two variables pick the servers
 reranker follows the embedding server), `COMPOSE_LLM_OBS=<1|0>` adds Prometheus + Grafana (on by default). ComfyUI comes
 up beside the three model servers in every
 run but the double's, because the image generator calls it; its workflow templates are read from
-`./ComfyUI-Shared/workflows/` as the host-run template's `image.workflow_dir` names them
+`./tools/ComfyUI/ComfyUI-Shared/workflows/` as the host-run template's `image.workflow_dir` names them, and its models
+and custom nodes live under `./tools/ComfyUI/ComfyUI-Shared/{models,custom_nodes}`
 ([Docker Compose](DOCKER.md#profiles)). The GGUFs go into the models volume once per host:
 
 ```bash

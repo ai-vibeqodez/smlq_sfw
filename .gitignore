@@ -66,10 +66,12 @@ CMakeUserPresets.json
 .env
 data/
 # Local Compose bind mounts and downloaded reference material (mirrors .dockerignore): one
-# `make local-docker-up` or `make local-docker-models` run creates ./db_data and ./ComfyUI-Shared
-# as root, and a `git add -A` would otherwise commit them.
+# `make local-docker-up` or `make local-docker-models` run creates ./db_data as root, and a
+# `git add -A` would otherwise commit it.
 db_data/
-ComfyUI-Shared/
+# ComfyUI's downloaded models, installed custom nodes and caches are runtime data; its workflows are tracked.
+tools/ComfyUI/ComfyUI-Shared/*
+!tools/ComfyUI/ComfyUI-Shared/workflows/
 reference/
 
 # Logs
