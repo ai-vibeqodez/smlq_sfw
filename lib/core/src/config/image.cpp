@@ -18,11 +18,14 @@
 
 namespace aw::smlq_sfw::core {
 
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ImageConfig, endpoint, workflow_dir, output_dir)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ImageConfig, endpoint, workflow_dir, output_dir, submit_timeout_sec)
 
 namespace {
 
-constexpr auto kImageKeys = std::to_array<std::string_view>({"endpoint", "workflow_dir", "output_dir"});
+constexpr auto kImageKeys =
+    std::to_array<std::string_view>({"endpoint", "workflow_dir", "output_dir", "submit_timeout_sec"});
+constexpr auto kImageIntegers =
+    std::to_array<config_detail::IntegralField>({{.path = "/submit_timeout_sec", .min = 1, .max = 600}});
 
 } // namespace
 
@@ -43,6 +46,9 @@ std::expected<ImageConfig, std::string> parse_image(const nlohmann::json& doc) {
                 return std::unexpected(fmt::format("image.endpoint {}", parsed.error()));
             }
         }
+        if (auto bad = first_bad_integer(*section, "image.", kImageIntegers); !bad.empty()) {
+            return std::unexpected(std::move(bad));
+        }
     }
     return decode<ImageConfig>(*section);
 }
@@ -56,6 +62,7 @@ std::string validate_image(const ImageConfig& cfg) {
     if (cfg.output_dir.empty()) return "image.output_dir must be non-empty";
     if (has_control_byte(cfg.workflow_dir)) return "image.workflow_dir must carry no control bytes";
     if (has_control_byte(cfg.output_dir)) return "image.output_dir must carry no control bytes";
+    if (cfg.submit_timeout_sec < 1) return "image.submit_timeout_sec must be >= 1";
     return {};
 }
 

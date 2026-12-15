@@ -89,6 +89,9 @@ struct LlmConfig {
        llama.cpp protocol, so nothing downstream of the composition root knows the difference — the Warn at start is
        what tells a canned reply from a generated one. */
     bool use_mock = false;
+    /* Dev-only lower bound for one chat/decode attempt in seconds; 0 leaves every per-call deadline as written. The
+       local GPU swap uses it to wait out a cold llama-server load; the production providers keep the defaults. */
+    std::int64_t min_timeout_sec = 0;
     /* The tool loop's bound, decoded from `llm.tools`. */
     LlmToolsConfig tools;
 };

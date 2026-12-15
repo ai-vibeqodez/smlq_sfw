@@ -45,13 +45,14 @@ void from_json(const nlohmann::json& j, ProviderConfig& provider) {
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(LlmToolsConfig, max_rounds)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(LlmConfig, providers, embedding_providers, system_prompt, use_mock,
-                                                rerank_endpoint, rerank_model, tools)
+                                                rerank_endpoint, rerank_model, tools, min_timeout_sec)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(HttpMockConfig, endpoint)
 
 namespace {
 
-constexpr auto kLlmKeys = std::to_array<std::string_view>(
-    {"providers", "embedding_providers", "system_prompt", "use_mock", "rerank_endpoint", "rerank_model", "tools"});
+constexpr auto kLlmKeys =
+    std::to_array<std::string_view>({"providers", "embedding_providers", "system_prompt", "use_mock", "rerank_endpoint",
+                                     "rerank_model", "tools", "min_timeout_sec"});
 constexpr auto kProviderKeys =
     std::to_array<std::string_view>({"name", "endpoint", "api_key", "model", "dimension", "daily_token_cap",
                                      "daily_cost_micros", "input_cost_micros_per_mtok", "output_cost_micros_per_mtok"});
@@ -66,7 +67,8 @@ constexpr auto kProviderIntegers = std::to_array<config_detail::IntegralField>(
 constexpr auto kLlmIntegers = std::to_array<config_detail::IntegralField>(
     {/* One round is a plain reply and sixteen is already a broken model; the loop's own 90 s bounds a runaway
         anyway, so this is the operator's ceiling, not the safety net. */
-     {.path = "/tools/max_rounds", .min = 1, .max = 16}});
+     {.path = "/tools/max_rounds", .min = 1, .max = 16},
+     {.path = "/min_timeout_sec", .min = 0, .max = 3600}});
 
 /* The five settings the arrays replaced. A legacy key is refused with its replacement named, so an operator holding
    an old file is told what to edit instead of seeing only that the key is unknown. */
@@ -228,6 +230,7 @@ std::string validate_llm(const LlmConfig& cfg) {
     /* The integral bound is checked while the DOM is still JSON (parse_llm); this is the same rule for a Config
        built in code, which the tests and a future host may do. */
     if (cfg.tools.max_rounds < 1) return "llm.tools.max_rounds must be >= 1";
+    if (cfg.min_timeout_sec < 0) return "llm.min_timeout_sec must be >= 0";
     return {};
 }
 

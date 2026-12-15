@@ -147,6 +147,29 @@ TEST_CASE("llm: an assistant call turn and its results are replayed under their 
 
 /* Pins the numbers docs/LLM.md § Deadlines and retries states: "a 2 s connect and a 45 s total deadline per attempt,
    and at most two retries — after 250 ms, then 1 s" and "`max_tokens 1024`". Change both, in one commit. */
+TEST_CASE("llm: min_timeout is a lower bound for a bounded chat attempt and a stream", "[llm]") {
+    auto transport = std::make_shared<testing::ScriptedTransport>();
+    transport->replies.emplace_back(ok("Привет!"));
+    auto o = options();
+    o.min_timeout = std::chrono::milliseconds{90'000};
+    LlamaClient client(transport, std::move(o), 1);
+    auto bounded = request();
+    bounded.bound = cllm::GenerateBound{std::chrono::milliseconds{10'000}, 0, 32};
+    REQUIRE(client.generate(bounded, {}).result());
+    REQUIRE(transport->timeouts.back() == std::chrono::milliseconds{90'000});
+
+    transport->streams.push_back(testing::stream(200, {testing::sse("Привет"), std::string{testing::kDone}}));
+    auto streamed = request();
+    streamed.bound = cllm::GenerateBound{std::chrono::milliseconds{10'000}, 0, 32};
+    std::vector<std::string> deltas;
+    const auto result =
+        client.generate_streaming(streamed, {}, [&deltas](std::string_view piece) { deltas.emplace_back(piece); })
+            .result();
+    REQUIRE(result);
+    REQUIRE(transport->timeouts.back() == std::chrono::milliseconds{90'000});
+    REQUIRE(transport->first_chunk_timeouts.back() == std::chrono::milliseconds{90'000});
+}
+
 TEST_CASE("llm: the documented deadlines and retries are the defaults", "[llm]") {
     const LlamaClientOptions defaults;
     REQUIRE(defaults.connect_timeout == std::chrono::milliseconds{2'000});

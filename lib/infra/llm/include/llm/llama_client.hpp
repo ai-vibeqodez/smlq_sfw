@@ -58,6 +58,9 @@ struct LlamaClientOptions {
     std::vector<ProviderOptions> embedding_providers;
     std::chrono::milliseconds connect_timeout{2000};
     std::chrono::milliseconds total_timeout{45000};
+    /* A lower bound for every chat/decode attempt; 0 leaves every per-call bound as written. Dev-only cold-start
+       relief for a local server being loaded behind llama-swap. */
+    std::chrono::milliseconds min_timeout{0};
     /* At most two retries, after 250 ms and 1 s (docs/LLM.md § Deadlines and retries). */
     std::array<std::chrono::milliseconds, 2> retry_delays{std::chrono::milliseconds{250},
                                                           std::chrono::milliseconds{1000}};

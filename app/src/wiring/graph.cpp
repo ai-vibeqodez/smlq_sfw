@@ -183,6 +183,7 @@ std::expected<std::unique_ptr<Graph>, int> build_graph(const core::Config& confi
             llm_options.embedding_providers.push_back(provider_options(setting));
         llm_options.rerank_endpoint = config.llm.use_mock ? std::string{} : config.llm.rerank_endpoint;
         llm_options.rerank_model = config.llm.rerank_model;
+        llm_options.min_timeout = std::chrono::milliseconds{std::chrono::seconds{config.llm.min_timeout_sec}};
         if (deps.llm_temperature) llm_options.temperature = *deps.llm_temperature;
         if (deps.llm_max_tokens) llm_options.max_tokens = *deps.llm_max_tokens;
         llm_client =
@@ -234,6 +235,8 @@ std::expected<std::unique_ptr<Graph>, int> build_graph(const core::Config& confi
                 .model = config.media.vision_model.empty() ? reply_model : config.media.vision_model,
                 /* No configured prompt: the adapter's own, which is part of the cache identity. */
                 .prompt = {},
+                .total_timeout = std::max(std::chrono::milliseconds{30'000},
+                                          std::chrono::milliseconds{std::chrono::seconds{config.llm.min_timeout_sec}}),
                 .description_max_chars = config.media.description_max_chars,
             },
             graph->telemetry, [] { return std::chrono::steady_clock::now(); });
@@ -251,6 +254,7 @@ std::expected<std::unique_ptr<Graph>, int> build_graph(const core::Config& confi
     image_options.endpoint = config.image.endpoint.str();
     image_options.workflow_dir = config.image.workflow_dir;
     image_options.output_dir = config.image.output_dir;
+    image_options.submit_timeout = std::chrono::milliseconds{std::chrono::seconds{config.image.submit_timeout_sec}};
     graph->image_generator = std::make_shared<infra::comfy::ComfyClient>(
         std::move(image_transport), std::move(image_options), graph->telemetry,
         [] { return std::chrono::steady_clock::now(); },

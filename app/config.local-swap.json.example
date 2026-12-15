@@ -16,11 +16,13 @@
                 "dimension": 768
             }
         ],
-        "rerank_endpoint": "http://127.0.0.1:6971"
+        "rerank_endpoint": "http://127.0.0.1:6971",
+        "min_timeout_sec": 90
     },
     "image": {
         "endpoint": "http://127.0.0.1:6972/comfyui",
         "workflow_dir": "ComfyUI-Shared/workflows",
-        "output_dir": "data/user"
+        "output_dir": "data/user",
+        "submit_timeout_sec": 60
     }
 }

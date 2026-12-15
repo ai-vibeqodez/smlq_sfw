@@ -80,7 +80,10 @@ Each attempt has a 2 s connect and a 45 s total deadline, and at most two retrie
 for a connect failure (reset, refused, DNS), an HTTP 408, 429 or 5xx.
 
 A timeout is never retried (a second 45-second wait is a worse answer than the first) and neither is any other 4xx (a
-request this client will keep getting wrong).
+request this client will keep getting wrong). A dev-only `llm.min_timeout_sec` raises the chat attempt and the image
+describer to that lower bound (and the stream's first-chunk and total deadlines with it); zero, the default, leaves
+every number above as written. It exists so the local GPU swap can wait out a cold llama-server load ([DOCKER §
+Profiles](DOCKER.md#profiles)).
 
 ### Fallthrough
 

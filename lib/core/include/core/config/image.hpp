@@ -6,6 +6,7 @@
 
 #include "core/config/address.hpp"
 
+#include <cstdint>
 #include <string>
 
 namespace aw::smlq_sfw::core {
@@ -23,6 +24,9 @@ struct ImageConfig {
     std::string workflow_dir = "/var/lib/smlq/comfyui/workflows";
     /* Non-empty. Made owner-only on first use, because what is written there is the husband's alone to see. */
     std::string output_dir = "/var/lib/smlq/user";
+    /* One submit's grace, in seconds. The default is the client's own thirty; a dev GPU swap raises it so a cold
+       ComfyUI container can start. */
+    std::int64_t submit_timeout_sec = 30;
 };
 
 } // namespace aw::smlq_sfw::core

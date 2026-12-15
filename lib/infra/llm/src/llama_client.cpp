@@ -83,18 +83,20 @@ LlamaClient::try_stream(const ProviderOptions* provider, const core::llm::Genera
                         aw::tpl::threading::CancellationToken cancel, core::llm::delta_fn on_delta) {
     const auto body = make_chat_completion_body(*request, options_, provider->model, true);
     const auto url = provider->endpoint + "/v1/chat/completions";
-    const auto timeout = request->bound ? std::min(request->bound->timeout, options_.stream_total_timeout)
-                                        : options_.stream_total_timeout;
+    const auto stream_total = std::max(options_.stream_total_timeout, options_.min_timeout);
+    const auto timeout =
+        std::max(request->bound ? std::min(request->bound->timeout, stream_total) : stream_total, options_.min_timeout);
+    const auto first_chunk = std::max(options_.stream_first_chunk_timeout, options_.min_timeout);
     CompletionStream stream{request->trace_id, cancel, on_delta, provider->name};
     const auto response =
-        co_await worker_.run([this, &body, &url, timeout, trace = request->trace_id, provider, &stream] {
+        co_await worker_.run([this, &body, &url, timeout, first_chunk, trace = request->trace_id, provider, &stream] {
             return transport_->post_stream(http::HttpRequest{.url = url,
                                                              .body = body,
                                                              .content_type = "application/json",
                                                              .headers = authorization_headers(*provider),
                                                              .connect_timeout = options_.connect_timeout,
                                                              .total_timeout = timeout,
-                                                             .first_chunk_timeout = options_.stream_first_chunk_timeout,
+                                                             .first_chunk_timeout = first_chunk,
                                                              .idle_timeout = options_.stream_idle_timeout,
                                                              .trace_id = trace},
                                            [&stream](std::string_view bytes) { return stream.feed(bytes); });
@@ -174,7 +176,8 @@ LlamaClient::try_generate(const ProviderOptions* provider, const core::llm::Gene
                           aw::tpl::threading::CancellationToken cancel) {
     const auto body = make_chat_completion_body(*request, options_, provider->model);
     const auto url = provider->endpoint + "/v1/chat/completions";
-    const auto timeout = request->bound ? request->bound->timeout : options_.total_timeout;
+    const auto timeout =
+        std::max(request->bound ? request->bound->timeout : options_.total_timeout, options_.min_timeout);
     const auto retries = request->bound ? std::min(request->bound->retries, std::size(options_.retry_delays))
                                         : std::size(options_.retry_delays);
     std::expected<http::HttpResponse, core::Error> response =

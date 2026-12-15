@@ -25,7 +25,7 @@ std::string config_json(const std::string& section) {
    non-empty and free of control bytes. Every refusal names the setting and never the value. */
 TEST_CASE("config: the image section is a base URL and two directories", "[core][config]") {
     const auto* const section =
-        R"({"endpoint":"http://comfyui-gpu:8188","workflow_dir":"workflows","output_dir":"data/user"})";
+        R"({"endpoint":"http://comfyui-gpu:8188","workflow_dir":"workflows","output_dir":"data/user","submit_timeout_sec":60})";
     auto named = parse_config(config_json(section));
     const auto why = named ? std::string{} : named.error().message;
     INFO(why);
@@ -33,6 +33,7 @@ TEST_CASE("config: the image section is a base URL and two directories", "[core]
     REQUIRE(named->image.endpoint == "http://comfyui-gpu:8188");
     REQUIRE(named->image.workflow_dir == "workflows");
     REQUIRE(named->image.output_dir == "data/user");
+    CHECK(named->image.submit_timeout_sec == 60);
 
     /* The same rule as a provider endpoint, checked while the document is still JSON: userinfo is refused because the resolved
        configuration is logged, and the reason never echoes the text. */

@@ -59,6 +59,16 @@ TEST_CASE("config: llm accepts ordered provider arrays and keeps a default embed
     CHECK(defaults->llm.providers.front().name == "local-qwen4");
     REQUIRE(defaults->llm.embedding_providers.size() == 1);
     CHECK(defaults->llm.embedding_providers.front().name == "local-nomic");
+    CHECK(defaults->llm.min_timeout_sec == 0);
+}
+
+TEST_CASE("config: llm.min_timeout_sec keeps a dev cold-start floor", "[core][config]") {
+    auto named = parse_config(config_json("llm", R"("min_timeout_sec":90)"));
+    REQUIRE(named);
+    CHECK(named->llm.min_timeout_sec == 90);
+    auto negative = parse_config(config_json("llm", R"("min_timeout_sec":-1)"));
+    REQUIRE(!negative);
+    CHECK(negative.error().message.starts_with("llm.min_timeout_sec"));
 }
 
 TEST_CASE("config: the embedding providers validate names, endpoints, models and dimensions by entry",
