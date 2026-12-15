@@ -86,6 +86,12 @@ public:
        [a-z0-9-] label; the api_key, endpoint, model and any prompt never reach a label. Retries stay inside one
        provider and therefore do not increment this family. */
     virtual void llm_provider_request(std::string_view /*provider*/, ProviderStatus /*status*/) {}
+    /* The tokens a successful provider call reported, added to `llm_provider_tokens_total{provider}` once per call:
+       prompt and completion for a chat call, the embedding's prompt tokens for an embedding call. No prompt, answer,
+       key or endpoint is part of it. */
+    virtual void llm_provider_tokens(std::string_view /*provider*/, std::int64_t /*tokens*/) {}
+    /* One provider skipped before any attempt, by the configured name and the cap that refused it. */
+    virtual void llm_provider_skipped(std::string_view /*provider*/, ProviderSkipReason /*reason*/) {}
     /* The generate call alone: typing indicator and presence pause excluded, the client's retries included. */
     virtual void observe_llm_generation(std::chrono::duration<double> /*elapsed*/) {}
     /* Time from the start of a streamed completion to its first text delta — the wait a streamed reply saves —

@@ -58,6 +58,13 @@ struct ProviderConfig {
     std::string api_key;
     std::string model;
     std::optional<std::int32_t> dimension;
+    /* A provider's optional daily budget: once today's summed tokens or estimated cost reaches it, the day is over
+       for that entry and the next one is tried. The two rates are integer micro-units per million tokens and are
+       what turns the reported usage into `cost_micros`; absent means zero, not an error. */
+    std::optional<std::int64_t> daily_token_cap = std::nullopt;
+    std::optional<std::int64_t> daily_cost_micros = std::nullopt;
+    std::optional<std::int64_t> input_cost_micros_per_mtok = std::nullopt;
+    std::optional<std::int64_t> output_cost_micros_per_mtok = std::nullopt;
 
     [[nodiscard]] friend bool operator==(const ProviderConfig&, const ProviderConfig&) = default;
 };
@@ -66,10 +73,12 @@ struct LlmConfig {
     /* The built-in defaults are the local one-entry arrays documented in CONFIGURATION § Keys (config_test.cpp pins
        them against config.base.json). A later entry is tried after an earlier one is rate-limited, quota-exhausted,
        timed out or unavailable. */
-    std::vector<ProviderConfig> providers{
-        {"local-gemma", "http://llama-server-cpu:6969", "", "gemma-3-12b-it-abliterated.q4_k_m.gguf", std::nullopt}};
-    std::vector<ProviderConfig> embedding_providers{
-        {"local-nomic", "http://llama-embed-cpu:6969", "", "nomic-embed-text-v1.5", 768}};
+    std::vector<ProviderConfig> providers{{"local-gemma", "http://llama-server-cpu:6969", "",
+                                           "gemma-3-12b-it-abliterated.q4_k_m.gguf", std::nullopt, std::nullopt,
+                                           std::nullopt, std::nullopt, std::nullopt}};
+    std::vector<ProviderConfig> embedding_providers{{"local-nomic", "http://llama-embed-cpu:6969", "",
+                                                     "nomic-embed-text-v1.5", 768, std::nullopt, std::nullopt,
+                                                     std::nullopt, std::nullopt}};
     /* Non-empty; kDefaultSystemPrompt unless config.json overrides it. */
     std::string system_prompt{kDefaultSystemPrompt};
     /* The reranker is a third llama.cpp instance, on the recall candidates. Empty endpoint is its documented off

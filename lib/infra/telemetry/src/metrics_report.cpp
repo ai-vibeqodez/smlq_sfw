@@ -113,10 +113,6 @@ void Telemetry::llm_request(core::LlmStatus status) {
     if (status == core::LlmStatus::ok) impl_->health.stamp_llm_ok();
 }
 
-void Telemetry::llm_provider_request(std::string_view provider, core::ProviderStatus status) {
-    impl_->llm_providers->Add({{"provider", std::string{provider}}, {"status", label(status)}}).Increment();
-}
-
 void Telemetry::observe_llm_generation(std::chrono::duration<double> elapsed) {
     impl_->llm_generation->Observe(elapsed.count());
 }

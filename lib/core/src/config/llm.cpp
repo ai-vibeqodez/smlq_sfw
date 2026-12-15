@@ -30,9 +30,17 @@ void from_json(const nlohmann::json& j, ProviderConfig& provider) {
     provider.endpoint = j.value("endpoint", std::string{});
     provider.api_key = j.value("api_key", std::string{});
     provider.model = j.value("model", std::string{});
+    const auto optional_integer = [&j](const char* key) -> std::optional<std::int64_t> {
+        if (!j.contains(key) || j.at(key).is_null()) return std::nullopt;
+        return j.at(key).get<std::int64_t>();
+    };
     if (j.contains("dimension") && !j.at("dimension").is_null()) {
         provider.dimension = j.at("dimension").get<std::int32_t>();
     }
+    provider.daily_token_cap = optional_integer("daily_token_cap");
+    provider.daily_cost_micros = optional_integer("daily_cost_micros");
+    provider.input_cost_micros_per_mtok = optional_integer("input_cost_micros_per_mtok");
+    provider.output_cost_micros_per_mtok = optional_integer("output_cost_micros_per_mtok");
 }
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(LlmToolsConfig, max_rounds)
@@ -44,11 +52,17 @@ namespace {
 
 constexpr auto kLlmKeys = std::to_array<std::string_view>(
     {"providers", "embedding_providers", "system_prompt", "use_mock", "rerank_endpoint", "rerank_model", "tools"});
-constexpr auto kProviderKeys = std::to_array<std::string_view>({"name", "endpoint", "api_key", "model", "dimension"});
+constexpr auto kProviderKeys =
+    std::to_array<std::string_view>({"name", "endpoint", "api_key", "model", "dimension", "daily_token_cap",
+                                     "daily_cost_micros", "input_cost_micros_per_mtok", "output_cost_micros_per_mtok"});
 constexpr auto kLlmToolKeys = std::to_array<std::string_view>({"max_rounds"});
 constexpr auto kHttpMockKeys = std::to_array<std::string_view>({"endpoint"});
 constexpr auto kProviderIntegers = std::to_array<config_detail::IntegralField>(
-    {{.path = "/dimension", .min = 1, .max = std::numeric_limits<std::int32_t>::max()}});
+    {{.path = "/dimension", .min = 1, .max = std::numeric_limits<std::int32_t>::max()},
+     {.path = "/daily_token_cap", .min = 0, .max = std::numeric_limits<std::int64_t>::max()},
+     {.path = "/daily_cost_micros", .min = 0, .max = std::numeric_limits<std::int64_t>::max()},
+     {.path = "/input_cost_micros_per_mtok", .min = 0, .max = std::numeric_limits<std::int64_t>::max()},
+     {.path = "/output_cost_micros_per_mtok", .min = 0, .max = std::numeric_limits<std::int64_t>::max()}});
 constexpr auto kLlmIntegers = std::to_array<config_detail::IntegralField>(
     {/* One round is a plain reply and sixteen is already a broken model; the loop's own 90 s bounds a runaway
         anyway, so this is the operator's ceiling, not the safety net. */
@@ -178,6 +192,16 @@ std::string validate_provider_list(const std::vector<ProviderConfig>& providers,
             if (!embedding) return fmt::format("{}.dimension is only for an embedding provider", prefix);
             if (*provider.dimension <= 0) return fmt::format("{}.dimension must be > 0", prefix);
         }
+        const auto non_negative = [&prefix](std::optional<std::int64_t> value, std::string_view field) {
+            if (value && *value < 0) return fmt::format("{}.{} must be >= 0", prefix, field);
+            return std::string{};
+        };
+        if (auto msg = non_negative(provider.daily_token_cap, "daily_token_cap"); !msg.empty()) return msg;
+        if (auto msg = non_negative(provider.daily_cost_micros, "daily_cost_micros"); !msg.empty()) return msg;
+        if (auto msg = non_negative(provider.input_cost_micros_per_mtok, "input_cost_micros_per_mtok"); !msg.empty())
+            return msg;
+        if (auto msg = non_negative(provider.output_cost_micros_per_mtok, "output_cost_micros_per_mtok"); !msg.empty())
+            return msg;
     }
     return {};
 }

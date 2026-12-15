@@ -20,3 +20,22 @@ is a process run against the WireMock double.
     `llm_provider_requests_total{provider="mock",status="ok"} ≥ 1`
   - log: at least one `Warn` `llm: provider fallthrough` with `from='down' to='mock'`; a completion log names `provider='mock'`
   - log: no record at any level contains `provider-secret`
+
+### E2E-PROVIDER-02 — A daily cap skips the primary and the next call goes to the fallback
+- **Tag:** [auto-e2e] · drive=process · source: [LLM § Fallthrough](../LLM.md#fallthrough),
+  [CONFIGURATION § Keys](../CONFIGURATION.md#keys), [MEMORY § Schema](../MEMORY.md#schema),
+  [RUNTIME § Health endpoint](../RUNTIME.md#health-endpoint)
+- **Setup:** `cfg/ok.json` (`llm.use_mock=false`); fresh DB; `metrics_bind=127.0.0.1:9090`; `brain.live_reply=false`;
+  `facts.enabled=false`; two chat providers `primary` at the double with `model="cap-primary"` and
+  `daily_token_cap=1`, and `fallback` at the double with `model="cap-fallback"`; the one embedding provider at the
+  double, and no reranker
+- **Action:** the husband sends two markerless texts, the first then the second after the first reply
+- **Assert:**
+  - action: the first reply completion names `cap-primary`, the second names `cap-fallback`
+  - db: `provider_usage` holds a row for `provider='primary'` with `prompt_tokens > 0` and `completion_tokens > 0`,
+    and a row for `provider='fallback'`
+  - metrics: `llm_provider_tokens_total{provider="primary"} > 0`;
+    `llm_provider_requests_total{provider="primary",status="quota"} >= 1`;
+    `llm_provider_skipped_total{provider="primary",reason="daily_cap"} >= 1`;
+    `llm_provider_requests_total{provider="fallback",status="ok"} >= 1`
+  - log: a `Warn` names `llm: provider daily cap reached` and `provider='primary'`

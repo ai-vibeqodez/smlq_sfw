@@ -150,6 +150,14 @@ struct Store final : core::IMemoryStore {
     search_web_chunks(core::TraceId, std::string, std::vector<float>, std::size_t) override {
         co_return std::vector<core::WebChunkHit>{};
     }
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::optional<core::ProviderUsage>, core::Error>>
+    provider_usage(core::TraceId, std::string, std::string) override {
+        co_return std::optional<core::ProviderUsage>{};
+    }
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<void, core::Error>>
+    add_provider_usage(core::TraceId, std::string, std::string, core::ProviderUsage) override {
+        co_return std::expected<void, core::Error>{};
+    }
 };
 
 /* The model: one fixed reply, which is what the typo pass then renders, and the neutral mood answer for the side call

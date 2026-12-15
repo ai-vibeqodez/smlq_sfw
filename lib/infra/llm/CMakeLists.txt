@@ -15,6 +15,7 @@ aw_smlq_sfw__add_domain(llm
         tests/facts_schema_test.cpp
         tests/llm_test.cpp
         tests/photo_schema_test.cpp
+        tests/provider_caps_test.cpp
         tests/provider_test.cpp
         tests/rerank_test.cpp
         tests/stream_test.cpp

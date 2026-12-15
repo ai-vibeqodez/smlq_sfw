@@ -64,6 +64,10 @@ validate_embedding(const http::HttpResponse& response, const core::TraceId& trac
     }
     core::llm::EmbeddingResponse out;
     out.model = model;
+    if (envelope.contains("usage") && envelope.at("usage").is_object()) {
+        out.usage_reported = true;
+        out.prompt_tokens = usage_token_count(envelope.at("usage"), "prompt_tokens");
+    }
     out.vector.reserve(values.size());
     for (const auto& value : values) {
         /* A NaN or an infinity would poison every cosine it took part in, and an integer past float's range would

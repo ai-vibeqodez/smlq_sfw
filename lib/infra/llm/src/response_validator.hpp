@@ -13,6 +13,8 @@
 #include "core/types.hpp"
 #include "http/http_transport.hpp"
 
+#include <nlohmann/json.hpp>
+
 #include <cstdint>
 #include <expected>
 #include <optional>
@@ -20,6 +22,11 @@
 #include <string_view>
 
 namespace aw::smlq_sfw::infra::llm {
+
+/* One usage count from a server's `usage` object: a missing or non-numeric value reads as zero, a value past int32 is
+   clamped. Both buffered validators, the embedding validator and a stream use this one rule, so none narrows a count
+   through nlohmann's `get<int32_t>()` into a negative it would carry as fact. */
+[[nodiscard]] std::int32_t usage_token_count(const nlohmann::json& usage, std::string_view key);
 
 /* A 2xx envelope, validated. Every other status and every malformed shape is an Error, logged before return.
    The distinctions the handler branches on:

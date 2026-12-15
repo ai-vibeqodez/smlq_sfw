@@ -56,7 +56,13 @@ bool CompletionStream::on_event(std::string_view data) {
     const auto chunk = json::parse(data, nullptr, false);
     if (!chunk.is_object() || !chunk.contains("choices") || !chunk.at("choices").is_array())
         return refuse("a stream chunk is not a completion");
-    /* No choice is no text — an accounting chunk a caller may ask for and this one never does. */
+    /* An accounting chunk may carry the usage block with no choice; it is read before the empty-choice return. */
+    if (chunk.contains("usage") && chunk.at("usage").is_object()) {
+        usage_reported_ = true;
+        prompt_tokens_ = usage_token_count(chunk.at("usage"), "prompt_tokens");
+        completion_tokens_ = usage_token_count(chunk.at("usage"), "completion_tokens");
+    }
+    /* No choice is no text — the accounting chunk a caller may ask for and this one never does. */
     if (chunk.at("choices").empty()) return true;
     const auto& choice = chunk.at("choices").at(0);
     if (!choice.is_object()) return refuse("a stream chunk's choice is not an object");

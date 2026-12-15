@@ -87,6 +87,11 @@ public:
                              std::vector<float> vector) override;
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::vector<core::WebChunkHit>, core::Error>>
     search_web_chunks(core::TraceId trace_id, std::string model, std::vector<float> query, std::size_t limit) override;
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::optional<core::ProviderUsage>, core::Error>>
+    provider_usage(core::TraceId trace_id, std::string provider, std::string day) override;
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<void, core::Error>>
+    add_provider_usage(core::TraceId trace_id, std::string provider, std::string day,
+                       core::ProviderUsage usage) override;
 
 private:
     std::expected<void, core::Error> save_now(const core::TraceId& trace_id, const core::MemoryMessage& message);
@@ -147,6 +152,10 @@ private:
                                                                                      const std::string& model,
                                                                                      const std::vector<float>& query,
                                                                                      std::size_t limit);
+    std::expected<std::optional<core::ProviderUsage>, core::Error>
+    provider_usage_now(const core::TraceId& trace_id, const std::string& provider, const std::string& day);
+    std::expected<void, core::Error> add_provider_usage_now(const core::TraceId& trace_id, const std::string& provider,
+                                                            const std::string& day, const core::ProviderUsage& usage);
 
     /* One message row from the common projection (chat, id, sender, direction, text, date, source, kind). */
     [[nodiscard]] std::expected<core::MemoryMessage, core::Error>

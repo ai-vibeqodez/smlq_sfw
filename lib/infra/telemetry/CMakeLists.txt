@@ -4,6 +4,7 @@ aw_smlq_sfw__add_domain(telemetry
         src/metrics.cpp
         src/metrics_server.cpp
         src/metrics_image.cpp
+        src/metrics_provider.cpp
         src/metrics_report.cpp
         src/metrics_tools.cpp
         src/metrics_management.cpp

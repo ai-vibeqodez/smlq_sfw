@@ -12,6 +12,7 @@
    answers, and the composition root is the only place that names it. */
 
 #include "core/llm/illm_client.hpp"
+#include "core/storage/memory_store.hpp"
 #include "core/telemetry/itelemetry.hpp"
 #include "http/http_transport.hpp"
 #include "http/http_worker.hpp"
@@ -24,6 +25,7 @@
 #include <chrono>
 #include <cstdint>
 #include <expected>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -41,6 +43,12 @@ struct ProviderOptions {
     platform::SecretString api_key;
     std::string model;
     std::optional<std::int32_t> dimension;
+    /* The provider's optional daily budget, in the same units the config documents. A zero rate means no cost is
+       estimated; a cap of zero is already reached. */
+    std::optional<std::int64_t> daily_token_cap = std::nullopt;
+    std::optional<std::int64_t> daily_cost_micros = std::nullopt;
+    std::optional<std::int64_t> input_cost_micros_per_mtok = std::nullopt;
+    std::optional<std::int64_t> output_cost_micros_per_mtok = std::nullopt;
 };
 
 struct LlamaClientOptions {
@@ -82,9 +90,12 @@ public:
        and so the number of threads per server: two, the LLM reply contract's cap
        (docs/LLM.md § Deadlines and retries). The embedding providers have their own workers, so a stalled embedding
        never takes a reply thread. `telemetry` receives one provider outcome per reached entry; a test that passes none
-       still gets the client's fallthrough. */
+       still gets the client's fallthrough. `memory` holds the daily provider counters and `now` is the UTC clock the
+       cap day is read from; a test injects both, while the composition root passes its store and the system clock. */
     LlamaClient(std::shared_ptr<http::IHttpTransport> transport, LlamaClientOptions options,
-                std::size_t concurrency = 2, std::shared_ptr<core::ITelemetry> telemetry = {});
+                std::size_t concurrency = 2, std::shared_ptr<core::ITelemetry> telemetry = {},
+                std::shared_ptr<core::IMemoryStore> memory = {},
+                std::function<std::chrono::system_clock::time_point()> now = {});
 
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<core::llm::GenerateResponse, core::Error>>
     generate(core::llm::GenerateRequest request, aw::tpl::threading::CancellationToken cancel) override;
@@ -108,6 +119,8 @@ private:
     struct Attempt {
         std::expected<Result, core::Error> outcome;
         bool may_fallthrough = false;
+        core::ProviderUsage usage;
+        bool usage_reported = false;
     };
     [[nodiscard]] aw::tpl::threading::tasks::Task<Attempt<std::string>>
     try_stream(const ProviderOptions* provider, const core::llm::GenerateRequest* request,
@@ -120,7 +133,9 @@ private:
 
     std::shared_ptr<http::IHttpTransport> transport_;
     std::shared_ptr<core::ITelemetry> telemetry_;
+    std::shared_ptr<core::IMemoryStore> memory_;
     LlamaClientOptions options_;
+    std::function<std::chrono::system_clock::time_point()> now_;
     http::HttpWorker worker_;
     http::HttpWorker embedding_worker_;
     http::HttpWorker rerank_worker_;

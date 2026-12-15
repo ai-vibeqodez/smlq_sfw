@@ -184,6 +184,39 @@ TEST_CASE("config_reload: a restart-only change names its key and never its valu
     CHECK_FALSE(text.contains("+79990001122"));
 }
 
+/* A provider's budget is part of the ordered entry, so changing it is a change of `llm.providers`: restart-only,
+   one Info naming the array and never the cap or cost value. */
+TEST_CASE("config_reload: a provider cap change is restart-only with its array", "[app][reload]") {
+    Scratch scratch;
+    auto document = config_with("old persona");
+    const nlohmann::json provider = {{"name", "local-gemma"},
+                                     {"endpoint", "http://127.0.0.1:6969"},
+                                     {"model", "gemma-test"},
+                                     {"daily_token_cap", 10},
+                                     {"input_cost_micros_per_mtok", 1000}};
+    document.at("llm") =
+        nlohmann::json{{"system_prompt", "old persona"}, {"providers", nlohmann::json::array({provider})}};
+    scratch.write(document.dump());
+    CaseLog logs(scratch.log);
+    auto telemetry = std::make_shared<RecordingTelemetry>();
+    auto prompt = std::make_shared<app::ConfigPromptSource>("old persona");
+    auto current = core::load_config_file(scratch.config);
+    REQUIRE(current.has_value());
+    app::ConfigReloader reloader(scratch.config, prompt, telemetry, *current);
+
+    document.at("llm").at("providers").at(0).at("daily_token_cap") = 20;
+    document.at("llm").at("providers").at(0).at("input_cost_micros_per_mtok") = 2000;
+    scratch.write(document.dump());
+    REQUIRE(reloader.reload() == core::ReloadResult::restart_only);
+
+    CHECK(prompt->current() == "old persona");
+    CHECK(telemetry->last.load() == core::ReloadResult::restart_only);
+    const auto text = logs.contents();
+    CHECK(text.contains("'llm.providers' is restart-only"));
+    CHECK_FALSE(text.contains("'daily_token_cap'"));
+    CHECK_FALSE(text.contains("'input_cost_micros_per_mtok'"));
+}
+
 /* The second reloadable key: the level reaches the running logger through its one setter, so what is below it is
    dropped from both sinks and what is at or above it is written — the line that names the change included, because it
    precedes the change. */

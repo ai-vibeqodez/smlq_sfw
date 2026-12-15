@@ -167,10 +167,6 @@ std::expected<std::unique_ptr<Telemetry>, core::Error> Telemetry::create(std::st
     for (const auto status : kLlmStatuses) {
         impl->llm.at(static_cast<std::size_t>(status)) = &llm.Add({{"status", label(status)}});
     }
-    impl->llm_providers = &prometheus::BuildCounter()
-                               .Name("llm_provider_requests_total")
-                               .Help("One ordered provider's outcome per chat or embedding call")
-                               .Register(*impl->registry);
     impl->llm_generation = &prometheus::BuildHistogram()
                                 .Name("llm_generation_latency_seconds")
                                 .Help("Time of one completion, the client's retries included")
@@ -472,6 +468,7 @@ std::expected<std::unique_ptr<Telemetry>, core::Error> Telemetry::create(std::st
                                   .Register(*impl->registry)
                                   .Add({});
 
+    build_provider_families(*impl);
     build_tool_families(*impl);
     build_management_families(*impl);
     build_image_families(*impl);

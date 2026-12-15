@@ -221,6 +221,10 @@ inline const char* label(core::ProviderStatus status) {
     return core::provider_status_name(status).data();
 }
 
+inline const char* label(core::ProviderSkipReason reason) {
+    return core::provider_skip_reason_name(reason).data();
+}
+
 inline const char* label(core::BrainDropReason reason) {
     return reason == core::BrainDropReason::lane_full ? "lane_full" : "inflight";
 }

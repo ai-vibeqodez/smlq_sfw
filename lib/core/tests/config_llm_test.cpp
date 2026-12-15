@@ -271,4 +271,51 @@ TEST_CASE("config: an api_key is optional and refuses a control byte", "[core][c
     CHECK(!bad.error().message.contains("bad"));
 }
 
+/* The optional daily budget is a non-negative integer on each provider entry; a fractional, negative or past-int64
+   value is named while the document is JSON, and a zero is the cap already reached. */
+TEST_CASE("config: provider entries accept optional daily caps and integer cost rates", "[core][config]") {
+    auto parsed = parse_config(
+        config_json("llm", R"("providers":[{"name":"chat","endpoint":"https://a.example","model":"m",)"
+                           R"("daily_token_cap":123456,"daily_cost_micros":9000000,)"
+                           R"("input_cost_micros_per_mtok":2500000,"output_cost_micros_per_mtok":10000000}],)"
+                           R"("embedding_providers":[{"name":"embed","endpoint":"https://e.example","model":"e",)"
+                           R"("daily_token_cap":0,"daily_cost_micros":0}])"));
+    REQUIRE(parsed);
+    const auto& chat = parsed->llm.providers.at(0);
+    CHECK(chat.daily_token_cap == 123456);
+    CHECK(chat.daily_cost_micros == 9000000);
+    CHECK(chat.input_cost_micros_per_mtok == 2500000);
+    CHECK(chat.output_cost_micros_per_mtok == 10000000);
+    const auto& embed = parsed->llm.embedding_providers.at(0);
+    CHECK(embed.daily_token_cap == 0);
+    CHECK(embed.daily_cost_micros == 0);
+    CHECK_FALSE(embed.input_cost_micros_per_mtok.has_value());
+    CHECK_FALSE(embed.output_cost_micros_per_mtok.has_value());
+
+    for (const auto& [field, value] :
+         std::vector<std::pair<std::string, std::string>>{{"daily_token_cap", "-1"},
+                                                          {"daily_token_cap", "1.9"},
+                                                          {"daily_token_cap", "18446744073709551616"},
+                                                          {"daily_cost_micros", "-1"},
+                                                          {"daily_cost_micros", "1.5"},
+                                                          {"input_cost_micros_per_mtok", "-1"},
+                                                          {"input_cost_micros_per_mtok", "0.1"},
+                                                          {"output_cost_micros_per_mtok", "-1"},
+                                                          {"output_cost_micros_per_mtok", "1e100"}}) {
+        INFO(field << "=" << value);
+        auto bad = parse_config(config_json(
+            "llm", fmt::format(R"("providers":[{{"name":"chat","endpoint":"https://a.example","model":"m","{}":{}}}])",
+                               field, value)));
+        REQUIRE(!bad);
+        CHECK(bad.error().code == ErrorCode::config_invalid);
+        CHECK(bad.error().message.starts_with("llm.providers[0]." + field));
+    }
+
+    /* The parser's bound is repeated for a Config built in code, which never went through the JSON walk. */
+    auto code = parse_config(config_json("llm", ""));
+    REQUIRE(code);
+    code->llm.providers.front().daily_cost_micros = -1;
+    CHECK(validate_config(*code) == "llm.providers[0].daily_cost_micros must be >= 0");
+}
+
 } // namespace aw::smlq_sfw::core

@@ -59,6 +59,7 @@ struct Completion {
     nlohmann::json tool_calls;
     std::int32_t prompt_tokens = 0;
     std::int32_t completion_tokens = 0;
+    bool usage_reported = false;
 };
 
 std::expected<Completion, core::Error> completion(const http::HttpResponse& response, const core::TraceId& trace_id,
@@ -94,24 +95,13 @@ std::expected<Completion, core::Error> completion(const http::HttpResponse& resp
     else if (message.contains("content") && !message.at("content").is_null())
         return std::unexpected(rejected(trace_id, "completion's message.content is not a string"));
     if (message.contains("tool_calls")) out.tool_calls = message.at("tool_calls");
-    /* The usage block feeds the log and the metrics; a missing or null count reads as zero, never as a reason to
-       throw the reply away. A count the server sends past the type is clamped rather than narrowed by nlohmann's
-       get<int32_t>(), which static_casts: 2^63-1 arrives as -1, and a negative token count is a log line and a
-       metric an operator cannot act on. The validator answers with a reply or an Error, never an exception. */
-    const auto count = [](const json& usage, const char* key) -> std::int32_t {
-        if (!usage.contains(key)) return 0;
-        const auto& value = usage.at(key);
-        /* Unsigned first: a uint64 past int64's range would read as a signed number it is not. */
-        if (value.is_number_unsigned()) {
-            const auto raw = value.get<std::uint64_t>();
-            return raw > static_cast<std::uint64_t>(kMaxTokenCount) ? kMaxTokenCount : static_cast<std::int32_t>(raw);
-        }
-        if (!value.is_number_integer()) return 0;
-        return static_cast<std::int32_t>(std::clamp<std::int64_t>(value.get<std::int64_t>(), 0, kMaxTokenCount));
-    };
+    /* The usage block feeds the log, the metrics and the provider's daily counters; a missing or null count reads as
+       zero, never as a reason to throw the reply away. `usage_reported` distinguishes a block the server sent from one
+       it omitted, so a zero is not mistaken for an absent report. */
     if (envelope.contains("usage") && envelope.at("usage").is_object()) {
-        out.prompt_tokens = count(envelope.at("usage"), "prompt_tokens");
-        out.completion_tokens = count(envelope.at("usage"), "completion_tokens");
+        out.usage_reported = true;
+        out.prompt_tokens = usage_token_count(envelope.at("usage"), "prompt_tokens");
+        out.completion_tokens = usage_token_count(envelope.at("usage"), "completion_tokens");
     }
     return out;
 }
@@ -164,6 +154,19 @@ std::expected<std::vector<core::ToolCall>, core::Error> parse_calls(const nlohma
 
 } // namespace
 
+std::int32_t usage_token_count(const nlohmann::json& usage, std::string_view key) {
+    const auto found = usage.find(key);
+    if (found == usage.end()) return 0;
+    const auto& value = *found;
+    /* Unsigned first: a uint64 past int64's range would read as a signed number it is not. */
+    if (value.is_number_unsigned()) {
+        const auto raw = value.get<std::uint64_t>();
+        return raw > static_cast<std::uint64_t>(kMaxTokenCount) ? kMaxTokenCount : static_cast<std::int32_t>(raw);
+    }
+    if (!value.is_number_integer()) return 0;
+    return static_cast<std::int32_t>(std::clamp<std::int64_t>(value.get<std::int64_t>(), 0, kMaxTokenCount));
+}
+
 /* 429 is the rate limit; 402 is quota exhaustion, 408 and 5xx are the server's transient trouble and fall through like
    a connect failure or timeout. Any other non-2xx is a request this client will keep getting wrong. */
 core::ErrorCode status_code(std::int64_t status) {
@@ -209,6 +212,7 @@ validate_completion(const http::HttpResponse& response, const core::TraceId& tra
     out.tool_calls = std::move(*calls);
     out.prompt_tokens = turn->prompt_tokens;
     out.completion_tokens = turn->completion_tokens;
+    out.usage_reported = turn->usage_reported;
     tel::Debug("llm: completion ok trace_id={} provider='{}' prompt_tokens={} completion_tokens={} chars={} calls={}",
                trace_id, provider, out.prompt_tokens, out.completion_tokens, out.reply.size(), out.tool_calls.size());
     return out;
@@ -229,6 +233,7 @@ std::expected<core::llm::GenerateResponse, core::Error> validate_schema_completi
     out.text = std::move(text->content);
     out.prompt_tokens = text->prompt_tokens;
     out.completion_tokens = text->completion_tokens;
+    out.usage_reported = text->usage_reported;
     tel::Debug("llm: schema completion ok trace_id={} provider='{}' prompt_tokens={} completion_tokens={}", trace_id,
                provider, out.prompt_tokens, out.completion_tokens);
     return out;

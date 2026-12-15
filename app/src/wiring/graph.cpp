@@ -144,6 +144,10 @@ std::expected<std::unique_ptr<Graph>, int> build_graph(const core::Config& confi
         if (!config.llm.use_mock) provider.api_key = platform::SecretString{setting.api_key};
         provider.model = setting.model;
         provider.dimension = setting.dimension;
+        provider.daily_token_cap = setting.daily_token_cap;
+        provider.daily_cost_micros = setting.daily_cost_micros;
+        provider.input_cost_micros_per_mtok = setting.input_cost_micros_per_mtok;
+        provider.output_cost_micros_per_mtok = setting.output_cost_micros_per_mtok;
         return provider;
     };
     for (const auto& setting : config.llm.providers)
@@ -159,7 +163,8 @@ std::expected<std::unique_ptr<Graph>, int> build_graph(const core::Config& confi
     const auto reply_endpoint = llm_options.providers.front().endpoint;
     const auto reply_model = llm_options.providers.front().model;
     auto llm_client =
-        std::make_shared<infra::llm::LlamaClient>(std::move(transport), std::move(llm_options), 2, graph->telemetry);
+        std::make_shared<infra::llm::LlamaClient>(std::move(transport), std::move(llm_options), 2, graph->telemetry,
+                                                  graph->memory, [] { return std::chrono::system_clock::now(); });
     graph->llm = llm_client;
     /* The system prompt the reply is built on, behind the holder the reload thread writes: one value, so a swap is
        what the next generation reads rather than a second copy nothing updates. */

@@ -12,6 +12,7 @@ aw_smlq_sfw__add_domain(storage
         src/sqlite_mood_store.cpp
         src/sqlite_note_store.cpp
         src/sqlite_personality_store.cpp
+        src/sqlite_provider_usage.cpp
         src/sqlite_memory_store_factory.cpp
         src/sqlite_web_store.cpp
         src/storage_time.cpp
@@ -26,6 +27,7 @@ aw_smlq_sfw__add_domain(storage
         tests/mood_store_test.cpp
         tests/notes_store_test.cpp
         tests/personality_store_test.cpp
+        tests/provider_usage_test.cpp
         tests/storage_test.cpp
         tests/turn_trace_test.cpp
         tests/web_store_test.cpp

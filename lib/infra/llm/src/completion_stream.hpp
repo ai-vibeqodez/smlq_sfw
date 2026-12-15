@@ -16,6 +16,7 @@
 #include <aw/tpl/threading/cancellation_token.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <exception>
 #include <optional>
@@ -32,6 +33,11 @@ public:
     /* Whether any text reached the callback. A provider fallback is safe only before the first piece, since a stream
        cannot take back what the caller has already seen. */
     [[nodiscard]] bool delivered_text() const noexcept { return chunks_ > 0; }
+
+    /* The usage block the server sent, if any: a stream may account for itself in its last chunk. */
+    [[nodiscard]] bool usage_reported() const noexcept { return usage_reported_; }
+    [[nodiscard]] std::int32_t prompt_tokens() const noexcept { return prompt_tokens_; }
+    [[nodiscard]] std::int32_t completion_tokens() const noexcept { return completion_tokens_; }
 
     /* The body as it arrives. False ends the call at once: the sentinel was read, the token fired, a chunk was
        refused, the body crossed its ceiling, or the callback threw. Never throws — it runs inside libcurl's C write
@@ -60,6 +66,9 @@ private:
     std::exception_ptr thrown_;
     const char* refusal_ = nullptr;
     std::size_t chunks_ = 0;
+    std::int32_t prompt_tokens_ = 0;
+    std::int32_t completion_tokens_ = 0;
+    bool usage_reported_ = false;
     bool done_ = false;
 };
 

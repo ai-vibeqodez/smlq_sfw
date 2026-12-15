@@ -28,7 +28,8 @@ time behind a mutex, so the same thread never runs two statements at once. The r
 `IMemoryStore::mood_state` (one chat's mood, or none), `IMemoryStore::attitude` (one contact's standing, or none),
 `IMemoryStore::notes_matching` (a chat's notes by keyword,
 newest first), `IMemoryStore::similar_notes` (the notes by meaning), `IMemoryStore::recent_web_documents` (the newest fetched
-web documents, newest first) and `IMemoryStore::search_web_chunks` (the web chunks by meaning); the write surface is
+web documents, newest first), `IMemoryStore::search_web_chunks` (the web chunks by meaning) and
+`IMemoryStore::provider_usage` (one provider's UTC day totals, or none); the write surface is
 `IMemoryStore::save`
 (idempotent), `attach_media_text` (the transcript or description of a media message, upserted by its ids),
 `save_embedding` (the vector that follows a save), `upsert_fact` (the fact store, the one write Brain makes itself:
@@ -37,7 +38,8 @@ never an edit), `save_mood_state` (one row per chat, replaced), `save_attitude` 
 `save_note` (the next note of a chat),
 `save_note_embedding` (the vector that follows a note), `save_web_document` (a fetched document, refused as a repeat
 inside the dedup window and otherwise answering its row id), `save_web_chunks` (a document's chunks, one transaction),
-`save_web_chunk_embedding` (the vector that follows a chunk) and `remove_older_than` for retention.
+`save_web_chunk_embedding` (the vector that follows a chunk), `add_provider_usage` (the daily counters a successful
+provider call adds) and `remove_older_than` for retention.
 
 **Migrations.** `PRAGMA user_version` counts the migrations that ran. One migration is one file under
 `lib/infra/storage/src/migrations/`, named after what it creates and holding both halves: its `up` statements and the
@@ -46,8 +48,8 @@ its own transaction, recording `user_version` in that same transaction. A step i
 file already ran the earlier ones. The list is Memory's `conversation_messages`, Recall's `embeddings`, Facts'
 `facts`, History import's `import_cursor`, Personality's `personality_profile` and `personality_example`, Mood's
 `mood_state`, Attitude's `contact_attitude`, Tracing's `turn_traces`, Media's `kind` column, Notes' `notes` and `note_embeddings` tables and Web's
-`web_documents` and `web_chunks` with `web_chunk_embeddings`; later phases append their files the same way — Contacts'
-audit and confirmation tables. A file whose
+`web_documents` and `web_chunks` with `web_chunk_embeddings`, and the provider caps' `provider_usage`; later phases
+append their files the same way — Contacts' audit and confirmation tables. A file whose
 version is past this build's list is refused with `memory_schema_error`, never written. `rollback_to` runs the `down`
 statements newest first; the bot itself only migrates up, so rollback is the restore drill and the test that keeps
 every `down` inverse of its `up`.
@@ -220,6 +222,16 @@ CREATE TABLE pending_confirmations (
   created_at TEXT NOT NULL
 );
 CREATE INDEX pending_confirmations_expiry ON pending_confirmations (expires_at);
+
+CREATE TABLE provider_usage (
+  provider TEXT NOT NULL,
+  day TEXT NOT NULL,
+  prompt_tokens INTEGER NOT NULL,
+  completion_tokens INTEGER NOT NULL,
+  embedding_tokens INTEGER NOT NULL,
+  cost_micros INTEGER NOT NULL,
+  PRIMARY KEY(provider, day)
+);
 ```
 
 - `message_id` is Telegram's own id in both directions. A reply's id exists only in the send outcome, so the channel
@@ -233,6 +245,10 @@ CREATE INDEX pending_confirmations_expiry ON pending_confirmations (expires_at);
 - `UNIQUE(chat_id, message_id)` is the deduplication: a redelivered message after a restart keeps one row.
 - `message_row_id` keys an embedding by the message row itself, so the cascade deletes it with the message and no
   retention job has to know about vectors.
+- `provider_usage` is one row per configured provider name and UTC date; `day` is `YYYY-MM-DD` from the client's
+  injected clock, the four counters are that day's sums, and the add is one atomic statement. A restart reads the same
+  row, so a daily cap does not reset with the process. No column holds a key, endpoint, prompt, answer or error; the
+  row is read before an attempt and added after a successful call ([LLM § Fallthrough](LLM.md#fallthrough)).
 - `model` and `dimension` are what the vector is: a query compares only rows of its own model and size, so a model
   change in config sets the old rows aside instead of mixing two vector spaces.
 - `vector` is the float32 array as a SQLite BLOB, little-endian, `dimension * 4` bytes; a BLOB of another length is a
@@ -731,8 +747,9 @@ server loads Gemma 3 plus its vision projector and does not serve embeddings, so
 ([DOCKER § Profiles](DOCKER.md#profiles)).
 
 The one embedding provider is the first entry of `llm.embedding_providers`; `llm.providers` is the reply's ordered
-list. Each entry is `{name, endpoint, api_key, model, dimension?}` and a later entry is a fallback tried after the
-earlier one fails with 402, 408, 429, 5xx, a connect failure or a timeout. The resolved provider's `model` labels every
+list. Each entry is `{name, endpoint, api_key, model, dimension?}` plus the optional daily cap and cost fields of
+[CONFIGURATION § Keys](CONFIGURATION.md#keys), and a later entry is a fallback tried after the earlier one fails with
+402, 408, 429, 5xx, a connect failure or a timeout. The resolved provider's `model` labels every
 vector; its optional `dimension` pins the answer's size, and an absent one takes the model's own.
 
 | Setting | Default | Meaning |

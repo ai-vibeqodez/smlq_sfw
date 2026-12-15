@@ -112,6 +112,8 @@ public:
     void observe_processing(std::chrono::duration<double> elapsed) override;
     void llm_request(core::LlmStatus status) override;
     void llm_provider_request(std::string_view provider, core::ProviderStatus status) override;
+    void llm_provider_tokens(std::string_view provider, std::int64_t tokens) override;
+    void llm_provider_skipped(std::string_view provider, core::ProviderSkipReason reason) override;
     void observe_llm_generation(std::chrono::duration<double> elapsed) override;
     void observe_llm_first_token(std::chrono::duration<double> elapsed) override;
     void reply_stream_failure() override;
@@ -201,6 +203,9 @@ private:
     /* The release's four, split into metrics_release.cpp: bus handler failures, active chats, database bytes and the
        last verified backup's instant. */
     static void build_release_families(Impl& impl);
+    /* The ordered providers' three, split into metrics_provider.cpp: each attempt's outcome, the successful call's
+       token total and the daily-cap skips. */
+    static void build_provider_families(Impl& impl);
     /* Recompute the active-chat gauge from the in-memory last-seen map; called when a message arrives and at scrape. */
     void refresh_active_chats() const;
     explicit Telemetry(std::unique_ptr<Impl> impl);

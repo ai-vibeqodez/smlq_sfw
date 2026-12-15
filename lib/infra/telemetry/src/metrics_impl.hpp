@@ -89,8 +89,10 @@ struct Telemetry::Impl {
     std::array<prometheus::Counter*, kSendStatuses.size()> sent{};
     prometheus::Histogram* processing = nullptr;
     std::array<prometheus::Counter*, kLlmStatuses.size()> llm{};
-    /* A family, not an array: the provider label is a configured, bounded name, so its series follow the config. */
+    /* Families, not arrays: the provider label is a configured, bounded name, so its series follow the config. */
     prometheus::Family<prometheus::Counter>* llm_providers = nullptr;
+    prometheus::Family<prometheus::Counter>* llm_provider_tokens = nullptr;
+    prometheus::Family<prometheus::Counter>* llm_provider_skipped = nullptr;
     prometheus::Histogram* llm_generation = nullptr;
     /* A streamed reply's two: the wait before its first text, and the streams that failed. */
     prometheus::Histogram* llm_first_token = nullptr;

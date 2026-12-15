@@ -169,6 +169,14 @@ struct FakeStore final : core::IMemoryStore {
     search_web_chunks(core::TraceId, std::string, std::vector<float>, std::size_t) override {
         co_return std::vector<core::WebChunkHit>{};
     }
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::optional<core::ProviderUsage>, core::Error>>
+    provider_usage(core::TraceId, std::string, std::string) override {
+        co_return std::optional<core::ProviderUsage>{};
+    }
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<void, core::Error>>
+    add_provider_usage(core::TraceId, std::string, std::string, core::ProviderUsage) override {
+        co_return std::expected<void, core::Error>{};
+    }
 };
 
 /* A clock the test advances by hand: the job reads it before the wait and after it. */

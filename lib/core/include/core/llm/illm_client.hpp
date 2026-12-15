@@ -81,9 +81,11 @@ struct GenerateResponse {
     /* A `facts` request's answer: the completion's text, checked to be one JSON object and nothing more. The caller
        owns the schema's own range checks, because they are its business and not the transport's. */
     std::string text;
-    /* From the server's usage block, for the log and the metrics. */
+    /* From the server's usage block, for the log, the metrics and the provider's daily counters. The server may omit
+       the block; the counts are zero then and `usage_reported` is false, which is what the cap write warns about. */
     std::int32_t prompt_tokens = 0;
     std::int32_t completion_tokens = 0;
+    bool usage_reported = false;
 };
 
 /* One text to embed. The dimension is the client's configured one, not the caller's decision: the model server is
@@ -100,6 +102,10 @@ struct EmbeddingRequest {
 struct EmbeddingResponse {
     std::string model;
     std::vector<float> vector;
+    /* The usage block's prompt tokens, and whether the server sent one. A calling provider's daily counters use the
+       first as its embedding tokens; the second separates a reported zero from an absent block. */
+    std::int32_t prompt_tokens = 0;
+    bool usage_reported = false;
 };
 
 /* One recall query against the candidate texts of its cosine search. `texts` carries only the messages the store

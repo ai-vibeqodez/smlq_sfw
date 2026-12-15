@@ -106,6 +106,10 @@ TEST_CASE("config: omitted keys keep the documented defaults", "[core][config]")
     REQUIRE(cfg->llm.providers.front().model == "gemma-3-12b-it-abliterated.q4_k_m.gguf");
     REQUIRE(cfg->llm.providers.front().api_key.empty());
     REQUIRE_FALSE(cfg->llm.providers.front().dimension.has_value());
+    REQUIRE_FALSE(cfg->llm.providers.front().daily_token_cap.has_value());
+    REQUIRE_FALSE(cfg->llm.providers.front().daily_cost_micros.has_value());
+    REQUIRE_FALSE(cfg->llm.providers.front().input_cost_micros_per_mtok.has_value());
+    REQUIRE_FALSE(cfg->llm.providers.front().output_cost_micros_per_mtok.has_value());
     REQUIRE(cfg->llm.embedding_providers.size() == 1);
     REQUIRE(cfg->llm.embedding_providers.front().name == "local-nomic");
     REQUIRE(cfg->llm.embedding_providers.front().endpoint == "http://llama-embed-cpu:6969");

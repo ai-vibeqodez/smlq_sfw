@@ -22,7 +22,8 @@ namespace aw::smlq_sfw::infra::llm {
 /* Turns a 2xx envelope into the one vector, or an Error logged before return. A non-2xx maps like a completion
    (429 → llm_rate_limited, 408/5xx → llm_unavailable, anything else → llm_invalid_response); a vector whose size is
    not `dimension` is `embedding_dimension_mismatch`, the one code an operator fixes in config; an absent dimension
-   accepts the model's own answer. `model` is the resolved provider's configured name, not the field in the response:
+   accepts the model's own answer. The usage block's prompt tokens are the embedding tokens a provider daily cap uses;
+   an absent block is reported as zero with `usage_reported` false. `model` is the resolved provider's configured name, not the field in the response:
    it labels the stored vectors, so a fallback's vectors stay in that provider's space. The input text never appears in
    a log line. */
 [[nodiscard]] std::expected<core::llm::EmbeddingResponse, core::Error>

@@ -162,6 +162,16 @@ struct WebChunkHit {
 inline constexpr std::size_t kWebSearchCandidates = 2'000;
 inline constexpr std::size_t kWebChunkHits = 8;
 
+/* One provider's usage on one UTC day. The store keeps the additive columns — prompt, completion and embedding
+   tokens and the estimated cost in integer micro-units — under `(provider, day)`; no key, endpoint, prompt or answer
+   has a column. A row the caller reads back is the day's totals, and an add is atomic in the store. */
+struct ProviderUsage {
+    std::int64_t prompt_tokens = 0;
+    std::int64_t completion_tokens = 0;
+    std::int64_t embedding_tokens = 0;
+    std::int64_t cost_micros = 0;
+};
+
 /* The durable conversation, independent of the database behind it. Every method can fail — the store is I/O — and
    returns `std::expected` with a stable `core::ErrorCode`, logged before it is returned. */
 class IMemoryStore {
@@ -309,6 +319,16 @@ public:
        the window holds. */
     [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<std::vector<WebChunkHit>, Error>>
     search_web_chunks(TraceId trace_id, std::string model, std::vector<float> query, std::size_t limit) = 0;
+
+    /* One provider's usage for the UTC `day`, or nullopt while it has none — the ordinary state before its first
+       call, not a failure. The caller names the day from its injected clock, so a test needs no clock here. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<std::optional<ProviderUsage>, Error>>
+    provider_usage(TraceId trace_id, std::string provider, std::string day) = 0;
+
+    /* Adds one successful call's usage to `(provider, day)` in one statement, creating the row when it is the first.
+       A failed write is the caller's to report and never undoes the call that already succeeded. */
+    [[nodiscard]] virtual aw::tpl::threading::tasks::Task<std::expected<void, Error>>
+    add_provider_usage(TraceId trace_id, std::string provider, std::string day, ProviderUsage usage) = 0;
 };
 
 } // namespace aw::smlq_sfw::core

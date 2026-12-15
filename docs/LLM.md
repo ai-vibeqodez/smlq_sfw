@@ -66,17 +66,32 @@ request this client will keep getting wrong).
 a connect failure, or a timeout is recorded as `fallthrough` and the next provider is asked; 400, 401 and 403 are
 terminal, so the one `Error` names the provider and no later provider is tried. A provider's own retries run before the
 list moves on: the chat call keeps the two retries above, while an embedding is one attempt. When every entry is
-exhausted the call returns the last provider's existing code — `llm_unavailable`, `llm_rate_limited` or `llm_timeout`,
-never a new one — and the one-entry local configuration behaves exactly as it did before the arrays.
+exhausted by an attempted call it returns the last provider's existing code — `llm_unavailable`, `llm_rate_limited` or
+`llm_timeout`, never a new one — and the one-entry local configuration behaves exactly as it did before the arrays.
+
+A provider entry may also carry a daily budget. Before an attempt the loop reads today's `provider_usage` row for that
+provider's name; when its summed prompt, completion and embedding tokens reach `daily_token_cap`, or its estimated
+`cost_micros` reaches `daily_cost_micros`, the entry is skipped with `status="quota"` and the next one is tried. The
+day is the UTC date of the client's injected clock, and the row is durable, so a restart on the same day does not reset
+the spend. When every entry is over its cap the call returns `llm_unavailable`, not a new code.
+
+After a successful call the reported prompt and completion tokens, or an embedding's prompt tokens as embedding tokens,
+are added atomically for that provider and day. The estimated cost is integer micro-units: `input_cost_micros_per_mtok`
+applies to prompt and embedding tokens and `output_cost_micros_per_mtok` to completion tokens, with absent rates
+counting zero. A response without a `usage` object counts zero and logs one `Warn`; a stream's accounting chunk may
+carry the block and is charged the same way. A failed usage write logs one `Warn` and never fails the already
+successful reply ([MEMORY § Schema](MEMORY.md#schema) names the table). Both caps and both rates are optional; a zero
+cap is already reached.
 
 A stream falls through only while no text has reached the caller: once a delta was handed over, the next provider is
 never asked because the text cannot be taken back. A provider is never retried after a stream begins.
 
 The resolved provider's name is carried in each relevant log line with the trace id and is the `provider` label of
-`llm_provider_requests_total{provider,status}` (`ok`, `fallthrough` or `error`), the only label into which a resolved
-provider enters ([RUNTIME § Health endpoint](RUNTIME.md#health-endpoint)). The `api_key` never reaches a log, a metric,
-a trace or an error; an empty key sends no `Authorization` header and a non-empty one sends `Bearer` to that provider
-alone. [CONFIGURATION § Keys](CONFIGURATION.md#keys) owns the entry fields.
+`llm_provider_requests_total{provider,status}` (`ok`, `fallthrough`, `quota` or `error`),
+`llm_provider_tokens_total{provider}` and `llm_provider_skipped_total{provider,reason="daily_cap"}` — the only labels
+into which a resolved provider enters ([RUNTIME § Health endpoint](RUNTIME.md#health-endpoint)). The `api_key` never
+reaches a log, a metric, a trace or an error; an empty key sends no `Authorization` header and a non-empty one sends
+`Bearer` to that provider alone. [CONFIGURATION § Keys](CONFIGURATION.md#keys) owns the entry fields.
 
 The transport itself (`infra/http`) has no retry policy and speaks for no one client: no HTTP response arrives as
 `http_unavailable` (800) or, for a deadline, `http_timeout` (801). The LLM adapter answers in its own vocabulary:
@@ -172,7 +187,9 @@ The validator answers with a reply or an `Error`, never an exception, whatever t
 The logs carry the trace, the resolved provider's name, the HTTP status or error code, the attempt, the prompt and
 completion token counts and the call count (`llm: completion ok` at Debug, `llm: rejecting completion` / `HTTP
 <status>` / `transport failed` at Error, `transient failure … retrying` at Warn, `llm: provider fallthrough` at Warn
-naming the failed and next provider, `brain: llm reply` with the turn's rounds and calls at Info; a stream adds
+naming the failed and next provider, `provider daily cap reached` at Warn when a cap skips an entry, and the one
+`Warn` `provider response has no usage` or `provider usage not stored` when the accounting block is absent or its
+write fails; `brain: llm reply` with the turn's rounds and calls at Info; a stream adds
 `llm: stream ok` at Debug with its chunk count and `llm: stream failed` at Error with its code, and the turn's
 delivery adds `brain: reply delivered` at Info with its piece count and its status, `brain: reply stopped` at Warn
 when a stream fails behind its first piece). The message names what was wrong, never the content — a whole reply or a
@@ -180,7 +197,9 @@ piece of one streamed — a tool's arguments or a tool's result.
 
 Every completion is also one `llm_requests_total{status}` increment and one `llm_generation_latency_seconds`
 observation, reported by the loop with the same code the log carries. Each provider it reached is one
-`llm_provider_requests_total{provider,status}` sample, recorded by the fallthrough loop
+`llm_provider_requests_total{provider,status}` sample, recorded by the fallthrough loop; each successful call's
+reported tokens add to `llm_provider_tokens_total{provider}`, and a daily-cap skip is one further
+`llm_provider_skipped_total{provider,reason="daily_cap"}` sample
 ([RUNTIME § Health endpoint](RUNTIME.md#health-endpoint)).
 
 The composition root wraps that one client in `brain::TracingLlmClient`, so each `generate` is also one metadata-only
@@ -508,7 +527,9 @@ two refusals, the cache identity, the counters — and that no log line carries 
 transport, and `transcript_cache_test.cpp` the digest and both bounds.
 
 `lib/infra/llm/tests/llm_test.cpp` pins the plain-text request, the tools request, the assistant/tool replay and the
-mood request field by field and every retry and rejection path through a scripted transport, and `facts_schema_test.cpp`
+mood request field by field and every retry and rejection path through a scripted transport,
+`provider_caps_test.cpp` the daily-cap skip, day rollover on the injected clock, accumulation and integer cost
+arithmetic, the failed write, the all-exhausted path and the missing-usage `Warn`, and `facts_schema_test.cpp`
 the facts request, its schema, the one-JSON-object rule and the bound. `stream_test.cpp` pins the streamed reply the same
 way — the three deadlines and `stream true`, a body cut anywhere and assembled delta by delta, the sentinel, the cut
 turn, each code a failure maps to, the bound held while the text streams, the body ceiling, cancellation between

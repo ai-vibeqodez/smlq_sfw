@@ -17,6 +17,7 @@
 #include "migrations/013_web_chunks.hpp"
 #include "migrations/014_contact_attitude.hpp"
 #include "migrations/015_management_audit.hpp"
+#include "migrations/016_provider_usage.hpp"
 #include "migrations/migration.hpp"
 
 #include <fmt/core.h>
@@ -46,7 +47,8 @@ constexpr std::array kSteps{migrations::kConversationMessages,
                             migrations::kWebDocuments,
                             migrations::kWebChunks,
                             migrations::kContactAttitude,
-                            migrations::kManagementAudit};
+                            migrations::kManagementAudit,
+                            migrations::kProviderUsage};
 
 /* Runs one statement and reports SQLite's own message on failure. */
 std::string exec(sqlite3* db, std::string_view sql, int& rc) {

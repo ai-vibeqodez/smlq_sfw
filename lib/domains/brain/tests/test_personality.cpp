@@ -140,6 +140,14 @@ struct ProfileStore final : core::IMemoryStore {
     search_web_chunks(core::TraceId, std::string, std::vector<float>, std::size_t) override {
         co_return std::vector<core::WebChunkHit>{};
     }
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<std::optional<core::ProviderUsage>, core::Error>>
+    provider_usage(core::TraceId, std::string, std::string) override {
+        co_return std::optional<core::ProviderUsage>{};
+    }
+    [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<void, core::Error>>
+    add_provider_usage(core::TraceId, std::string, std::string, core::ProviderUsage) override {
+        co_return std::expected<void, core::Error>{};
+    }
 };
 
 /* The bool form of an equality, so a failed check names the case and never decomposes its bytes: Catch2 prints the

@@ -10,7 +10,7 @@ deleting the marker and regenerating this page in the same commit, so the row go
 | Marker | File:line | Ceiling | Upgrade path |
 |---|---|---|---|
 | `web_ingest.cpp` | `app/src/wiring/web_ingest.cpp:67` | a fetch in flight outlives the cancellation | a CancellationToken on IWebContentSource::fetch. |
-| `illm_client.hpp` | `lib/core/include/core/llm/illm_client.hpp:91` | raw message text, no `search_document:`/`search_query:` prefix | a per-model prefix pair if recall quality binds. |
+| `illm_client.hpp` | `lib/core/include/core/llm/illm_client.hpp:93` | raw message text, no `search_document:`/`search_query:` prefix | a per-model prefix pair if recall quality binds. |
 | `config.cpp` | `lib/core/src/config/config.cpp:193` | the DOM and the file text keep unwiped secret copies | read the file in app or grant the edge |
 | `handler.hpp` | `lib/domains/brain/include/brain/handler.hpp:275` | a throw inside co_spawn strands its group count | make add transactional in aw::tpl. |
 | `turn_pipeline.hpp` | `lib/domains/brain/include/brain/turn_pipeline.hpp:280` | an absent nonce source frames with no nonce | a required parameter, a fixed source in every rig |

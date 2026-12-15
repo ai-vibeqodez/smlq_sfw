@@ -17,6 +17,8 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <chrono>
+#include <functional>
 #include <iterator>
 #include <span>
 #include <string>
@@ -49,10 +51,14 @@ std::vector<std::string> authorization_headers(const ProviderOptions& provider) 
 } // namespace
 
 LlamaClient::LlamaClient(std::shared_ptr<http::IHttpTransport> transport, LlamaClientOptions options,
-                         std::size_t concurrency, std::shared_ptr<core::ITelemetry> telemetry)
+                         std::size_t concurrency, std::shared_ptr<core::ITelemetry> telemetry,
+                         std::shared_ptr<core::IMemoryStore> memory,
+                         std::function<std::chrono::system_clock::time_point()> now)
     : transport_(std::move(transport)),
       telemetry_(std::move(telemetry)),
+      memory_(std::move(memory)),
       options_(std::move(options)),
+      now_(now ? std::move(now) : [] { return std::chrono::system_clock::now(); }),
       worker_(concurrency),
       embedding_worker_(concurrency),
       rerank_worker_(2) {}
@@ -67,8 +73,9 @@ LlamaClient::generate_streaming(core::llm::GenerateRequest request, aw::tpl::thr
     auto attempt = [this, &request, cancel, &on_delta](const ProviderOptions& provider) {
         return try_stream(&provider, &request, cancel, on_delta);
     };
+    const ProviderUsageContext usage{memory_, utc_day(now_())};
     co_return co_await run_provider_fallthrough<std::string>(std::span<const ProviderOptions>{options_.providers},
-                                                             telemetry_, request.trace_id, "chat", attempt);
+                                                             telemetry_, request.trace_id, "chat", usage, attempt);
 }
 
 aw::tpl::threading::tasks::Task<LlamaClient::Attempt<std::string>>
@@ -94,7 +101,13 @@ LlamaClient::try_stream(const ProviderOptions* provider, const core::llm::Genera
         });
     auto result = stream.finish(response);
     const bool may_fallthrough = !result && !stream.delivered_text() && provider_fallthrough_error(result.error().code);
-    co_return Attempt<std::string>{std::move(result), may_fallthrough};
+    Attempt<std::string> answer;
+    answer.outcome = std::move(result);
+    answer.may_fallthrough = may_fallthrough;
+    answer.usage.prompt_tokens = stream.prompt_tokens();
+    answer.usage.completion_tokens = stream.completion_tokens();
+    answer.usage_reported = stream.usage_reported();
+    co_return answer;
 }
 
 /* One attempt sequence per provider, on the embedding server's own threads: a slow or dead embedding server must never
@@ -108,9 +121,10 @@ LlamaClient::embed(core::llm::EmbeddingRequest request) {
             core::Error(core::ErrorCode::llm_invalid_response, "embedding input is empty", request.trace_id));
     }
     auto attempt = [this, &request](const ProviderOptions& provider) { return try_embed(&provider, &request); };
+    const ProviderUsageContext usage{memory_, utc_day(now_())};
     co_return co_await run_provider_fallthrough<core::llm::EmbeddingResponse>(
         std::span<const ProviderOptions>{options_.embedding_providers}, telemetry_, request.trace_id, "embedding",
-        attempt);
+        usage, attempt);
 }
 
 aw::tpl::threading::tasks::Task<LlamaClient::Attempt<core::llm::EmbeddingResponse>>
@@ -132,7 +146,14 @@ LlamaClient::try_embed(const ProviderOptions* provider, const core::llm::Embeddi
             ? validate_embedding(*response, request->trace_id, provider->model, provider->dimension, provider->name)
             : std::unexpected(as_llm_failure(std::move(response.error())));
     const bool may_fallthrough = !outcome && provider_fallthrough_error(outcome.error().code);
-    co_return Attempt<core::llm::EmbeddingResponse>{std::move(outcome), may_fallthrough};
+    Attempt<core::llm::EmbeddingResponse> answer;
+    if (outcome) {
+        answer.usage.embedding_tokens = outcome->prompt_tokens;
+        answer.usage_reported = outcome->usage_reported;
+    }
+    answer.outcome = std::move(outcome);
+    answer.may_fallthrough = may_fallthrough;
+    co_return answer;
 }
 
 /* One attempt sequence per provider: the body is built once for every retry of that provider, and a timeout or a
@@ -143,8 +164,9 @@ LlamaClient::generate(core::llm::GenerateRequest request, aw::tpl::threading::Ca
     auto attempt = [this, &request, cancel](const ProviderOptions& provider) {
         return try_generate(&provider, &request, cancel);
     };
+    const ProviderUsageContext usage{memory_, utc_day(now_())};
     co_return co_await run_provider_fallthrough<core::llm::GenerateResponse>(
-        std::span<const ProviderOptions>{options_.providers}, telemetry_, request.trace_id, "chat", attempt);
+        std::span<const ProviderOptions>{options_.providers}, telemetry_, request.trace_id, "chat", usage, attempt);
 }
 
 aw::tpl::threading::tasks::Task<LlamaClient::Attempt<core::llm::GenerateResponse>>
@@ -194,7 +216,15 @@ LlamaClient::try_generate(const ProviderOptions* provider, const core::llm::Gene
         outcome = validate_completion(*response, request->trace_id, provider->name);
     }
     const bool may_fallthrough = !outcome && provider_fallthrough_error(outcome.error().code);
-    co_return Attempt<core::llm::GenerateResponse>{std::move(outcome), may_fallthrough};
+    Attempt<core::llm::GenerateResponse> answer;
+    if (outcome) {
+        answer.usage.prompt_tokens = outcome->prompt_tokens;
+        answer.usage.completion_tokens = outcome->completion_tokens;
+        answer.usage_reported = outcome->usage_reported;
+    }
+    answer.outcome = std::move(outcome);
+    answer.may_fallthrough = may_fallthrough;
+    co_return answer;
 }
 
 } // namespace aw::smlq_sfw::infra::llm

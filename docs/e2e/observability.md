@@ -54,7 +54,7 @@ are only visible from a real process, so every case is `drive=process` except th
 - **Action:** the husband sends a text message whose last words are `LLM_TEST_500`, then the runner scrapes `GET http://127.0.0.1:9090/metrics`
 - **Assert:**
   - metrics: `tg_messages_received_total` carries only `status="accepted"` or `status="filtered"`; `tg_messages_sent_total` only `ok`, `error` or `dropped`
-  - metrics: `llm_requests_total` only `ok`, `unavailable`, `timeout`, `rate_limited` or `invalid_response`; `brain_messages_dropped_total` only `lane_full` or `inflight`
+  - metrics: `llm_requests_total` only `ok`, `unavailable`, `timeout`, `rate_limited` or `invalid_response`; `llm_provider_requests_total` only `ok`, `fallthrough`, `quota` or `error`; `llm_provider_skipped_total` only `reason="daily_cap"`; `brain_messages_dropped_total` only `lane_full` or `inflight`
   - metrics: `media_received_total` only `kind="voice|photo|sticker|video_note|video|document|unknown"` with `status="accepted|dropped"`
   - metrics: `tool_calls_total` only the build's own tool enum — one value per shipped tool, `find_tools` for Brain's metatool, plus `unknown` — with `ok`, `refused` or `error`
   - metrics: `tool_lookup_total` only `status="ok"`, `status="empty"` or `status="fallback"`
