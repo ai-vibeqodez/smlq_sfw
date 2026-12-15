@@ -290,9 +290,12 @@ TEST_CASE("tools: a picture never judged the character is a code, and nothing is
     REQUIRE(h.capture.line_containing(
                 spdlog::level::err,
                 "tools: photo job failed trace_id=0123456789abcdef attempts=3 code=photo_rejected") != std::string{});
-    /* The model's own words for the corrections never reach a line either. */
-    for (const auto& line : h.capture.lines())
-        REQUIRE_FALSE(line.contains("not the character"));
+    /* The correction is kept for a local Trace run, and only there: the default Info log never carries it. */
+    REQUIRE(h.capture.line_containing(
+                spdlog::level::trace,
+                "tools: photo verdict trace_id=0123456789abcdef accepted=false fix='not the character'") !=
+            std::string{});
+    REQUIRE(h.capture.line_containing(spdlog::level::info, "not the character") == std::string{});
 }
 
 TEST_CASE("tools: a contact's and a proactive request are refused with RULE-CONTENT-08, and nothing is made",

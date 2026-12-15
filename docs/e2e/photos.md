@@ -186,7 +186,8 @@ Fixed ids: the chat `7`, the trace `0000000000000001`, the template `portrait_v1
   - action: node `107`'s text is `P`; one description request under the tool's instruction; the `photo_prompt` request's
     text carries the brief and the chat's newest messages, oldest first
   - metrics: `tool_calls_total{tool="take_photo",status="ok"} += 1`; `image_generation_total{status="ok"} += 1`
-  - log: one `Info` line `tools: photo ready trace_id=0000000000000001 attempts=1`; no line at any level carries `P`, `N`, the description or the path
+  - log: one `Info` line `tools: photo ready trace_id=0000000000000001 attempts=1`; one `Trace` line
+    `tools: photo verdict trace_id=0000000000000001 accepted=true fix=''`; no line at any level carries `P`, `N`, the description or the path
 
 ### E2E-PHOTO-12 — A contact's picture request, or a proactive one, is refused with the rule and nothing is made
 - **Tag:** [auto-e2e] · drive=graph · source:

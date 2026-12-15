@@ -254,6 +254,8 @@ TEST_CASE("E2E-PHOTO-11 — The husband's picture request is answered at once, a
        description or the path. */
     CHECK(rig.capture.count_lines_containing(spdlog::level::info,
                                              "tools: photo ready trace_id=0000000000000001 attempts=1") == 1);
+    CHECK(rig.capture.count_lines_containing(
+              spdlog::level::trace, "tools: photo verdict trace_id=0000000000000001 accepted=true fix=''") == 1);
     CHECK_FALSE(rig.capture.any_line_contains("P"));
     CHECK_FALSE(rig.capture.any_line_contains("N"));
     CHECK_FALSE(rig.capture.any_line_contains(kDescription));

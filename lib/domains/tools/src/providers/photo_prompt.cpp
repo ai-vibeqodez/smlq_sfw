@@ -153,6 +153,9 @@ tasks::Task<std::expected<PhotoVerdict, core::Error>> judge_photo(std::shared_pt
     PhotoVerdict verdict{object->at("accepted").get<bool>(), object->at("fix").get<std::string>()};
     tel::Debug("tools: photo judged trace_id={} accepted={} fix_chars={}", trace_id, verdict.accepted,
                verdict.fix.size());
+    /* The correction is the model's diagnosis and may describe private content: only Trace carries it, for a local
+       run; the default Info log and every level above never do. */
+    tel::Trace("tools: photo verdict trace_id={} accepted={} fix='{}'", trace_id, verdict.accepted, verdict.fix);
     co_return verdict;
 }
 

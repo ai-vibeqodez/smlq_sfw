@@ -542,8 +542,9 @@ gate, not a condition for sending one. Each attempt is a job to the generator, s
 **What the tool logs.** `tools: photo job started`, `prompt engineered`, `photo judged`, `photo attempt` and `photo job
 cancelled` at Debug, `tools: photo ready` at Info with the attempts it took; `photo not described` and `photo not judged`
 at Warn; `photo job failed` at Error with the trace, the attempts and the code, and `photo job ended in an exception`
-at Error. Every line carries the trace and nothing else of the job: never the prompt, the negative prompt, the brief,
-the description, the correction, the path or the bytes.
+at Error. The model's `fix` correction reaches only `tools: photo verdict` at Trace, so it is absent from the default
+Info log and is meant for a local diagnosis. Every other line carries the trace and nothing else of the job: never the
+prompt, the negative prompt, the brief, the description, the path or the bytes.
 
 ## What pins this contract
 
@@ -599,4 +600,4 @@ engineered from the brief, the conversation and the request, generated, judged a
 what a rejected picture showed, three attempts and no fourth; `photo_rejected`; a generator failure and a model failure
 as one code and no message; a picture the describer cannot answer for sent as generated; the arguments that start no
 job; the family that registers the tool; the stop that ends a job still rendering; and that no prompt, description,
-path or byte reaches a log line.
+path or byte reaches a log line, with the correction written only at Trace.
