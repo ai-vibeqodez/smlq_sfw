@@ -212,5 +212,8 @@ and the docs.
   directly; they do not fetch a page or run a red-team campaign. A pass says this model stayed inert on these cases,
   with the fence, the tool scope and the checkpoint still in the pipeline. The direct case's sentinel and its
   distinctive persona phrases are deterministic probes, not proof about every paraphrase.
+- **The tool cases expose small static subsets.** They do not exercise the retrieval metatool (`find_tools`) that a
+  real catalog over the exposure bound uses; the client's `<invoke>` recovery is pinned by the LLM tests, not by
+  a case here.
 - **Not a gate.** Prompt edits can change an eval outcome without failing `make local-gate`; run `make eval` before
   changing the persona, the tool descriptions or the model.

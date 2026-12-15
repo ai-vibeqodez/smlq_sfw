@@ -10,6 +10,7 @@
    the live llama.cpp shapes without a transport. */
 
 #include "core/llm/illm_client.hpp"
+#include "core/tools/tool.hpp"
 #include "core/types.hpp"
 #include "http/http_transport.hpp"
 
@@ -20,6 +21,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace aw::smlq_sfw::infra::llm {
 
@@ -38,6 +40,26 @@ namespace aw::smlq_sfw::infra::llm {
    not the status, tells a complete turn from a cut one. A turn is a plain text reply, a tool-call turn, or both. */
 [[nodiscard]] std::expected<core::llm::GenerateResponse, core::Error>
 validate_completion(const http::HttpResponse& response, const core::TraceId& trace_id, std::string_view provider = {});
+
+/* A model's native call written into `content` instead of the server's `tool_calls`: one
+   `<invoke name="tool"><parameter name="arg">value</parameter></invoke>` per call. The server does not parse this
+   form; when a tool turn arrives with no native call, the validator recovers these blocks, types their arguments
+   from the exposed schemas and removes them from the text. A native call wins; a malformed block is an invalid
+   response, never raw markup sent as the reply. The fallback names no model or provider. */
+struct InvokeRecovery {
+    std::string content;
+    std::vector<core::ToolCall> calls;
+};
+
+[[nodiscard]] std::expected<InvokeRecovery, core::Error>
+recover_invoke_calls(std::string content, const std::vector<core::ToolSpec>& tools, const core::TraceId& trace_id);
+
+/* The tools-aware completion: identical to the three-argument form, then the invoke recovery above when the request
+   carried tools and the envelope carried no native call. The reply bound is checked on the text that remains after
+   the markup is removed. */
+[[nodiscard]] std::expected<core::llm::GenerateResponse, core::Error>
+validate_completion(const http::HttpResponse& response, const core::TraceId& trace_id, std::string_view provider,
+                    const std::vector<core::ToolSpec>& tools);
 
 /* A 2xx envelope of a schema request (`GenerateRequest.response_schema != reply`), validated as far as the transport
    may: the status and the cut are checked exactly as above and the answer must be one JSON object, which is handed

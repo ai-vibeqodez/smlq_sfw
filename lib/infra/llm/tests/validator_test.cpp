@@ -140,4 +140,81 @@ TEST_CASE("llm: an oversized usage block is clamped and the reply still arrives"
     CHECK(negative->completion_tokens == 3);
 }
 
+/* A model can write its native call as content. The validator recovers it only on a tool request and only when
+   the envelope carried no native call; the block leaves the text and the parameter values follow the exposed schema. */
+TEST_CASE("llm: invoke content becomes a call and leaves no markup", "[llm]") {
+    const auto find =
+        core::ToolSpec{"find_tools", "найти",
+                       R"({"type":"object","properties":{"intent":{"type":"string"},"mood":{"type":"string"}}})", ""};
+    const auto invoke = std::string{"<invoke name=\"find_tools\">\n"
+                                    "<parameter name=\"intent\">Отправить фото</parameter>\n"
+                                    "<parameter name=\"mood\">игриво</parameter>\n"
+                                    "</invoke>"};
+    const auto recovered = validate_completion(ok(invoke), trace(), {}, std::vector<core::ToolSpec>{find});
+    REQUIRE(recovered);
+    CHECK(recovered->reply.empty());
+    REQUIRE(recovered->tool_calls.size() == 1);
+    CHECK(recovered->tool_calls.front().name == "find_tools");
+    CHECK(nlohmann::json::parse(recovered->tool_calls.front().arguments_json) ==
+          nlohmann::json{{"intent", "Отправить фото"}, {"mood", "игриво"}});
+
+    /* Without a tool request the same text is a reply, not a call. */
+    const auto text = validate_completion(ok(invoke), trace());
+    REQUIRE(text);
+    CHECK(text->tool_calls.empty());
+    CHECK(text->reply == invoke);
+}
+
+TEST_CASE("llm: invoke parameters follow the exposed schema and an unknown tool is left to the tool gate", "[llm]") {
+    const auto remove = core::ToolSpec{
+        "delete_messages", "удалить",
+        R"({"type":"object","properties":{"chat_id":{"type":"integer"},"message_ids":{"type":"array"},"silent":{"type":"boolean"},"text":{"type":"string"}}})",
+        ""};
+    const auto recovered = validate_completion(
+        ok("<invoke name=\"delete_messages\"><parameter name=\"chat_id\">42</parameter>"
+           "<parameter name=\"message_ids\">[1,2]</parameter><parameter name=\"silent\">true</parameter>"
+           "<parameter name=\"text\">\"ok\"</parameter></invoke>"),
+        trace(), {}, std::vector<core::ToolSpec>{remove});
+    REQUIRE(recovered);
+    REQUIRE(recovered->tool_calls.size() == 1);
+    CHECK(nlohmann::json::parse(recovered->tool_calls.front().arguments_json) ==
+          nlohmann::json{
+              {"chat_id", 42}, {"message_ids", nlohmann::json::array({1, 2})}, {"silent", true}, {"text", "ok"}});
+
+    const auto unknown = validate_completion(ok(R"(<invoke name="mystery"><parameter name="x">1</parameter></invoke>)"),
+                                             trace(), {}, std::vector<core::ToolSpec>{remove});
+    REQUIRE(unknown);
+    REQUIRE(unknown->tool_calls.size() == 1);
+    CHECK(unknown->tool_calls.front().name == "mystery");
+    CHECK(unknown->tool_calls.front().arguments_json == R"({"x":1})");
+}
+
+TEST_CASE("llm: a malformed invoke, more than four calls or oversized arguments are invalid responses", "[llm]") {
+    const auto find =
+        core::ToolSpec{"find_tools", "найти", R"({"type":"object","properties":{"intent":{"type":"string"}}})", ""};
+    const auto malformed =
+        validate_completion(ok(R"(<invoke name="find_tools"><parameter name="intent">x</parameter>)"), trace(), {},
+                            std::vector<core::ToolSpec>{find});
+    REQUIRE_FALSE(malformed);
+    CHECK(malformed.error().code == core::ErrorCode::llm_invalid_response);
+
+    std::string five;
+    for (int index = 0; index < 5; ++index)
+        five += R"(<invoke name="find_tools"><parameter name="intent">x</parameter></invoke>)";
+    const auto too_many = validate_completion(ok(five), trace(), {}, std::vector<core::ToolSpec>{find});
+    REQUIRE_FALSE(too_many);
+    CHECK(too_many.error().code == core::ErrorCode::llm_invalid_response);
+
+    const std::string long_text(4500, 'x');
+    const auto long_invoke =
+        std::string{R"(<invoke name="find_tools"><parameter name="intent">)"} + long_text + "</parameter></invoke>";
+    /* The reply bound is on the text left after the markup; the call's own 8 KiB bound still holds. */
+    const auto accepted = validate_completion(ok(long_invoke), trace(), {}, std::vector<core::ToolSpec>{find});
+    REQUIRE(accepted);
+    REQUIRE(accepted->tool_calls.size() == 1);
+    CHECK(accepted->tool_calls.front().arguments_json.size() > 4096);
+    const auto rejected_without_tools = validate_completion(ok(long_invoke), trace());
+    REQUIRE_FALSE(rejected_without_tools);
+}
+
 } // namespace aw::smlq_sfw::infra::llm

@@ -379,4 +379,31 @@ TEST_CASE("llm: a standing request carries the attitude schema of two bounded nu
     CHECK(body.size() == 7);
 }
 
+/* The production shape in its native form: the server returns the call as content, the client recovers it as a
+   call before the loop sees it. A request without tools keeps the same words as a reply. */
+TEST_CASE("llm: invoke content is recovered as a call", "[llm]") {
+    auto transport = std::make_shared<testing::ScriptedTransport>();
+    const auto invoke = std::string{"<invoke name=\"find_tools\">\n"
+                                    "<parameter name=\"intent\">Отправить фото</parameter>\n"
+                                    "</invoke>"};
+    transport->replies.emplace_back(ok(invoke));
+    LlamaClient client(transport, options(), 1);
+    auto with_tools = request();
+    with_tools.tools.push_back(
+        core::ToolSpec{"find_tools", "найти", R"({"type":"object","properties":{"intent":{"type":"string"}}})", ""});
+    auto result = client.generate(with_tools, {}).result();
+    REQUIRE(result);
+    CHECK(result->reply.empty());
+    REQUIRE(result->tool_calls.size() == 1);
+    CHECK(result->tool_calls.front().name == "find_tools");
+    CHECK(nlohmann::json::parse(result->tool_calls.front().arguments_json) ==
+          nlohmann::json{{"intent", "Отправить фото"}});
+
+    transport->replies.emplace_back(ok(invoke));
+    auto plain = client.generate(request(), {}).result();
+    REQUIRE(plain);
+    CHECK(plain->tool_calls.empty());
+    CHECK(plain->reply == invoke);
+}
+
 } // namespace aw::smlq_sfw::infra::llm

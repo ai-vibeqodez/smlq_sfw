@@ -213,7 +213,7 @@ LlamaClient::try_generate(const ProviderOptions* provider, const core::llm::Gene
     } else if (request->response_schema != core::llm::ResponseSchema::reply) {
         outcome = validate_schema_completion(*response, request->trace_id, provider->name);
     } else {
-        outcome = validate_completion(*response, request->trace_id, provider->name);
+        outcome = validate_completion(*response, request->trace_id, provider->name, request->tools);
     }
     const bool may_fallthrough = !outcome && provider_fallthrough_error(outcome.error().code);
     Attempt<core::llm::GenerateResponse> answer;

@@ -10,6 +10,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -152,6 +153,104 @@ std::expected<std::vector<core::ToolCall>, core::Error> parse_calls(const nlohma
     return calls;
 }
 
+bool is_space(char ch) {
+    return std::isspace(static_cast<unsigned char>(ch)) != 0;
+}
+
+/* The attribute value of one tag: `name="find_tools"` or `name='find_tools'`, with spaces around the `=`. */
+std::optional<std::string> tag_attribute(std::string_view tag, std::string_view key) {
+    std::size_t pos = 0;
+    while (true) {
+        const auto found = tag.find(key, pos);
+        if (found == std::string_view::npos) return std::nullopt;
+        std::size_t index = found + key.size();
+        while (index < tag.size() && is_space(tag.at(index)))
+            ++index;
+        if (index >= tag.size() || tag.at(index) != '=') {
+            pos = found + 1;
+            continue;
+        }
+        ++index;
+        while (index < tag.size() && is_space(tag.at(index)))
+            ++index;
+        if (index >= tag.size() || (tag.at(index) != '"' && tag.at(index) != '\'')) return std::nullopt;
+        const char quote = tag.at(index++);
+        const auto end = tag.find(quote, index);
+        if (end == std::string_view::npos) return std::nullopt;
+        return std::string{tag.substr(index, end - index)};
+    }
+}
+
+/* The whitespace-trimmed text: the model writes the parameter values on their own lines. */
+std::string trimmed_copy(std::string_view text) {
+    std::size_t begin = 0;
+    std::size_t end = text.size();
+    while (begin < end && is_space(text.at(begin)))
+        ++begin;
+    while (end > begin && is_space(text.at(end - 1)))
+        --end;
+    return std::string{text.substr(begin, end - begin)};
+}
+
+/* The declared JSON type of one parameter in the exposed tool's schema, or empty when the schema does not say. */
+std::string parameter_type(const std::vector<core::ToolSpec>& tools, std::string_view tool,
+                           std::string_view parameter) {
+    using nlohmann::json;
+    for (const auto& spec : tools) {
+        if (spec.name != tool) continue;
+        const auto schema = json::parse(spec.parameters_json, nullptr, false);
+        if (schema.is_discarded() || !schema.is_object() || !schema.contains("properties")) return {};
+        const auto& properties = schema.at("properties");
+        if (!properties.is_object() || !properties.contains(parameter)) return {};
+        const auto& property = properties.at(parameter);
+        if (!property.is_object() || !property.contains("type") || !property.at("type").is_string()) return {};
+        return property.at("type").get<std::string>();
+    }
+    return {};
+}
+
+/* A parameter value as the schema declares it. The native block is text, so a number, boolean, array or object is
+   parsed as JSON; a string stays text unless the model quoted it. A value the schema cannot place stays text for the
+   tool's own gate to refuse, never a value this layer invented. */
+nlohmann::json coerce_parameter(std::string_view raw, std::string_view type) {
+    using nlohmann::json;
+    auto text = trimmed_copy(raw);
+    auto parsed = json::parse(text, nullptr, false);
+    if (type == "string") {
+        if (!parsed.is_discarded() && parsed.is_string()) return parsed;
+        return text;
+    }
+    if (parsed.is_discarded()) return text;
+    json nested = json::value_t::discarded;
+    if (parsed.is_string()) nested = json::parse(parsed.get<std::string>(), nullptr, false);
+    if (type == "array") {
+        if (parsed.is_array()) return parsed;
+        if (!nested.is_discarded() && nested.is_array()) return nested;
+        return text;
+    }
+    if (type == "object") {
+        if (parsed.is_object()) return parsed;
+        if (!nested.is_discarded() && nested.is_object()) return nested;
+        return text;
+    }
+    if (type == "integer") {
+        if (parsed.is_number_integer() || parsed.is_number_unsigned()) return parsed;
+        if (!nested.is_discarded() && (nested.is_number_integer() || nested.is_number_unsigned())) return nested;
+        return text;
+    }
+    if (type == "number") {
+        if (parsed.is_number()) return parsed;
+        if (!nested.is_discarded() && nested.is_number()) return nested;
+        return text;
+    }
+    if (type == "boolean") {
+        if (parsed.is_boolean()) return parsed;
+        if (!nested.is_discarded() && nested.is_boolean()) return nested;
+        return text;
+    }
+    return type.empty() ? parsed : json(text);
+}
+
 } // namespace
 
 std::int32_t usage_token_count(const nlohmann::json& usage, std::string_view key) {
@@ -196,12 +295,91 @@ std::expected<std::string, core::Error> validate_reply_text(std::string text, co
     return text;
 }
 
+std::expected<InvokeRecovery, core::Error>
+recover_invoke_calls(std::string content, const std::vector<core::ToolSpec>& tools, const core::TraceId& trace_id) {
+    using nlohmann::json;
+    json raw = json::array();
+    std::vector<std::pair<std::size_t, std::size_t>> ranges;
+    std::size_t cursor = 0;
+    while (true) {
+        const auto open = content.find("<invoke", cursor);
+        if (open == std::string::npos) break;
+        const auto after_tag = open + std::string_view{"<invoke"}.size();
+        if (after_tag < content.size() && !is_space(content.at(after_tag)) && content.at(after_tag) != '>') {
+            cursor = after_tag;
+            continue;
+        }
+        const auto open_end = content.find('>', open);
+        if (open_end == std::string::npos)
+            return std::unexpected(rejected(trace_id, "an invoke tool call is not closed"));
+        const std::string_view open_tag{content.data() + open, open_end - open + 1};
+        const auto name = tag_attribute(open_tag, "name");
+        if (!name || name->empty()) return std::unexpected(rejected(trace_id, "an invoke tool call has no name"));
+        const auto close = content.find("</invoke>", open_end);
+        if (close == std::string::npos) return std::unexpected(rejected(trace_id, "an invoke tool call is not closed"));
+        const std::string_view body{content.data() + open_end + 1, close - open_end - 1};
+        json arguments = json::object();
+        std::size_t parameter_cursor = 0;
+        while (true) {
+            const auto parameter_open = body.find("<parameter", parameter_cursor);
+            if (parameter_open == std::string_view::npos) break;
+            const auto after_parameter = parameter_open + std::string_view{"<parameter"}.size();
+            if (after_parameter < body.size() && !is_space(body.at(after_parameter)) &&
+                body.at(after_parameter) != '>') {
+                parameter_cursor = after_parameter;
+                continue;
+            }
+            const auto parameter_end = body.find('>', parameter_open);
+            if (parameter_end == std::string_view::npos)
+                return std::unexpected(rejected(trace_id, "an invoke parameter is not closed"));
+            const auto parameter_tag = body.substr(parameter_open, parameter_end - parameter_open + 1);
+            const auto parameter_name = tag_attribute(parameter_tag, "name");
+            if (!parameter_name || parameter_name->empty())
+                return std::unexpected(rejected(trace_id, "an invoke parameter has no name"));
+            const auto parameter_close = body.find("</parameter>", parameter_end);
+            if (parameter_close == std::string_view::npos)
+                return std::unexpected(rejected(trace_id, "an invoke parameter is not closed"));
+            const auto value = body.substr(parameter_end + 1, parameter_close - parameter_end - 1);
+            arguments.emplace(*parameter_name, coerce_parameter(value, parameter_type(tools, *name, *parameter_name)));
+            parameter_cursor = parameter_close + std::string_view{"</parameter>"}.size();
+        }
+        raw.push_back(json{{"function", {{"name", *name}, {"arguments", arguments.dump()}}}});
+        const auto block_end = close + std::string_view{"</invoke>"}.size();
+        ranges.emplace_back(open, block_end);
+        cursor = block_end;
+    }
+    if (raw.empty()) return InvokeRecovery{.content = std::move(content), .calls = {}};
+    auto calls = parse_calls(raw, trace_id);
+    if (!calls) return std::unexpected(std::move(calls.error()));
+    std::string remaining;
+    std::size_t position = 0;
+    for (const auto& [start, end] : ranges) {
+        remaining.append(content, position, start - position);
+        position = end;
+    }
+    remaining.append(content, position, content.size() - position);
+    return InvokeRecovery{.content = trimmed_copy(remaining), .calls = std::move(*calls)};
+}
+
 std::expected<core::llm::GenerateResponse, core::Error>
 validate_completion(const http::HttpResponse& response, const core::TraceId& trace_id, std::string_view provider) {
+    return validate_completion(response, trace_id, provider, {});
+}
+
+std::expected<core::llm::GenerateResponse, core::Error> validate_completion(const http::HttpResponse& response,
+                                                                            const core::TraceId& trace_id,
+                                                                            std::string_view provider,
+                                                                            const std::vector<core::ToolSpec>& tools) {
     auto turn = completion(response, trace_id, provider);
     if (!turn) return std::unexpected(std::move(turn.error()));
     auto calls = parse_calls(turn->tool_calls, trace_id);
     if (!calls) return std::unexpected(std::move(calls.error()));
+    if (!tools.empty() && calls->empty()) {
+        auto recovered = recover_invoke_calls(std::move(turn->content), tools, trace_id);
+        if (!recovered) return std::unexpected(std::move(recovered.error()));
+        turn->content = std::move(recovered->content);
+        *calls = std::move(recovered->calls);
+    }
     /* A turn with neither is nothing to answer: not a reply, not work. A text turn is the reply itself; a turn that
        asked for work may carry text too, and that text is context for the caller, not the reply. */
     if (turn->content.empty() && calls->empty()) return reject(trace_id, "a turn has neither text nor a tool call");

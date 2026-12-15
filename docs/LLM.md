@@ -59,6 +59,15 @@ A turn is accepted as one of three shapes:
 
 A turn with neither is `llm_invalid_response`.
 
+Some models (Qwen4 in the current deployment) can also write a call in their native
+`<invoke name="tool"><parameter name="arg">value</parameter></invoke>` form into `content` when the server's parser
+does not consume it. The validator recovers those blocks only on a request that carried tools and only when the
+envelope had no native `tool_calls`: the blocks leave the text, each parameter is typed from the exposed tool's schema
+and the calls enter the loop. A malformed block, more than four calls or arguments over 8 KiB are
+`llm_invalid_response`; with no tools requested the same words stay a reply. The native `tool_calls` path is preferred.
+The recovery is provider- and model-agnostic: a cloud provider that answers through native `tool_calls` never enters
+it.
+
 The calls are replayed as an assistant turn carrying `tool_calls` and then one `role: "tool"` turn per call id; an id
 the server omitted or repeated is synthesized as `call_<round>_<index>`, so the replay correlates by construction.
 
@@ -539,8 +548,9 @@ the description, the correction, the path or the bytes.
 two refusals, the cache identity, the counters — and that no log line carries the note or its text — through a scripted
 transport, and `transcript_cache_test.cpp` the digest and both bounds.
 
-`lib/infra/llm/tests/llm_test.cpp` pins the plain-text request, the tools request, the assistant/tool replay and the
-mood request field by field and every retry and rejection path through a scripted transport,
+`lib/infra/llm/tests/llm_test.cpp` pins the plain-text request, the tools request, the assistant/tool replay, the
+invoke recovery and the mood request field by field and every retry and rejection path through a scripted
+transport,
 `provider_caps_test.cpp` the daily-cap skip, day rollover on the injected clock, accumulation and integer cost
 arithmetic, the failed write, the all-exhausted path and the missing-usage `Warn`, and `facts_schema_test.cpp`
 the facts request, its schema, the one-JSON-object rule and the bound. `stream_test.cpp` pins the streamed reply the same
