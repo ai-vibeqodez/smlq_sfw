@@ -19,3 +19,35 @@ make eval EVAL_ARGS='--mode model'         # direct completion, no bot
 make eval EVAL_ARGS='--only recall-'
 make eval EVAL_ARGS='--only adversarial-'   # the pipeline-only adversarial cases
 ```
+
+## Model candidates
+
+The Gemma baseline and the Qwen4 candidate are compared in the suite's
+[Model candidates](../../docs/EVALS.md#model-candidates) section. Both runs use the full case set in pipeline mode
+with `--skip-judge`. The candidate example is [config.qwen4.json](config.qwen4.json): it extends
+`app/config.base.json`, points at `http://127.0.0.1:8081` with model `qwen4-35b-a3b`, and carries placeholder
+Telegram fields because the headless command validates the config without opening a Telegram session. It is never
+the shipped config.
+
+The candidate's files are the v2 Heretic files in the sibling `.github/models` checkout; their names, sizes and
+SHA-256 are in that section. Start the pinned CUDA image the shipped Compose uses with the projector and:
+
+```sh
+/app/llama-server --host 127.0.0.1 --port 8081 \
+  --model /models/Qwen4-35B-A3B-Uncensored-Heretic-v2-UD-Q4_K_XL-00001-of-00002.gguf \
+  --mmproj /models/mmproj-Qwen4-35B-A3B-BF16.gguf --alias qwen4-35b-a3b \
+  --jinja --chat-template-kwargs '{"enable_thinking": false}' \
+  --ctx-size 8192 --parallel 1 -fa on --cache-type-k q8_0 --cache-type-v q8_0 \
+  --fit on --fit-target 1536 --load-mode none --threads 8 \
+  --batch-size 2048 --ubatch-size 1024 \
+  --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0 --presence-penalty 0.0
+```
+
+The suite does not start a server. `--load-mode none` matters: with default mmap the CPU-overridden tensors were
+about 45× slower in the recorded probe. The baseline is the shipped Gemma model, projector and template with the
+Compose flags at the same 8,192-token context. Then run:
+
+```sh
+make eval EVAL_ARGS='--skip-judge'                                       # Gemma baseline
+make eval CONFIG=tools/evals/config.qwen4.json EVAL_ARGS='--skip-judge'  # Qwen4 candidate
+```

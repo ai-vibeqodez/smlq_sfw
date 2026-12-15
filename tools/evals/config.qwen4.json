@@ -1,0 +1,22 @@
+{
+    "extends": "../../app/config.base.json",
+    "llm": {
+        "providers": [
+            {
+                "name": "local-qwen4",
+                "endpoint": "http://127.0.0.1:8081",
+                "api_key": "",
+                "model": "qwen4-35b-a3b"
+            }
+        ]
+    },
+    "telegram": {
+        "api_id": 12345,
+        "api_hash": "00000000000000000000000000000000",
+        "phone": "",
+        "tdlib_db_path": "data/tdlib_db",
+        "tdlib_db_key": "",
+        "husband_user_id": 1,
+        "proxy": ""
+    }
+}
