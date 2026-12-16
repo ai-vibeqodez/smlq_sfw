@@ -3,10 +3,24 @@
 #include "platform/local_time.hpp"
 
 #include <ctime>
+#include <mutex>
 
 namespace aw::smlq_sfw::platform {
 
+namespace {
+
+/* The libc time zone is process-wide, and glibc rebuilds its cache inside mktime/localtime_r on first use. The
+   nightly backup and retention jobs resolve the host's clock on their own pool threads at start-up, so the twins
+   share one lock: the first conversion is serialized instead of racing glibc's timezone state. */
+std::mutex& host_time_mutex() {
+    static std::mutex mutex;
+    return mutex;
+}
+
+} // namespace
+
 std::optional<LocalCalendar> local_calendar(std::int64_t unix_seconds) noexcept {
+    const std::scoped_lock lock(host_time_mutex());
     const auto seconds = static_cast<std::time_t>(unix_seconds);
     std::tm broken{};
     if (localtime_r(&seconds, &broken) == nullptr) return std::nullopt;
@@ -19,6 +33,7 @@ std::optional<LocalCalendar> local_calendar(std::int64_t unix_seconds) noexcept 
 }
 
 std::optional<std::int64_t> local_time_to_unix(const LocalCalendar& local) noexcept {
+    const std::scoped_lock lock(host_time_mutex());
     std::tm broken{};
     broken.tm_year = local.year - 1900;
     broken.tm_mon = local.month - 1;

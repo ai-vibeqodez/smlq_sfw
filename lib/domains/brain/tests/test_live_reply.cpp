@@ -261,7 +261,7 @@ TEST_CASE("brain: a turn with a tool to call, or nothing to answer, is asked who
 
 /* An incoming media marker is the prompt's notation for what he sent, not an attachment command: the reply loses it,
    and the turn says so once, in a line that names the trace and chat and nothing of the words. */
-TEST_CASE("E2E-LIVE-04 — A copied incoming attachment marker is not sent as a text reply",
+TEST_CASE("E2E-LIVE-04: A copied incoming attachment marker is not sent as a text reply",
           "[brain][live][RULE-CONTENT-09][e2e][E2E-LIVE-04]") {
     btesting::LogCapture logs;
     Rig whole;

@@ -27,6 +27,7 @@
 #include <thread>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace plat = aw::smlq_sfw::platform;
 
@@ -126,6 +127,33 @@ TEST_CASE("platform: local civil time round-trips an instant", "[platform][time]
     REQUIRE(back.has_value());
     if (!back) return;
     REQUIRE(*back == now);
+}
+
+/* The nightly backup and retention jobs resolve the host's clock on their own pool threads at start-up: the two
+   conversions share libc's process-wide time zone, and every caller must still get the same instant back. */
+TEST_CASE("platform: local civil time is safe from several threads at once", "[platform][time]") {
+    const std::int64_t now =
+        std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    constexpr int kThreads = 4;
+    constexpr int kRounds = 64;
+    std::latch start{1};
+    std::atomic<int> failures{0};
+    std::vector<std::thread> workers;
+    workers.reserve(kThreads);
+    for (int i = 0; i < kThreads; ++i) {
+        workers.emplace_back([&] {
+            start.wait();
+            for (int round = 0; round < kRounds; ++round) {
+                const auto local = plat::local_calendar(now);
+                const auto back = local ? plat::local_time_to_unix(*local) : std::nullopt;
+                if (!back || *back != now) failures.fetch_add(1, std::memory_order_relaxed);
+            }
+        });
+    }
+    start.count_down();
+    for (auto& worker : workers)
+        worker.join();
+    REQUIRE(failures.load() == 0);
 }
 
 TEST_CASE("platform: the environment is set, read back and removed", "[platform][env]") {
