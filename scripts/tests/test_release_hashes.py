@@ -96,7 +96,7 @@ class ReleaseHashesTests(unittest.TestCase):
         self.assertEqual(status, 2)
         self.assertIn("conan/conan.lock", output)
 
-    def test_the_repository_manifest_pins_all_three_models_and_the_template(self) -> None:
+    def test_the_repository_manifest_pins_every_model_file(self) -> None:
         version, _, models = release_hashes.report(release_hashes.ROOT)
         self.assertTrue(version)
         self.assertEqual(
@@ -104,7 +104,7 @@ class ReleaseHashesTests(unittest.TestCase):
             {"Qwen4-35B-A3B-Uncensored-Heretic-v2-UD-Q4_K_XL-00001-of-00002.gguf",
              "Qwen4-35B-A3B-Uncensored-Heretic-v2-UD-Q4_K_XL-00002-of-00002.gguf",
              "mmproj-Qwen4-35B-A3B-BF16.gguf",
-             "nomic-embed-text-v1.5.Q8_0.gguf",
+             "Qwen3-Embedding-0.6B-Q8_0.gguf",
              "bge-reranker-v2-m3-Q8_0.gguf"},
         )
 

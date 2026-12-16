@@ -12,8 +12,8 @@
             {
                 "name": "local-nomic",
                 "endpoint": "http://127.0.0.1:6970",
-                "model": "nomic-embed-text-v1.5",
-                "dimension": 768
+                "model": "qwen3-embedding-0.6b",
+                "dimension": 1024
             }
         ],
         "rerank_endpoint": "http://127.0.0.1:6971"

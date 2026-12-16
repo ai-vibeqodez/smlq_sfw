@@ -113,9 +113,9 @@ TEST_CASE("config: omitted keys keep the documented defaults", "[core][config]")
     REQUIRE(cfg->llm.embedding_providers.size() == 1);
     REQUIRE(cfg->llm.embedding_providers.front().name == "local-nomic");
     REQUIRE(cfg->llm.embedding_providers.front().endpoint == "http://llama-embed-cpu:6969");
-    REQUIRE(cfg->llm.embedding_providers.front().model == "nomic-embed-text-v1.5");
+    REQUIRE(cfg->llm.embedding_providers.front().model == "qwen3-embedding-0.6b");
     REQUIRE(cfg->llm.embedding_providers.front().api_key.empty());
-    REQUIRE(cfg->llm.embedding_providers.front().dimension == 768);
+    REQUIRE(cfg->llm.embedding_providers.front().dimension == 1024);
     REQUIRE(cfg->llm.rerank_endpoint == "http://llama-rerank-cpu:6969");
     REQUIRE(cfg->llm.rerank_model == "bge-reranker-v2-m3");
     /* The product's persona: the first and last lines as literals, and the full text against the constant the

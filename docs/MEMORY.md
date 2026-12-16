@@ -755,7 +755,7 @@ best-effort by contract ([RULE-MEMORY-05](DOMAIN_RULES.md)): every failure only 
 ### The embedding server
 
 A second llama.cpp instance — `llama-embed-cpu` / `llama-embed-gpu` in Compose — on its own GGUF
-(`nomic-embed-text-v1.5.Q8_0.gguf`, 768 dimensions, 2,048-token context, `--embedding --pooling mean`). The reply
+(`Qwen3-Embedding-0.6B-Q8_0.gguf`, 1,024 dimensions, 2,048-token context, `--embedding --pooling last`). The reply
 server loads Qwen4 plus its vision projector and does not serve embeddings, so one server, one model
 ([DOCKER § Profiles](DOCKER.md#profiles)).
 
@@ -767,16 +767,31 @@ vector; its optional `dimension` pins the answer's size, and an absent one takes
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `llm.embedding_providers` | one `local-nomic` at `http://llama-embed-cpu:6969`, model `nomic-embed-text-v1.5`, dimension `768` | The ordered list; under the `gpu` profile its endpoint is `http://llama-embed-gpu:6969`, and a bot run on the host uses `http://127.0.0.1:6970`. A later provider is fallback; 400/401/403 are terminal. |
-| `dimension` (per entry) | `768` on `local-nomic`, unset on a provider that omits it | The size every answer from that provider must have; a different one is `embedding_dimension_mismatch`, a skip. |
+| `llm.embedding_providers` | one `local-nomic` at `http://llama-embed-cpu:6969`, model `qwen3-embedding-0.6b`, dimension `1024` | The ordered list; under the `gpu` profile its endpoint is `http://llama-embed-gpu:6969`, and a bot run on the host uses `http://127.0.0.1:6970`. A later provider is fallback; 400/401/403 are terminal. |
+| `dimension` (per entry) | `1024` on `local-nomic`, unset on a provider that omits it | The size every answer from that provider must have; a different one is `embedding_dimension_mismatch`, a skip. |
 
-`llm.use_mock: true` routes both arrays' calls to the WireMock double with the completions; the double answers the
-deterministic 768-dimension vector ([LOCAL](LOCAL.md#test-double-for-http-services)), and the reranker stays off.
+`local-nomic` is the provider's stable configuration and metric id, not a statement about its model. The
+`llm.use_mock: true` path routes both arrays' calls to the WireMock double with the completions; that double still
+answers its deterministic 768-dimension vector and its mock configs pin `768`
+([LOCAL](LOCAL.md#test-double-for-http-services)), and the reranker stays off.
+
+**The model choice.** The shipped embedding model was chosen on a fixed 50-query Russian corpus in
+[tools/evals/embedding_cases.jsonl](../tools/evals/embedding_cases.jsonl), each query ranked against the 32 messages
+before it, with no reranker or query rewrite. The former nomic model scored recall@8 38/50 (76%) and the adopted
+Qwen3 model 50/50 (100%): twelve queries won, none lost. Query p95 rose from 17.5 ms to 30.8 ms on the CPU embedding
+server and from 3.4 ms to 5.7 ms on the GPU server beside Qwen4. CPU peak RSS rose from 176 MiB to 906 MiB; with the
+reply model on the GPU, the nomic and Qwen3 servers used 15,225 and 15,914 MiB of the card's 16,376 MiB, leaving 824
+and 135 MiB free. A vector grew from 3,072 to 4,096 bytes and the model file from 139 MiB to 610 MiB. The gain, the
+latency inside the existing 10 s embedding deadline and the memory fit outweighed those costs, so the model was
+adopted;
+[EVALS § Embedding candidates](EVALS.md#embedding-candidates) has the commands and method.
 
 **The fallback's cost.** A query and its search use the resolved provider's model and dimension. Vectors written by
 the previous provider — or by a provider that is not the one that answered this query — keep their own labels and are
 skipped, never compared, so they become invisible until they are re-embedded under the current provider. The store's
-filter is what makes that safe; it is not a background backfill.
+filter is what makes that safe; it is not a background backfill. The nomic-to-Qwen3 switch takes the documented cold
+start: old nomic vectors stay stored but are skipped, including existing note and web-chunk vectors, until new rows
+are embedded under the current model; no backfill ships with the switch.
 
 ### The reranker
 

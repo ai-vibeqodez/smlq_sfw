@@ -30,13 +30,13 @@ x-llama-healthcheck: &llama-healthcheck
   test: ["CMD-SHELL", "curl -fsS http://localhost:6969/health || exit 1"]
 
 # The embedding server: the same image, its own GGUF, and a context sized for one message rather than a reply.
-# `--embedding` restricts it to embedding use, and `/v1/embeddings` needs a pooling other than `none`, so `mean` is
-# stated rather than inherited. `--alias` is the name the first embedding provider sends and every stored vector carries.
+# `--embedding` restricts it to embedding use, `/v1/embeddings` needs a pooling other than `none`, and Qwen3-Embedding
+# requires last-token pooling. `--alias` is the name the first embedding provider sends and every stored vector carries.
 x-embed-command: &embed-command
   ["--host", "0.0.0.0", "--port", "6969", "--ctx-size", "2048", "-b", "2048", "-ub", "2048",
-   "--embedding", "--pooling", "mean",
-   "--model", "/models/nomic-embed-text-v1.5.Q8_0.gguf",
-   "--alias", "nomic-embed-text-v1.5"]
+   "--embedding", "--pooling", "last",
+   "--model", "/models/Qwen3-Embedding-0.6B-Q8_0.gguf",
+   "--alias", "qwen3-embedding-0.6b"]
 
 # The reranker: a third llama.cpp instance on recall's candidates. Its own GGUF, `--reranking` for /rerank, and a
 # batch sized for one query against a candidate; `--alias` is the name llm.rerank_model sends.

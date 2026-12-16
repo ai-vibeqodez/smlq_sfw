@@ -135,6 +135,11 @@ class Sandbox:
         base["storage"]["path"] = str(self.dir / "state.sqlite3")
         base["logging"]["file"] = str(self.log_path)
         base.setdefault("llm", {})["use_mock"] = True
+        # The double answers a fixed 768-dimension vector, not the shipped provider's current model.
+        base["llm"]["embedding_providers"] = [
+            {"name": "local-nomic", "endpoint": "http://llama-embed-cpu:6969",
+             "model": "nomic-embed-text-v1.5", "dimension": 768},
+        ]
         base.setdefault("http_mock", {})["endpoint"] = MOCK.endpoint if MOCK.started else "http://127.0.0.1:8080"
         for key, value in overrides.items():
             _merge(base, key, value)

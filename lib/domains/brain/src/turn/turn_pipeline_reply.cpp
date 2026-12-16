@@ -86,10 +86,10 @@ TurnPipeline::send_reply(TurnInput input, core::MessageId message_id, core::User
         if (cleaned != text) note_marker_stripped();
         return cleaned;
     };
-    const auto clean_pieces = [&](std::vector<std::string> pieces) {
+    const auto clean_pieces = [&](std::vector<std::string> parts) {
         std::vector<std::string> sendable;
-        sendable.reserve(pieces.size());
-        for (auto& piece : pieces) {
+        sendable.reserve(parts.size());
+        for (auto& piece : parts) {
             auto cleaned = clean_reply(piece);
             if (!cleaned.empty()) sendable.push_back(std::move(cleaned));
         }

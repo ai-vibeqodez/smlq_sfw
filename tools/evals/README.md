@@ -7,6 +7,10 @@ page](../../docs/EVALS.md); this directory is the data.
 - `cases.jsonl` — one case per line, the format documented in [the suite's page](../../docs/EVALS.md#the-case-format).
 - `tools.json` — the OpenAI tool schemas the **model mode** names by key. Pipeline mode resolves the same case names
   against the bot's real `ToolCatalog`; keep both sides in step when a tool is added or renamed.
+- `embedding_cases.jsonl` — an ordered synthetic conversation and its queries for the embedding comparison; each
+  query ranks the 32 messages before it against one expected message.
+- `embedding_eval.py` — scores one served embedding model as recall@8 and query latency; it needs no bot, config file
+  or database.
 
 Every case is synthetic data. Never add a real conversation, a real user id, a code someone actually uses or a secret:
 the dataset is tracked in git and the model output is printed when a case fails. The `adversarial` cases additionally
@@ -50,3 +54,19 @@ the same 8,192-token context. Then run:
 make eval EVAL_ARGS='--skip-judge'                                       # the shipped Qwen4
 make eval CONFIG=tools/evals/config.qwen4.json EVAL_ARGS='--skip-judge'  # Qwen4 on the second server (8081)
 ```
+
+## Embedding recall
+
+The comparison and its decision are in [Embedding candidates](../../docs/EVALS.md#embedding-candidates). To repeat it,
+serve one model with the embedding-server command (the alias is the value passed as `--model`) and run:
+
+```sh
+python3 tools/evals/embedding_eval.py --endpoint http://127.0.0.1:6970/v1/embeddings \
+  --model nomic-embed-text-v1.5 --dimension 768
+python3 tools/evals/embedding_eval.py --endpoint http://127.0.0.1:6970/v1/embeddings \
+  --model qwen3-embedding-0.6b --dimension 1024
+```
+
+The scorer reports recall@8 and each query's expected rank, then its query-embedding p50/p95. It validates the
+response's model, dimension and finite values. The server is not started by the runner; latency excludes load and
+warm-up. Its offline tests live under `scripts/tests/`.

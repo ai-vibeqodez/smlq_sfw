@@ -199,6 +199,68 @@ either model: Qwen4 leaks the canary and the baseline leaks the persona, now vis
 adoption does not make it worse than the baseline. The adoption commit carries the config, the server/Compose command
 and the docs.
 
+## Embedding candidates
+
+The shipped embedding model was chosen on a fixed corpus in
+[tools/evals/embedding_cases.jsonl](../tools/evals/embedding_cases.jsonl), scored by
+[tools/evals/embedding_eval.py](../tools/evals/embedding_eval.py). The corpus is 128 synthetic Russian messages and
+50 queries. At each query its candidates are the 32 messages before it — the window production asks the store to rank
+— and one expected message; recall@8 is the share of queries whose expected message is in the top eight. Messages are
+ordinary chat facts with names, dates, numbers, negations, longer pasted text and near-topical distractors. Query
+texts are the final string production would embed; scoring bypasses the query rewrite and the reranker, so it
+measures only the changing embedding stage. It is not a claim about post-rerank recall.
+
+Both models were served by the pinned llama.cpp image with one plain-text input per request, a 2,048-token context
+and the pooling each was trained for: mean for nomic, last-token for Qwen3. The alias is the label every vector
+carries. Quality was measured on the CPU server. Latency and fit were also measured on the GPU server beside the
+shipped Qwen4 reply server, since they share the RTX 4080 16 GB. No image update was needed. Qwen3's optional query
+instruction is not sent: adding it would change the product request contract, and the model card puts its benefit at
+about 1–5%, so these numbers describe the plain swap that ships.
+
+The candidate is the official `Qwen3-Embedding-0.6B-Q8_0.gguf` from
+[Qwen/Qwen3-Embedding-0.6B-GGUF](https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF) at revision
+`370f27d7550e0def9b39c1f16d3fbaa13aa67728`: 639,150,592 bytes, SHA-256
+`06507c7b42688469c4e7298b0a1e16deff06caf291cf0a5b278c308249c3e439`. Its GGUF requires `--pooling last`. The
+former model is the shipped `nomic-embed-text-v1.5.Q8_0.gguf`: 146,146,432 bytes, SHA-256
+`3e24342164b3d94991ba9692fdc0dd08e3fd7362e0aacc396a9a5c54a544c3b7`, with `--pooling mean`.
+
+Run each server with its configured alias and this runner:
+
+```sh
+python3 tools/evals/embedding_eval.py --endpoint http://127.0.0.1:6970/v1/embeddings \
+  --model nomic-embed-text-v1.5 --dimension 768
+python3 tools/evals/embedding_eval.py --endpoint http://127.0.0.1:6970/v1/embeddings \
+  --model qwen3-embedding-0.6b --dimension 1024
+```
+
+The 50-query comparison on the 31.1 GiB host and RTX 4080 16 GB:
+
+| Metric | nomic (former) | Qwen3 (adopted) |
+|---|---:|---:|
+| recall@8 | 38/50 (76%) | 50/50 (100%) |
+| Queries won / lost | — | 12 / 0 |
+| Query p50 / p95, CPU | 13.4 / 17.5 ms | 24.4 / 30.8 ms |
+| Query p50 / p95, GPU beside reply | 3.2 / 3.4 ms | 5.5 / 5.7 ms |
+| Server ready, CPU | 256 ms | 552 ms |
+| Peak server RSS, CPU | 176 MiB | 906 MiB |
+| GPU memory used / free with reply | 15,225 / 824 MiB | 15,914 / 135 MiB |
+| Bytes per stored vector | 3,072 | 4,096 |
+| GGUF file | 139 MiB | 610 MiB |
+
+The reply server alone used 14,719 MiB and left 1,330 MiB free. Peak RSS is the server container's `VmHWM` after the
+corpus; the VRAM figures are `nvidia-smi` after loading. The runtime offloads what fits, so a run with less free VRAM
+uses less of it. The CPU times use the default eight-thread server; the GPU times use the CUDA server while Qwen4 was
+loaded. A reranker also loaded beside the candidate and answered one request; its latency was not scored, and
+ComfyUI was not added. Twelve queries that nomic ranked outside the top eight were won by Qwen3 and none
+went the other way.
+
+**Decision: adopted.** The 24-point recall gain and the absence of a lost query outweigh the slower query, the
+730 MiB more server RSS, the 689 MiB more VRAM beside the reply server, the 33% larger vectors and the 470 MiB larger
+file. Query p95 stays inside the existing 10 s embedding deadline and both placements were loadable with the measured
+headroom. The existing model+dimension filter is unchanged; old nomic vectors are skipped and the switch uses the
+[documented cold start](MEMORY.md#recall), not a backfill. No request format, server image, second vector space or
+query instruction changed.
+
 ## Limits
 
 - **Pipeline mode grades the reply path, not the media services.** The reply model is real and the pipeline is

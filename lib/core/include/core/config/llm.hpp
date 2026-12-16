@@ -83,7 +83,7 @@ struct LlmConfig {
     std::vector<ProviderConfig> providers{{"local-qwen4", "http://llama-server-gpu:6969", "", "qwen4-35b-a3b",
                                            std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt}};
     std::vector<ProviderConfig> embedding_providers{{"local-nomic", "http://llama-embed-cpu:6969", "",
-                                                     "nomic-embed-text-v1.5", 768, std::nullopt, std::nullopt,
+                                                     "qwen3-embedding-0.6b", 1024, std::nullopt, std::nullopt,
                                                      std::nullopt, std::nullopt}};
     /* Non-empty; kDefaultSystemPrompt unless config.json overrides it. */
     std::string system_prompt{kDefaultSystemPrompt};
