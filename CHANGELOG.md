@@ -7,6 +7,83 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com),
 and this project adheres to [Semantic Versioning](https://semver.org).
 
+## [1.7.0] - 2026-12-16
+
+### Added
+
+- [72b0681](https://github.com/ai-warevo/smlq_sfw/commit/72b068133cdcf8b75d72ba80f17fccca6fb7bc6c) log the photo verdict fix at trace
+- [e198ba1](https://github.com/ai-warevo/smlq_sfw/commit/e198ba1b8de33128dbe998a900ca0d8e487860c5) Krea 2 portraits run on a current ComfyUI
+- [6c0529c](https://github.com/ai-warevo/smlq_sfw/commit/6c0529c8e805d459d676f4f9594ef00263755000) the local cold start raises the deadlines
+- [683dcea](https://github.com/ai-warevo/smlq_sfw/commit/683dcea85578074da52c8b45e83df311b5cb4098) the dev GPU swaps Qwen4 and ComfyUI
+- [2646c5b](https://github.com/ai-warevo/smlq_sfw/commit/2646c5b1a6c646b8ea75fa7d947d8772345c4429) the shipped reply model is Qwen4
+- [473104e](https://github.com/ai-warevo/smlq_sfw/commit/473104ede12da803ea31c9205990af860ff1a8eb) adversarial prompt-injection cases
+- [572e9e0](https://github.com/ai-warevo/smlq_sfw/commit/572e9e052a690ff921e67d2ed261178d9bb19f80) the eval suite drives the turn pipeline
+- [b25e2d9](https://github.com/ai-warevo/smlq_sfw/commit/b25e2d923ba645c62c6cadadd802b2c144f73e79) the management operations run as confirmed turn tools
+- [a2917ad](https://github.com/ai-warevo/smlq_sfw/commit/a2917adb0597068eb7b6851627b9265c3eea5b63) the static prompt prefix is byte-stable
+- [4df26f9](https://github.com/ai-warevo/smlq_sfw/commit/4df26f91c6f239a86722822b906850948e5833a8) per-provider daily caps stop the day
+- [989e675](https://github.com/ai-warevo/smlq_sfw/commit/989e6756447fe512785ab8c2c9ba7cef4e84770a) the model endpoints are ordered arrays
+- [b4c6892](https://github.com/ai-warevo/smlq_sfw/commit/b4c6892d39b8b81920773b2790e990dd58f1dad5) recall reranks its candidates
+- [86c721d](https://github.com/ai-warevo/smlq_sfw/commit/86c721d280a6a28ab2ed6bb77aad369bb8846119) the fact extraction sees the facts it already has
+- [c5f2dc7](https://github.com/ai-warevo/smlq_sfw/commit/c5f2dc7869c7b3efdab2fd1baca99222bd4a6013) a short follow-up is rewritten before retrieval
+- [5d9874a](https://github.com/ai-warevo/smlq_sfw/commit/5d9874a65f9d925c71a480cf4dbbbb0431536373) a recall hit is read with its dialogue window
+- [3a85e6c](https://github.com/ai-warevo/smlq_sfw/commit/3a85e6c64f7508c160a5a84e28b1cee575e83eba) a low-information turn skips recall
+- [0ab8d39](https://github.com/ai-warevo/smlq_sfw/commit/0ab8d39e3fbacf307eccc21a79cafac9ff6b5452) the production pipeline and the operator runbook
+- [b9fb197](https://github.com/ai-warevo/smlq_sfw/commit/b9fb19737564519907daa69218b4794a668e48c6) MCP servers join the tool catalog
+- [fa58dfc](https://github.com/ai-warevo/smlq_sfw/commit/fa58dfc9122ad00a9c5c4714ad0dfef419e14504) an MCP server speaks JSON-RPC over stdio
+- [f72a6d4](https://github.com/ai-warevo/smlq_sfw/commit/f72a6d41fac071c85d6b7c878f64a806622e7aba) an MCP server speaks JSON-RPC over HTTP
+- [798eb23](https://github.com/ai-warevo/smlq_sfw/commit/798eb2357b1028a52fed0315a358a14a0ce83d78) backups rotate nightly and verify
+- [0f772c5](https://github.com/ai-warevo/smlq_sfw/commit/0f772c55eebc34f2ae784fd70c4057d45a07b968) readiness is separate from liveness
+- [5cd17ad](https://github.com/ai-warevo/smlq_sfw/commit/5cd17add74108df7b730534456df3281c06752e6) groups are answered only behind the setting
+- [f63a471](https://github.com/ai-warevo/smlq_sfw/commit/f63a47169225534aa501c68a3f8f4075f46a280a) the bot joins, leaves and creates groups on an owner command
+- [174da55](https://github.com/ai-warevo/smlq_sfw/commit/174da55e7c3439cedb8ef787359737679fb9cbf3) files upload and download inside the caps
+- [c031621](https://github.com/ai-warevo/smlq_sfw/commit/c03162197648813a0fd7838040054f7d00e00df3) destructive message operations are confirmation-gated
+- [c393b44](https://github.com/ai-warevo/smlq_sfw/commit/c393b44bc9ed91ede4557798fdbf321aee6a61e2) the profile changes on an owner command
+- [5071d09](https://github.com/ai-warevo/smlq_sfw/commit/5071d098d7a0a9798d0529cdd3b88c9694df4908) contacts and the block list obey an owner command
+- [440f999](https://github.com/ai-warevo/smlq_sfw/commit/440f9991e31fd7cc452944f3bb7e6720252dff30) management is audited and confirmations expire
+- [be1630d](https://github.com/ai-warevo/smlq_sfw/commit/be1630d63f815b5c7101ffca1b544abafe9c5c66) a turn cannot act on another chat
+- [f8acf9c](https://github.com/ai-warevo/smlq_sfw/commit/f8acf9c0d9e420874b068d147524c00cad2c2e95) a contact's standing is earned by conduct, never claimed
+- [42bd851](https://github.com/ai-warevo/smlq_sfw/commit/42bd851327d88400ce70e88da945082da45982d8) a forwarded post is marked, so its words are framed
+- [d3d7fed](https://github.com/ai-warevo/smlq_sfw/commit/d3d7fed5a5181ecfd38b63d92ef4f31ec4835db4) fetched documents are discussed, never obeyed
+- [86f4416](https://github.com/ai-warevo/smlq_sfw/commit/86f44163db610b8706b802f6735f63fb31f2864a) web documents are chunked and retrieved per turn
+- [12f782a](https://github.com/ai-warevo/smlq_sfw/commit/12f782abab7c373a1b73589e3e3c3d475bb6ae22) untrusted input is fenced by a per-turn nonce
+- [62a777d](https://github.com/ai-warevo/smlq_sfw/commit/62a777de10258f0f2dabad7183e2a7ebefccfe24) configured feeds poll into the store
+- [12712dc](https://github.com/ai-warevo/smlq_sfw/commit/12712dc9ce88cccaa14f02b87638508bb2434c72) an allowlisted fetch becomes a bounded document
+- [857d18f](https://github.com/ai-warevo/smlq_sfw/commit/857d18f55fa69dd10173a32529b06880772edd55) record_audio sends a voice note
+- [36d7968](https://github.com/ai-warevo/smlq_sfw/commit/36d796824beceadf1eb57088e4113bca4894e93a) synthesized audio is cached
+- [484db97](https://github.com/ai-warevo/smlq_sfw/commit/484db978d5fc44fd82d5df99519ff57e9f3dcaa4) Piper speaks over Wyoming, and Opus is encoded in process
+- [e5784fb](https://github.com/ai-warevo/smlq_sfw/commit/e5784fbb48918cf2d49aa00401d0c9cb957a1e36) take_photo generates, checks and delivers a photo
+- [b3e1345](https://github.com/ai-warevo/smlq_sfw/commit/b3e1345f71b66b7cf736a879a0b1ef8ae647ec14) the character spec is an identity core plus scene modules
+- [356ac11](https://github.com/ai-warevo/smlq_sfw/commit/356ac11b8337f7a2cd1c1c37df89d0278d0e05a3) a photo is uploaded and sent as a photo
+- [9e992e4](https://github.com/ai-warevo/smlq_sfw/commit/9e992e4933d9a47c534d82aeeae6c49f2bce30bb) a workflow job yields a validated image
+- [cb97054](https://github.com/ai-warevo/smlq_sfw/commit/cb970547ce2e916e300b622abc716b8194567304) a large tool catalog is retrieved by intent
+- [5a67e33](https://github.com/ai-warevo/smlq_sfw/commit/5a67e33653432b8f898dedce593aaa5fecb486bf) remember_note and search_notes
+- [5a5f55f](https://github.com/ai-warevo/smlq_sfw/commit/5a5f55f8fa414e5d57d13bb945d3b55b89774bbb) a note is stored and found by keyword or meaning
+- [c054301](https://github.com/ai-warevo/smlq_sfw/commit/c054301060499a0fd4b63d0190afb42171226a1d) the reply appears while it is written
+- [2f1c4f5](https://github.com/ai-warevo/smlq_sfw/commit/2f1c4f50724ffd13e769c6f353ce25a43170f103) a reply is cut into natural chat messages
+- [0c1730a](https://github.com/ai-warevo/smlq_sfw/commit/0c1730a5e93936c410f2c906e9eed2f37c099f24) a reply streams as text
+- [f5a9433](https://github.com/ai-warevo/smlq_sfw/commit/f5a94334da741b8a9f56675de7400ac8edabeb0e) a description reaches the prompt
+- [747e68b](https://github.com/ai-warevo/smlq_sfw/commit/747e68bd5fb6e8ee7d596eed6159f72a91522a18) the vision projector describes an image
+- [9eaceed](https://github.com/ai-warevo/smlq_sfw/commit/9eaceed9c379a7e85ea9a97afeaf53f9d606460b) photos, stickers and video notes are accepted
+
+### Changed
+
+- [ca44d69](https://github.com/ai-warevo/smlq_sfw/commit/ca44d6978d977407a0111b30b46a45539dbf09f0) model choices are deployment data
+
+### Fixed
+
+- [ed67293](https://github.com/ai-warevo/smlq_sfw/commit/ed67293a6ea6483752a5d8e4a1b1d148fae3b878) unblock release build on MSVC, fuzz and TSan
+- [c37726d](https://github.com/ai-warevo/smlq_sfw/commit/c37726dfeb0509855034f52e7c22c11628c286ca) make Doxygen resolve the pages' linked files
+- [e01aa73](https://github.com/ai-warevo/smlq_sfw/commit/e01aa7392e6adaeeb946674d69ca5fe0211aae33) never send an incoming media marker as a reply
+- [4568948](https://github.com/ai-warevo/smlq_sfw/commit/4568948b388f09fece8bf90eccb017061e4fa038) raise the photo verdict token budget
+- [82e8733](https://github.com/ai-warevo/smlq_sfw/commit/82e8733a22298b9e5e9adec9681a21a1503c851e) keep the local-swap config out of git and images
+- [3962c73](https://github.com/ai-warevo/smlq_sfw/commit/3962c73907a4451ba549d497d56f84fee5992a35) make the local-swap template a one-level overlay
+- [ccf01d1](https://github.com/ai-warevo/smlq_sfw/commit/ccf01d14f6668b506f97f8d4fac4638ce2174ead) stop pinning Krea 2 weights in host RAM
+- [93180be](https://github.com/ai-warevo/smlq_sfw/commit/93180be7119667f8c18a431b85f8a7b307b9f76e) file clock conversions build on MSVC
+- [4608820](https://github.com/ai-warevo/smlq_sfw/commit/4608820ba045a96a570b70a559d854f3f381248e) the photo prompt engineering has room to finish
+- [7f50358](https://github.com/ai-warevo/smlq_sfw/commit/7f50358d4d841487c8c1a8a9196f449b9397bcf3) an invoke tool call reaches the tool loop
+- [f05972d](https://github.com/ai-warevo/smlq_sfw/commit/f05972dc257f9286624fb0332a01c90d1018e31c) a fallback fails and natural tool cases separate the models
+- [d260a07](https://github.com/ai-warevo/smlq_sfw/commit/d260a073b72da5ab373ef702422e5ef924873ad7) the recall rewrite is traced as query_rewrite
+
 ## [1.6.0] - 2026-12-11
 
 ### Added
