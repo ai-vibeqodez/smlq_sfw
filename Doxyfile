@@ -6,8 +6,10 @@
 # A relative link in an input page becomes a \ref, and WARN_AS_ERROR makes a target that is not an input fatal, so
 # INPUT carries everything the pages link to: the human docs, README/SECURITY/CHANGELOG, the phase plans,
 # and the non-Markdown files the pages point at (cmake/, conanfile.py, app/config.base.json and the config examples,
-# LICENSE, CMakeLists.txt).
+# scripts/release_hashes.py, docker/model-hashes.txt, tools/evals/embedding_*.{jsonl,py}, LICENSE, CMakeLists.txt).
 # The todo backlog is out: those tasks link files a future change creates.
+# The ComfyUI tree is runtime data beyond its tracked character_spec.md; scanning the directory picks up third-party
+# README files Doxygen cannot parse, so INPUT names only the spec.
 # The agent instruction tree (AGENTS.md, docs/skills, docs/ai-agents) is deliberately out of INPUT: the human pages
 # never link it, and the published reference is human-facing.
 # MARKDOWN_ID_STYLE=GITHUB keeps the pages' #heading links resolving: GitHub's ids are what they write.
@@ -21,7 +23,9 @@ WARNINGS               = YES
 WARN_IF_UNDOCUMENTED   = YES
 WARN_NO_PARAMDOC       = YES
 WARN_AS_ERROR          = FAIL_ON_WARNINGS
-INPUT                  = app lib docs todo README.md SECURITY.md CHANGELOG.md tools/ComfyUI \
+INPUT                  = app lib docs todo README.md SECURITY.md CHANGELOG.md \
+                         tools/ComfyUI/character_spec.md tools/evals/embedding_cases.jsonl \
+                         tools/evals/embedding_eval.py scripts/release_hashes.py docker/model-hashes.txt \
                          cmake conan/conanfile.py app/config.base.json app/config.local.json.example \
                          app/config.local-docker.json.example app/config.local-wiremock.json.example \
                          app/config.local-docker-wiremock.json.example app/config.prod.json.example \
