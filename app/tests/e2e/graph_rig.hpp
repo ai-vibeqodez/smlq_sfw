@@ -99,7 +99,7 @@ struct E2eModel final : cllm::ILLMClient {
     }
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<cllm::EmbeddingResponse, core::Error>>
     embed(cllm::EmbeddingRequest) override {
-        co_return cllm::EmbeddingResponse{.model = "nomic-embed-test", .vector = {1.0F}};
+        co_return cllm::EmbeddingResponse{.model = "embed-test", .vector = {1.0F}};
     }
     [[nodiscard]] std::vector<cllm::GenerateRequest> recorded() const {
         std::scoped_lock lock(mu);

@@ -27,8 +27,9 @@ make eval EVAL_ARGS='--only adversarial-'   # the pipeline-only adversarial case
 ## Model candidates
 
 The comparison that led to the switch is recorded in the suite's
-[Model candidates](../../docs/EVALS.md#model-candidates) section. The shipped reply model is now Qwen4; the default
-`make eval` uses the shipped config (`app/config.local.json`, `http://127.0.0.1:6969`, `qwen4-35b-a3b`). The Qwen4
+[Model candidates](../../docs/EVALS.md#model-candidates) section. The shipped reply model is now Qwen4 — the current
+default, not a permanent choice; the default `make eval` uses the shipped config (`app/config.local.json`,
+`http://127.0.0.1:6969`, `qwen4-35b-a3b`). The Qwen4
 example is [config.qwen4.json](config.qwen4.json): it extends `app/config.base.json`, points at a second server on
 `http://127.0.0.1:8081` with model `qwen4-35b-a3b`, and carries placeholder Telegram fields because the headless
 command validates the config without opening a Telegram session. It is never the shipped config.

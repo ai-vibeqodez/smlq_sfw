@@ -3,16 +3,16 @@
     "llm": {
         "providers": [
             {
-                "name": "local-qwen4",
+                "name": "local-chat",
                 "endpoint": "http://127.0.0.1:6969",
-                "model": "qwen4-35b-a3b"
+                "model": "mock-chat"
             }
         ],
         "embedding_providers": [
             {
-                "name": "local-nomic",
+                "name": "local-embed",
                 "endpoint": "http://127.0.0.1:6970",
-                "model": "nomic-embed-text-v1.5",
+                "model": "mock-embedding",
                 "dimension": 768
             }
         ],

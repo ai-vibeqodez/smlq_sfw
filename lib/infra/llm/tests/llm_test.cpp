@@ -40,7 +40,7 @@ using testing::trace;
 
 LlamaClientOptions options() {
     LlamaClientOptions o;
-    o.providers.push_back(ProviderOptions{"local", "http://llama-server-cpu:6969", {}, "gemma-test", std::nullopt});
+    o.providers.push_back(ProviderOptions{"local", "http://llama-server-cpu:6969", {}, "chat-test", std::nullopt});
     /* The backoff is real time; keep the test instant. */
     o.retry_delays = {std::chrono::milliseconds{1}, std::chrono::milliseconds{1}};
     return o;
@@ -77,7 +77,7 @@ TEST_CASE("llm: a plain reply request carries the model, the messages and the sa
     REQUIRE(transport->calls.load() == 1);
     REQUIRE(transport->urls.front() == "http://llama-server-cpu:6969/v1/chat/completions");
     const auto body = nlohmann::json::parse(transport->bodies.front());
-    REQUIRE(body.at("model") == "gemma-test");
+    REQUIRE(body.at("model") == "chat-test");
     REQUIRE(body.at("temperature") == 0.7);
     REQUIRE(body.at("top_p") == 0.9);
     REQUIRE(body.at("max_tokens") == 1024);

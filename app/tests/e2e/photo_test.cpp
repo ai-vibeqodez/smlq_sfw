@@ -89,7 +89,7 @@ struct PhotoModel final : cllm::ILLMClient {
 
     [[nodiscard]] tasks::Task<std::expected<cllm::EmbeddingResponse, core::Error>>
     embed(cllm::EmbeddingRequest) override {
-        co_return cllm::EmbeddingResponse{.model = "nomic-embed-test", .vector = {1.0F}};
+        co_return cllm::EmbeddingResponse{.model = "embed-test", .vector = {1.0F}};
     }
 
     [[nodiscard]] std::vector<cllm::GenerateRequest> recorded() const {

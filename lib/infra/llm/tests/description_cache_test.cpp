@@ -27,11 +27,11 @@ std::string text_under(const DescriptionCache& cache, const std::string& key) {
    projector's or the previous question's text, and the separator byte is what makes ("ab", "c") and ("a", "bc")
    different keys. */
 TEST_CASE("llm: a description's key is the digest of the model, the prompt and the bytes", "[llm][cache]") {
-    const auto key = description_cache_key("gemma-test", "describe this", "image-bytes");
+    const auto key = description_cache_key("chat-test", "describe this", "image-bytes");
     REQUIRE(key.size() == 64);
-    CHECK(key == description_cache_key("gemma-test", "describe this", "image-bytes"));
-    CHECK(key != description_cache_key("gemma-test", "describe this", "other-bytes"));
-    CHECK(key != description_cache_key("gemma-test", "describe that", "image-bytes"));
+    CHECK(key == description_cache_key("chat-test", "describe this", "image-bytes"));
+    CHECK(key != description_cache_key("chat-test", "describe this", "other-bytes"));
+    CHECK(key != description_cache_key("chat-test", "describe that", "image-bytes"));
     CHECK(key != description_cache_key("another-model", "describe this", "image-bytes"));
     /* The same pieces, split differently, are not the same material: ("a", "bc") is not ("ab", "c"). */
     CHECK(description_cache_key("a", "bc", "x") != description_cache_key("ab", "c", "x"));

@@ -767,15 +767,15 @@ vector; its optional `dimension` pins the answer's size, and an absent one takes
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `llm.embedding_providers` | one `local-nomic` at `http://llama-embed-cpu:6969`, model `qwen3-embedding-0.6b`, dimension `1024` | The ordered list; under the `gpu` profile its endpoint is `http://llama-embed-gpu:6969`, and a bot run on the host uses `http://127.0.0.1:6970`. A later provider is fallback; 400/401/403 are terminal. |
-| `dimension` (per entry) | `1024` on `local-nomic`, unset on a provider that omits it | The size every answer from that provider must have; a different one is `embedding_dimension_mismatch`, a skip. |
+| `llm.embedding_providers` | one `local-embed` at `http://llama-embed-cpu:6969`, model `qwen3-embedding-0.6b`, dimension `1024` | The ordered list; under the `gpu` profile its endpoint is `http://llama-embed-gpu:6969`, and a bot run on the host uses `http://127.0.0.1:6970`. A later provider is fallback; 400/401/403 are terminal. |
+| `dimension` (per entry) | `1024` on `local-embed`, unset on a provider that omits it | The size every answer from that provider must have; a different one is `embedding_dimension_mismatch`, a skip. |
 
-`local-nomic` is the provider's stable configuration and metric id, not a statement about its model. The
-`llm.use_mock: true` path routes both arrays' calls to the WireMock double with the completions; that double still
-answers its deterministic 768-dimension vector and its mock configs pin `768`
-([LOCAL](LOCAL.md#test-double-for-http-services)), and the reranker stays off.
+`local-embed` is the provider's role id and metric label, not a statement about its model: replacing the embedding
+model keeps the id. The `llm.use_mock: true` path routes both arrays' calls to the WireMock double with the
+completions; the mock templates give it its own `mock-chat` and `mock-embedding` identities, the latter a deterministic
+768-dimension fixture ([LOCAL](LOCAL.md#test-double-for-http-services)), and the reranker stays off.
 
-**The model choice.** The shipped embedding model was chosen on a fixed 50-query Russian corpus in
+**The model choice.** The current shipped embedding default — a deployment choice, not a permanent one — was chosen on a fixed 50-query Russian corpus in
 [tools/evals/embedding_cases.jsonl](../tools/evals/embedding_cases.jsonl), each query ranked against the 32 messages
 before it, with no reranker or query rewrite. The former nomic model scored recall@8 38/50 (76%) and the adopted
 Qwen3 model 50/50 (100%): twelve queries won, none lost. Query p95 rose from 17.5 ms to 30.8 ms on the CPU embedding
@@ -783,8 +783,9 @@ server and from 3.4 ms to 5.7 ms on the GPU server beside Qwen4. CPU peak RSS ro
 reply model on the GPU, the nomic and Qwen3 servers used 15,225 and 15,914 MiB of the card's 16,376 MiB, leaving 824
 and 135 MiB free. A vector grew from 3,072 to 4,096 bytes and the model file from 139 MiB to 610 MiB. The gain, the
 latency inside the existing 10 s embedding deadline and the memory fit outweighed those costs, so the model was
-adopted;
-[EVALS § Embedding candidates](EVALS.md#embedding-candidates) has the commands and method.
+adopted as the current default;
+[EVALS § Embedding candidates](EVALS.md#embedding-candidates) has the commands and method. A later model is a
+deployment change, not a provider-id or protocol change.
 
 **The fallback's cost.** A query and its search use the resolved provider's model and dimension. Vectors written by
 the previous provider — or by a provider that is not the one that answered this query — keep their own labels and are

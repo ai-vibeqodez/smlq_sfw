@@ -43,13 +43,13 @@ says otherwise, so the reply is byte-for-byte the model's text; a stored date is
   [MEMORY § Prompt](../MEMORY.md#prompt)
 - **Setup:** graph on a fresh temp DB; `media.transcription.endpoint` set, which turns hearing on; the fake `ITdClient`
   returns the note's bytes for `download_media`; the fake transcriber answers `его слова` (42 s); the scripted
-  `ILLMClient` embeds with model `nomic-embed-text-v1.5`; the writer is started; `logging.level=DEBUG`.
+  `ILLMClient` embeds with model `embed-test`; the writer is started; `logging.level=DEBUG`.
 - **Action:** the husband sends one voice note (`message_id` `2003`, `date_` `1765000002`, 42 s, 1 MiB, no
   `messageText`).
 - **Assert:**
   - db: exactly one row in `conversation_messages` for `message_id='2003'`, with `kind='voice'`, `text='его слова'`
     and `direction='in'`; no second row for the same ids
-  - db: exactly one `embeddings` row joins that message, with `model='nomic-embed-text-v1.5'`; no embedding request
+  - db: exactly one `embeddings` row joins that message, with `model='embed-test'`; no embedding request
     carried an empty input — the placeholder that arrived before the transcript was stored without a vector
   - action: the embedding double received one request whose input is exactly `его слова`
   - reply: the completion request carries the current message as `[voice note 42 s] ` in front of the frame of `его слова` (RULE-MEMORY-07)
@@ -129,13 +129,13 @@ says otherwise, so the reply is byte-for-byte the model's text; a stored date is
 ### E2E-MEMORY-09 — Recall is chat-scoped, reranks its candidates, reads its best hits as dialogue and rewrites a short follow-up
 - **Tag:** [auto-e2e] · drive=graph · source: RULE-MEMORY-05, [MEMORY § Recall](../MEMORY.md#recall)
 - **Setup:** graph on a fresh temp DB; before the turn the runner stores 40 messages in chat `1000` (ids `100`–`139`,
-  one minute apart) and one in chat `301` (id `700`), each with an `embeddings` row of `model='nomic-embed-text-v1.5'`
+  one minute apart) and one in chat `301` (id `700`), each with an `embeddings` row of `model='embed-test'`
   and dimension 768; ids `100`–`107` of chat `1000` and the chat `301` row carry the query vector, `108`–`115` a
   half-similar one and `116`–`139` a barely-similar one; `llm.rerank_endpoint` is set, and the scripted `ILLMClient` answers the recall rewrite `что было вчера`, every other `generate` `ok`, every `embed` with the query vector and every rerank with the highest scores for the texts of ids `110`–`117`; the writer is not started; `logging.level=DEBUG`.
 - **Action:** the husband sends `message_id` `2009` (`date_` `1765001002`, text `напомни`) and then `message_id`
   `2013` (`date_` `1765001004`, text `ок`) into chat `1000`.
 - **Assert:**
-  - log: one `Debug` line `brain: recall … frames=1 selected=8 model='nomic-embed-text-v1.5'` with `cut=false`, then one
+  - log: one `Debug` line `brain: recall … frames=1 selected=8 model='embed-test'` with `cut=false`, then one
     `brain: recall skipped trace=… reason=low_information`
   - action: the rewrite request's first system message is the static persona prefix, its second the instruction; its user text is the last three turns and its bound is 5 s with no retry; the first embed
     input is `что было вчера`; the rerank request's query is `что было вчера` and its documents are the texts of ids

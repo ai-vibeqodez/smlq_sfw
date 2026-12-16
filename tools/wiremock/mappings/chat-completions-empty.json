@@ -29,7 +29,7 @@
         }
       ],
       "created": 1796575363,
-      "model": "qwen4-35b-a3b",
+      "model": "mock-chat",
       "system_fingerprint": "b12375-9d25e0014",
       "object": "chat.completion",
       "usage": {"completion_tokens": 16, "prompt_tokens": 14, "total_tokens": 30, "prompt_tokens_details": {"cached_tokens": 0}},

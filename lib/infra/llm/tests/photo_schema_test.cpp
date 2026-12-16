@@ -31,7 +31,7 @@ http::HttpResponse ok(std::string content) {
 
 LlamaClientOptions options() {
     LlamaClientOptions o;
-    o.providers.push_back(ProviderOptions{"local", "http://llama-server-cpu:6969", {}, "gemma-test", std::nullopt});
+    o.providers.push_back(ProviderOptions{"local", "http://llama-server-cpu:6969", {}, "chat-test", std::nullopt});
     o.retry_delays = {std::chrono::milliseconds{1}, std::chrono::milliseconds{1}};
     return o;
 }

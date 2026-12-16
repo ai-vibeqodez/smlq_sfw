@@ -38,7 +38,7 @@ using testing::trace;
 
 LlamaClientOptions options() {
     LlamaClientOptions o;
-    o.providers.push_back(ProviderOptions{"local", "http://llama-server-cpu:6969", {}, "gemma-test", std::nullopt});
+    o.providers.push_back(ProviderOptions{"local", "http://llama-server-cpu:6969", {}, "chat-test", std::nullopt});
     o.retry_delays = {std::chrono::milliseconds{1}, std::chrono::milliseconds{1}};
     return o;
 }
@@ -87,7 +87,7 @@ TEST_CASE("llm: a streamed request carries stream true and the three deadlines o
     CHECK(transport->urls.front() == "http://llama-server-cpu:6969/v1/chat/completions");
     const auto body = nlohmann::json::parse(transport->bodies.front());
     CHECK(body.at("stream") == true);
-    CHECK(body.at("model") == "gemma-test");
+    CHECK(body.at("model") == "chat-test");
     CHECK(body.at("max_tokens") == 1024);
     CHECK_FALSE(body.contains("response_format"));
     CHECK(transport->timeouts.front() == std::chrono::milliseconds{120'000});

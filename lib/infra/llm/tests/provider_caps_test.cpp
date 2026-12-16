@@ -82,8 +82,8 @@ ProviderOptions provider(std::string name, std::string endpoint, std::string mod
 
 LlamaClientOptions options() {
     LlamaClientOptions out;
-    out.providers.push_back(provider("primary", "http://primary:6969", "gemma-test"));
-    out.embedding_providers.push_back(provider("embed-primary", "http://embed-primary:6969", "nomic-test", 2));
+    out.providers.push_back(provider("primary", "http://primary:6969", "chat-test"));
+    out.embedding_providers.push_back(provider("embed-primary", "http://embed-primary:6969", "embed-test", 2));
     out.retry_delays = {std::chrono::milliseconds{1}, std::chrono::milliseconds{1}};
     return out;
 }

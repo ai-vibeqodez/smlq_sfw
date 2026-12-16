@@ -189,9 +189,9 @@ TEST_CASE("config_reload: a restart-only change names its key and never its valu
 TEST_CASE("config_reload: a provider cap change is restart-only with its array", "[app][reload]") {
     Scratch scratch;
     auto document = config_with("old persona");
-    const nlohmann::json provider = {{"name", "local-gemma"},
+    const nlohmann::json provider = {{"name", "local-chat"},
                                      {"endpoint", "http://127.0.0.1:6969"},
-                                     {"model", "gemma-test"},
+                                     {"model", "chat-test"},
                                      {"daily_token_cap", 10},
                                      {"input_cost_micros_per_mtok", 1000}};
     document.at("llm") =

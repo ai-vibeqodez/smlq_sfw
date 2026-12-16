@@ -130,7 +130,7 @@ TEST_CASE("brain: the excerpt section is chronological, capped and recorded", "[
     request.system_prompt = "s";
     request.history.push_back(stored(20, "in the window", core::MessageDirection::incoming));
     request.current.push_back(incoming(21, "now"));
-    request.excerpt_model = "nomic-embed-test";
+    request.excerpt_model = "embed-test";
     request.excerpts.push_back(excerpt(9, "newer memory", core::MessageDirection::outgoing, 1765100000, 0.8F));
     request.excerpts.push_back(excerpt(8, "older memory", core::MessageDirection::incoming, 1765000000, 0.9F));
     /* Both are already in the prompt, so neither is repeated in the section. */
@@ -149,7 +149,7 @@ TEST_CASE("brain: the excerpt section is chronological, capped and recorded", "[
     REQUIRE(result.record.excerpt_frames_included == 2);
     REQUIRE(result.record.excerpt_message_ids == std::vector<core::MessageId>{8, 9});
     REQUIRE(result.record.excerpt_scores == std::vector<float>{0.9F, 0.8F});
-    REQUIRE(result.record.excerpt_model == "nomic-embed-test");
+    REQUIRE(result.record.excerpt_model == "embed-test");
     REQUIRE_FALSE(result.record.excerpts_truncated);
     REQUIRE(result.record.estimated_tokens > 0);
 }

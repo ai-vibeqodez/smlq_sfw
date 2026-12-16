@@ -18,7 +18,7 @@ def provider_01_fallthrough(sandbox: support.Sandbox) -> None:
             {"name": "mock", "endpoint": endpoint, "api_key": "provider-secret", "model": "mock-model"},
         ],
         "llm.embedding_providers": [
-            {"name": "local-nomic", "endpoint": endpoint, "model": "nomic-embed-text-v1.5", "dimension": 768},
+            {"name": "local-embed", "endpoint": endpoint, "model": "mock-embedding", "dimension": 768},
         ],
         "llm.rerank_endpoint": "",
         **BUFFERED,
@@ -59,7 +59,7 @@ def provider_02_daily_cap(sandbox: support.Sandbox) -> None:
             {"name": "fallback", "endpoint": endpoint, "model": "cap-fallback"},
         ],
         "llm.embedding_providers": [
-            {"name": "local-nomic", "endpoint": endpoint, "model": "nomic-embed-text-v1.5", "dimension": 768},
+            {"name": "local-embed", "endpoint": endpoint, "model": "mock-embedding", "dimension": 768},
         ],
         "llm.rerank_endpoint": "",
     })

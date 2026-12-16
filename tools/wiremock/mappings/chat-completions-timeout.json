@@ -20,7 +20,7 @@
     "jsonBody": {
       "choices": [{"finish_reason": "stop", "index": 0, "message": {"role": "assistant", "content": "never seen: the client deadline passes first", "reasoning_content": ""}}],
       "created": 1796575314,
-      "model": "qwen4-35b-a3b",
+      "model": "mock-chat",
       "system_fingerprint": "b12375-9d25e0014",
       "object": "chat.completion",
       "usage": {"completion_tokens": 1, "prompt_tokens": 1, "total_tokens": 2, "prompt_tokens_details": {"cached_tokens": 0}},

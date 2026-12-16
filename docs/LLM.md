@@ -32,9 +32,9 @@ in C++. A spec's `search_text` — the Russian context tags Brain's retrieval in
 model reads a tool's name, description and schema and nothing else.
 
 The server's context is 8,192 tokens ([DOCKER](DOCKER.md#profiles)) and the system prompt is budgeted at 1,200 of them
-([CONFIGURATION](CONFIGURATION.md#keys)). The deployed Qwen4 model's native GGUF template renders exactly this protocol — the `<tools>` preamble, an
+([CONFIGURATION](CONFIGURATION.md#keys)). The shipped reply model's native GGUF template renders exactly this protocol — the `<tools>` preamble, an
 assistant turn's `<tool_call>` blocks and each `role: "tool"` result as the `tool` role ([DOCKER §
-Profiles](DOCKER.md#profiles)).
+Profiles](DOCKER.md#profiles)). A replacement model must render the same protocol.
 
 ### The static prefix and caching
 
@@ -59,9 +59,9 @@ A turn is accepted as one of three shapes:
 
 A turn with neither is `llm_invalid_response`.
 
-Some models (Qwen4 in the current deployment) can also write a call in their native
+Some models can also write a call in their native
 `<invoke name="tool"><parameter name="arg">value</parameter></invoke>` form into `content` when the server's parser
-does not consume it. The validator recovers those blocks only on a request that carried tools and only when the
+does not consume it; the shipped reply model does. The validator recovers those blocks only on a request that carried tools and only when the
 envelope had no native `tool_calls`: the blocks leave the text, each parameter is typed from the exposed tool's schema
 and the calls enter the loop. A malformed block, more than four calls or arguments over 8 KiB are
 `llm_invalid_response`; with no tools requested the same words stay a reply. The native `tool_calls` path is preferred.
@@ -384,7 +384,7 @@ through the executor's one line, with the trace, the tool and the code. Never th
 ## Seeing: the describer
 
 `infra::llm::LlamaDescriber` answers `core::media::IImageDescriber` against the primary chat provider's server — the
-one llama.cpp instance that loads Qwen4 and its vision projector, so Seeing adds a requester and no service
+one llama.cpp instance that loads the reply model and its vision projector, so Seeing adds a requester and no service
 ([DOCKER § Profiles](DOCKER.md#profiles)). One `POST` to that provider's documented `/v1/chat/completions` whose single
 user turn is two content parts:
 

@@ -33,7 +33,7 @@ std::chrono::steady_clock::time_point now() {
 LlamaDescriberOptions options() {
     LlamaDescriberOptions o;
     o.endpoint = "http://llama-server-cpu:6969";
-    o.model = "gemma-test";
+    o.model = "chat-test";
     o.prompt = "What does this show?";
     /* The backoff is real time; keep the test instant. */
     o.retry_delay = std::chrono::milliseconds{1};
@@ -82,7 +82,7 @@ TEST_CASE("llm: the image part carries the bytes as a padded base64 data URI", "
     CHECK(f.transport->urls.front() == "http://llama-server-cpu:6969/v1/chat/completions");
 
     const auto body = nlohmann::json::parse(f.transport->bodies.front());
-    CHECK(body.at("model") == "gemma-test");
+    CHECK(body.at("model") == "chat-test");
     CHECK(body.at("stream") == false);
     CHECK(body.at("max_tokens") == 1024);
     CHECK(body.at("temperature") == 0.2);

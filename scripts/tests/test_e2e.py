@@ -63,6 +63,10 @@ class RunnerTests(unittest.TestCase):
         self.assertNotIn("extends", document)
         self.assertEqual(document["metrics_bind"], "127.0.0.1:9090")
         self.assertTrue(document["llm"]["use_mock"])
+        self.assertEqual(document["llm"]["providers"][0]["model"], "mock-chat")
+        embedding = document["llm"]["embedding_providers"][0]
+        self.assertEqual((embedding["name"], embedding["model"], embedding["dimension"]),
+                         ("local-embed", "mock-embedding", 768))
         self.assertIn("state.sqlite3", document["storage"]["path"])
 
     def test_every_binary_path_carries_the_host_executable_suffix(self) -> None:

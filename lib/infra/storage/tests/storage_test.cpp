@@ -219,7 +219,7 @@ TEST_CASE("storage: the newest window is bounded and newest first, and a duplica
    query's model and dimension before a row is ever compared. */
 TEST_CASE("storage: a semantic search is chat-scoped, ranked and bounded to the newest 32",
           "[storage][embedding][RULE-MEMORY-05]") {
-    const std::string model = "nomic-embed-test";
+    const std::string model = "embed-test";
     ScratchDatabase scratch{"embedding"};
     auto telemetry = std::make_shared<RecordingTelemetry>();
     auto store = storage::create_memory_store(scratch.path(), telemetry);

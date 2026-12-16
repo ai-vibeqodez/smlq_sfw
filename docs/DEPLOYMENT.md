@@ -77,8 +77,11 @@ and `make prod-models` fills the models volume. The WireMock double is local onl
 ## Replacing a model
 
 The model files are outside the image and live in the `models` volume. A replacement is an explicit deployment, never a
-hot swap inside the process. Put the new GGUF files (the reply shards and their projector included) in `data/llm`, check
-their bytes against the manifest, load them into the volume, and restart the servers:
+hot swap inside the process. The model values in this repository are the current deployment defaults, not permanent
+choices: update the provider entry's `model` (and embedding `dimension`), the server file and alias, and the recorded
+evidence, but never the provider id — `local-chat` and `local-embed` name roles, not models. Put the new GGUF files (the
+reply shards and their projector included) in `data/llm`, check their bytes against the manifest, load them into the
+volume, and restart the servers:
 
 ```bash
 sha256sum data/llm/*.gguf   # compare with docker/model-hashes.txt

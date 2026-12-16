@@ -193,7 +193,7 @@ struct FakeLlm final : core::llm::ILLMClient {
         if (fail_with) {
             co_return std::unexpected(core::Error{*fail_with, "scripted", request.trace_id});
         }
-        co_return core::llm::EmbeddingResponse{.model = "nomic-embed-test", .vector = {1.0F, 0.0F}};
+        co_return core::llm::EmbeddingResponse{.model = "embed-test", .vector = {1.0F, 0.0F}};
     }
 };
 

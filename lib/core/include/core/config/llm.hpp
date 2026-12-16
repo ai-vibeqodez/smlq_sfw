@@ -79,10 +79,11 @@ struct ProviderConfig {
 struct LlmConfig {
     /* The built-in defaults are the local one-entry arrays documented in CONFIGURATION § Keys (config_test.cpp pins
        them against config.base.json). A later entry is tried after an earlier one is rate-limited, quota-exhausted,
-       timed out or unavailable. */
-    std::vector<ProviderConfig> providers{{"local-qwen4", "http://llama-server-gpu:6969", "", "qwen4-35b-a3b",
+       timed out or unavailable. A provider's `name` identifies its role, never its model: replacing a model updates
+       the entry's `model` (and embedding `dimension`), not the name or its metric label. */
+    std::vector<ProviderConfig> providers{{"local-chat", "http://llama-server-gpu:6969", "", "qwen4-35b-a3b",
                                            std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt}};
-    std::vector<ProviderConfig> embedding_providers{{"local-nomic", "http://llama-embed-cpu:6969", "",
+    std::vector<ProviderConfig> embedding_providers{{"local-embed", "http://llama-embed-cpu:6969", "",
                                                      "qwen3-embedding-0.6b", 1024, std::nullopt, std::nullopt,
                                                      std::nullopt, std::nullopt}};
     /* Non-empty; kDefaultSystemPrompt unless config.json overrides it. */

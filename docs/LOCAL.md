@@ -91,11 +91,12 @@ port the scenario publishes, which is what `voice.endpoint` names in `app/config
 
 `make local-mock` and `make local-docker-mock` swap the model servers for the double: the first starts `http-mock`
 and the host bot with `app/config.local-wiremock.json`, the second the development container beside it with
-`app/config.local-docker-wiremock.json` (copy both templates first). Both set `llm.use_mock` to `true`; the host bot
-reaches the double on `http://127.0.0.1:8080`, the container one as `http://http-mock:8080` (the base default), and
-the `llm.providers` and `llm.embedding_providers` arrays keep naming the real servers, so going back to a model is one boolean. The double answers both the
-completion and the embedding call; the reranker stays off while `llm.use_mock` is on. The two files differ only in that endpoint because the host and the container
-reach the double by different names.
+`app/config.local-docker-wiremock.json` (copy both templates first). Both set `llm.use_mock` to `true` and name the
+double's own fixture models, `mock-chat` and `mock-embedding` (768 dimensions), so neither mock mode follows the
+production model choices. The host bot reaches the double on `http://127.0.0.1:8080`, the container one as
+`http://http-mock:8080` (the base default). The double answers both the completion and the embedding call; the reranker
+stays off while `llm.use_mock` is on. The mock and real mode files differ in their provider entries, so switch modes
+with the matching file; flipping only `llm.use_mock` in a real config is not enough.
 
 ```bash
 cp app/config.local-wiremock.json.example app/config.local-wiremock.json
@@ -127,7 +128,7 @@ marker, because the burst they read is the husband's own text. They answer one c
 so a mock run stores a fact and moves the chat's mood, logging `brain: fact stored` and `brain: mood proposal applied`
 at Debug instead of one `Warn` per reply ([Memory § Facts](MEMORY.md#facts), [§ Mood](MEMORY.md#mood)).
 
-`POST /v1/embeddings` always answers with the deterministic 768-dimension vector in `__files/llm/embeddings-success.json`;
+`POST /v1/embeddings` always answers with the fixture model `mock-embedding` and the deterministic 768-dimension vector in `__files/llm/embeddings-success.json`;
 `llm.use_mock: true` routes the embedding call to the double as well as the completion, so a run against the double
 stores and searches vectors exactly as a run against the model would. The envelopes were captured from a live llama.cpp
 server: a reply turn is plain assistant `content` (the mock's is one greeting), `reasoning_content` is filled while

@@ -70,9 +70,9 @@ TEST_CASE("config: the media caps, the transcriber's address and seeing's switch
 
     /* The describer's model is free text that goes into a request header's place, so an empty one is "the reply's"
        and any other is taken as written. */
-    auto modelled = parse(R"({"vision_model": "gemma-3-12b-it-abliterated", "description_max_chars": 500})");
+    auto modelled = parse(R"({"vision_model": "vision-test", "description_max_chars": 500})");
     REQUIRE(modelled);
-    REQUIRE(modelled->media.vision_model == "gemma-3-12b-it-abliterated");
+    REQUIRE(modelled->media.vision_model == "vision-test");
     REQUIRE(modelled->media.description_max_chars == 500);
 
     /* 0 is not a cap: the off switch is the empty endpoint, so a zero is a typo and is refused while still JSON. */

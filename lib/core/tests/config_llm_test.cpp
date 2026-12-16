@@ -56,9 +56,9 @@ TEST_CASE("config: llm accepts ordered provider arrays and keeps a default embed
     auto defaults = parse_config(config_json("llm", ""));
     REQUIRE(defaults);
     REQUIRE(defaults->llm.providers.size() == 1);
-    CHECK(defaults->llm.providers.front().name == "local-qwen4");
+    CHECK(defaults->llm.providers.front().name == "local-chat");
     REQUIRE(defaults->llm.embedding_providers.size() == 1);
-    CHECK(defaults->llm.embedding_providers.front().name == "local-nomic");
+    CHECK(defaults->llm.embedding_providers.front().name == "local-embed");
     CHECK(defaults->llm.min_timeout_sec == 0);
 }
 

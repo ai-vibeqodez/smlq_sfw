@@ -145,9 +145,9 @@ def config_06_endpoints(sandbox: support.Sandbox) -> None:
         assert "http_mock.endpoint" in console, form
         assert "u:p" not in console
     result = _exit(sandbox, {"telegram.husband_user_id": 1000, "llm.use_mock": False,
-                             "llm.providers": [{"name": "local-gemma",
+                             "llm.providers": [{"name": "local-chat",
                                                 "endpoint": "http://u:p@127.0.0.1:6969",
-                                                "model": "gemma-3-12b-it-abliterated.q4_k_m.gguf"}]})
+                                                "model": "chat-test"}]})
     console = (result.stdout or "") + (result.stderr or "")
     assert result.returncode == 1
     assert "llm.providers[0].endpoint" in console
@@ -193,7 +193,7 @@ def _reload_start(sandbox: support.Sandbox, prompt: str, model: str) -> None:
         "metrics_bind": "127.0.0.1:9090",
         "telegram.husband_user_id": 1000,
         "llm.system_prompt": prompt,
-        "llm.providers": [{"name": "local-gemma",
+        "llm.providers": [{"name": "local-chat",
                             "endpoint": "http://llama-server-cpu:6969",
                             "model": model}],
         "logging.level": "INFO",

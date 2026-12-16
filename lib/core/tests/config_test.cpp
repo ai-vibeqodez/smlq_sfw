@@ -101,7 +101,7 @@ TEST_CASE("config: omitted keys keep the documented defaults", "[core][config]")
     REQUIRE(tg.outbound_rate.refill_per_sec == 20.0 / 60.0);
 
     REQUIRE(cfg->llm.providers.size() == 1);
-    REQUIRE(cfg->llm.providers.front().name == "local-qwen4");
+    REQUIRE(cfg->llm.providers.front().name == "local-chat");
     REQUIRE(cfg->llm.providers.front().endpoint == "http://llama-server-gpu:6969");
     REQUIRE(cfg->llm.providers.front().model == "qwen4-35b-a3b");
     REQUIRE(cfg->llm.providers.front().api_key.empty());
@@ -111,7 +111,7 @@ TEST_CASE("config: omitted keys keep the documented defaults", "[core][config]")
     REQUIRE_FALSE(cfg->llm.providers.front().input_cost_micros_per_mtok.has_value());
     REQUIRE_FALSE(cfg->llm.providers.front().output_cost_micros_per_mtok.has_value());
     REQUIRE(cfg->llm.embedding_providers.size() == 1);
-    REQUIRE(cfg->llm.embedding_providers.front().name == "local-nomic");
+    REQUIRE(cfg->llm.embedding_providers.front().name == "local-embed");
     REQUIRE(cfg->llm.embedding_providers.front().endpoint == "http://llama-embed-cpu:6969");
     REQUIRE(cfg->llm.embedding_providers.front().model == "qwen3-embedding-0.6b");
     REQUIRE(cfg->llm.embedding_providers.front().api_key.empty());

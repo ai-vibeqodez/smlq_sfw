@@ -38,9 +38,9 @@ http::HttpResponse embedding_ok(std::size_t dimension) {
 
 LlamaClientOptions options() {
     LlamaClientOptions o;
-    o.providers.push_back(ProviderOptions{"local", "http://llama-server-cpu:6969", {}, "gemma-test", std::nullopt});
+    o.providers.push_back(ProviderOptions{"local", "http://llama-server-cpu:6969", {}, "chat-test", std::nullopt});
     o.embedding_providers.push_back(
-        ProviderOptions{"local-embed", "http://llama-embed-cpu:6969", {}, "nomic-embed-test", 768});
+        ProviderOptions{"local-embed", "http://llama-embed-cpu:6969", {}, "embed-test", 768});
     return o;
 }
 
@@ -70,11 +70,11 @@ TEST_CASE("llm: an embedding request is the configured model and the one input",
     REQUIRE(transport->timeouts.front() == std::chrono::milliseconds{10'000});
     const auto body = nlohmann::json::parse(transport->bodies.front());
     REQUIRE(body.size() == 2);
-    REQUIRE(body.at("model") == "nomic-embed-test");
+    REQUIRE(body.at("model") == "embed-test");
     REQUIRE(body.at("input") == "hello");
     /* The model the response names is not trusted: the configured name is what labels the stored vector, so a config
        change is what orphans the old rows. */
-    REQUIRE(result->model == "nomic-embed-test");
+    REQUIRE(result->model == "embed-test");
     REQUIRE(result->vector.size() == 768);
 }
 

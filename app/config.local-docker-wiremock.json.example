@@ -1,6 +1,21 @@
 {
     "extends": "config.base.json",
     "llm": {
+        "providers": [
+            {
+                "name": "local-chat",
+                "endpoint": "http://llama-server-gpu:6969",
+                "model": "mock-chat"
+            }
+        ],
+        "embedding_providers": [
+            {
+                "name": "local-embed",
+                "endpoint": "http://llama-embed-cpu:6969",
+                "model": "mock-embedding",
+                "dimension": 768
+            }
+        ],
         "use_mock": true
     },
     "storage": {

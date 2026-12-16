@@ -19,7 +19,7 @@ def llm_01_markerless(sandbox: support.Sandbox) -> None:
     attempts = reply_attempts()
     assert len(attempts) == 1, attempts
     payload = body(attempts[0])
-    assert payload["model"] == "qwen4-35b-a3b"
+    assert payload["model"] == "mock-chat"
     assert payload["temperature"] == 0.7 and payload["top_p"] == 0.9 and payload["max_tokens"] == 1024
     assert "response_format" not in payload
     assert metric(sandbox, "llm_requests_total", '{status="ok"}') == 1
@@ -99,9 +99,9 @@ def llm_07_empty(sandbox: support.Sandbox) -> None:
 @case("E2E-LLM-08")
 def llm_08_embedding_mismatch(sandbox: support.Sandbox) -> None:
     start(sandbox, "привет", {
-        "llm.embedding_providers": [{"name": "local-nomic",
+        "llm.embedding_providers": [{"name": "local-embed",
                                      "endpoint": "http://llama-embed-cpu:6969",
-                                     "model": "nomic-embed-text-v1.5",
+                                     "model": "mock-embedding",
                                      "dimension": 512}],
         **BUFFERED,
     })

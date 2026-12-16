@@ -122,7 +122,7 @@ TEST_CASE("app: a delivered reply is stored as out and embedded after its save",
     REQUIRE(store->saved.front().text == "the reply");
     REQUIRE(store->order == std::vector<std::string>{"save", "embedding"});
     REQUIRE(store->embedding_ids == std::vector<core::MessageId>{101});
-    REQUIRE(store->embedding_models == std::vector<std::string>{"nomic-embed-test"});
+    REQUIRE(store->embedding_models == std::vector<std::string>{"embed-test"});
     REQUIRE(store->embedding_vectors == std::vector<std::vector<float>>{{1.0F, 0.0F}});
     std::scoped_lock llm_lock(llm->mu);
     REQUIRE(llm->embedded == std::vector<std::string>{"the reply"});
@@ -255,7 +255,7 @@ TEST_CASE("app: the embedding hook attaches a stored message's vector", "[app][m
         REQUIRE(store->saved.empty());
         REQUIRE(store->order == std::vector<std::string>{"embedding"});
         REQUIRE(store->embedding_ids == std::vector<core::MessageId>{55});
-        REQUIRE(store->embedding_models == std::vector<std::string>{"nomic-embed-test"});
+        REQUIRE(store->embedding_models == std::vector<std::string>{"embed-test"});
         REQUIRE(store->embedding_vectors == std::vector<std::vector<float>>{{1.0F, 0.0F}});
     }
     {

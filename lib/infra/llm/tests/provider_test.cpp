@@ -62,8 +62,8 @@ ProviderOptions provider(std::string name, std::string endpoint, std::string mod
 
 LlamaClientOptions options() {
     LlamaClientOptions out;
-    out.providers.push_back(provider("primary", "http://primary:6969", "gemma-test"));
-    out.embedding_providers.push_back(provider("embed-primary", "http://embed-primary:6969", "nomic-test", 2));
+    out.providers.push_back(provider("primary", "http://primary:6969", "chat-test"));
+    out.embedding_providers.push_back(provider("embed-primary", "http://embed-primary:6969", "embed-test", 2));
     out.retry_delays = {std::chrono::milliseconds{1}, std::chrono::milliseconds{1}};
     return out;
 }
@@ -100,7 +100,7 @@ TEST_CASE("llm: every retryable failure falls through in order", "[llm][provider
         INFO(status);
         auto local = options();
         local.embedding_providers.push_back(
-            provider("embed-fallback", "http://embed-fallback:6969", "nomic-fallback", 2));
+            provider("embed-fallback", "http://embed-fallback:6969", "embed-fallback", 2));
         auto transport = std::make_shared<testing::ScriptedTransport>();
         transport->replies.emplace_back(http::HttpResponse{status, R"({"error":{"message":"no"}})", {}});
         transport->replies.emplace_back(embedding_ok(2));
@@ -109,7 +109,7 @@ TEST_CASE("llm: every retryable failure falls through in order", "[llm][provider
 
         auto result = client.embed(embedding_request()).result();
         REQUIRE(result);
-        CHECK(result->model == "nomic-fallback");
+        CHECK(result->model == "embed-fallback");
         CHECK(transport->calls.load() == 2);
         CHECK(transport->urls.front() == "http://embed-primary:6969/v1/embeddings");
         CHECK(transport->urls.back() == "http://embed-fallback:6969/v1/embeddings");
@@ -125,7 +125,7 @@ TEST_CASE("llm: a timeout and a connect failure fall through without a retry", "
         INFO(static_cast<int>(code));
         auto local = options();
         local.embedding_providers.push_back(
-            provider("embed-fallback", "http://embed-fallback:6969", "nomic-fallback", 2));
+            provider("embed-fallback", "http://embed-fallback:6969", "embed-fallback", 2));
         auto transport = std::make_shared<testing::ScriptedTransport>();
         transport->replies.emplace_back(std::unexpected(core::Error{code, "transport", trace()}));
         transport->replies.emplace_back(embedding_ok(2));
@@ -134,7 +134,7 @@ TEST_CASE("llm: a timeout and a connect failure fall through without a retry", "
         auto result = client.embed(embedding_request()).result();
         REQUIRE(result);
         CHECK(transport->calls.load() == 2);
-        CHECK(result->model == "nomic-fallback");
+        CHECK(result->model == "embed-fallback");
     }
 }
 
@@ -168,7 +168,7 @@ TEST_CASE("llm: 400, 401 and 403 are terminal and name the provider, never its k
 
 TEST_CASE("llm: every provider exhausted fails with the last existing code", "[llm][provider]") {
     auto local = options();
-    local.embedding_providers.push_back(provider("embed-fallback", "http://embed-fallback:6969", "nomic-fallback", 2));
+    local.embedding_providers.push_back(provider("embed-fallback", "http://embed-fallback:6969", "embed-fallback", 2));
     auto transport = std::make_shared<testing::ScriptedTransport>();
     transport->replies.emplace_back(http::HttpResponse{500, "", {}});
     transport->replies.emplace_back(http::HttpResponse{503, "", {}});
@@ -187,7 +187,7 @@ TEST_CASE("llm: every provider exhausted fails with the last existing code", "[l
 
 TEST_CASE("llm: a provider's dimension pins that provider's answer", "[llm][provider]") {
     auto local = options();
-    local.embedding_providers.push_back(provider("embed-fallback", "http://embed-fallback:6969", "nomic-fallback", 3));
+    local.embedding_providers.push_back(provider("embed-fallback", "http://embed-fallback:6969", "embed-fallback", 3));
     auto transport = std::make_shared<testing::ScriptedTransport>();
     transport->replies.emplace_back(http::HttpResponse{429, "", {}});
     transport->replies.emplace_back(embedding_ok(2));

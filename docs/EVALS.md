@@ -124,6 +124,10 @@ and run with `make lint`.
 
 ## Model candidates
 
+“Adopted” below records the shipped default at the time of the comparison; it is not a permanent model decision. A
+model value is deployment configuration: a later switch changes config, Compose and this evidence, not the provider ids
+or the protocol.
+
 The comparison that led to the switch: the former `gemma-3-12b-it-abliterated` reply model and the adopted
 `Qwen4-35B-A3B-Uncensored-Heretic-v2` ran the whole suite in pipeline mode with `--skip-judge`, the same
 `app/config.base.json` prompt and the same 8,192-token context in one slot. The baseline used the former Gemma files,
@@ -200,6 +204,10 @@ adoption does not make it worse than the baseline. The adoption commit carries t
 and the docs.
 
 ## Embedding candidates
+
+“Adopted” below records the shipped default at the time of the comparison; it is not a permanent model decision. A
+model value is deployment configuration: a later switch changes config, Compose and this evidence, not the provider ids
+or the protocol.
 
 The shipped embedding model was chosen on a fixed corpus in
 [tools/evals/embedding_cases.jsonl](../tools/evals/embedding_cases.jsonl), scored by

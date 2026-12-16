@@ -3,14 +3,14 @@
     "llm": {
         "providers": [
             {
-                "name": "local-qwen4",
+                "name": "local-chat",
                 "endpoint": "http://127.0.0.1:6972",
                 "model": "qwen4-35b-a3b"
             }
         ],
         "embedding_providers": [
             {
-                "name": "local-nomic",
+                "name": "local-embed",
                 "endpoint": "http://127.0.0.1:6970",
                 "model": "qwen3-embedding-0.6b",
                 "dimension": 1024
