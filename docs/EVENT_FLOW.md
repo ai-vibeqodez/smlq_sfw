@@ -373,10 +373,18 @@ holds 40 characters, so a run of short sentences goes as one message, or as soon
 the reply ends with is the last piece, however short.
 
 Before each piece after the first the pipeline publishes one `SendTypingCommand` and waits the presence pause again,
-so she is seen typing before every message; the burst's own indicator and pause stay in front of the first. Nothing is
-edited and nothing is retracted: each piece is its own `SendMessageCommand` under the turn's trace, a reply to the same
-message, rendered through the reply style on its own. The conversation store keeps each as its own outgoing message,
-so the prompt and Recall later see the same several messages the husband saw.
+so she is seen typing before every message; the burst's own indicator and pause stay in front of the first. That pause
+is the delay policy's own draw moved up so that it is never shorter than one refill period of the chat's `sendMessage`
+quota (`telegram.message_rate`, [RULE-RATE-03](DOMAIN_RULES.md#rate--how-much)) plus 250 ms: every piece is one
+`sendMessage`, the chat's bucket holds a burst of two and then gives one token back per refill period, and a piece
+offered before the bucket gave one back is refused and dropped — a sentence missing from the middle of what he reads.
+The policy's whole range moves by the distance from its own minimum to that floor, so a draw keeps its distance above
+the minimum: at the default quota, one token every 3 s, the pause behind a later piece is 3,250–4,750 ms and varies
+from piece to piece, never one flat wait, while the first piece's own pause is the policy's draw unchanged. A rate
+that never refills moves nothing. Nothing is edited and nothing is retracted: each piece is its own `SendMessageCommand`
+under the turn's trace, a reply to the same message, rendered through the reply style on its own. The conversation
+store keeps each as its own outgoing message, so the prompt and Recall later see the same several messages the
+husband saw.
 
 The reply of any other turn arrives whole and is then cut and sent the same way: a round with a tool the model may
 call, whose text may be context for work rather than the reply, and a turn with nothing to answer, whose duplicate gate

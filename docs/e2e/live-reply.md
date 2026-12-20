@@ -1,23 +1,25 @@
 # Live reply
 
-Four cases pin the reply's text as the messages it goes out as, on the turn's own graph: the real pipeline over a
+Five cases pin the reply's text as the messages it goes out as, on the turn's own graph: the real pipeline over a
 scripted model that streams its text delta by delta and holds between two of them, with the pause and the clock
-injected; the streams that fail; and a reply asked whole that must not carry an incoming-media marker. The socket
+injected; the streams that fail; a reply asked whole that must not carry an incoming-media marker; and a reply of
+five pieces that the production channel delivers whole at the default chat quota. The socket
 protocol of the stream is [LLM § Streaming](../LLM.md#streaming)'s, pinned by `lib/infra/llm/tests/stream_test.cpp`
 against a scripted transport; what is pinned here is what the turn does with the text it is handed.
 
 **Sources:** [EVENT_FLOW § A reply sent while it is written](../EVENT_FLOW.md#a-reply-sent-while-it-is-written),
 [LLM § Streaming](../LLM.md#streaming), [RUNTIME § Health endpoint](../RUNTIME.md#health-endpoint),
-[DOMAIN_RULES § Content](../DOMAIN_RULES.md#content--what-may-be-sent-and-how-a-refusal-is-reported)
+[DOMAIN_RULES § Content](../DOMAIN_RULES.md#content--what-may-be-sent-and-how-a-refusal-is-reported),
+[DOMAIN_RULES § Rate](../DOMAIN_RULES.md#rate--how-much)
 
 ### E2E-LIVE-01 — A reply is sent piece by piece while it is still being written
 - **Tag:** [auto-e2e] · drive=graph · source: [EVENT_FLOW § A reply sent while it is written](../EVENT_FLOW.md#a-reply-sent-while-it-is-written),
   [RULE-CONTENT-09](../DOMAIN_RULES.md#content--what-may-be-sent-and-how-a-refusal-is-reported)
-- **Setup:** the reply pipeline with no tool catalog and `brain.live_reply` on; a delay policy of 1,500 ms and a sleeper that never suspends; the model streams three deltas — a sentence over forty characters with the blank after it, a second one the same way, and `Tail.` — and holds after each until the case lets it go
+- **Setup:** the reply pipeline with no tool catalog and `brain.live_reply` on; a delay policy of 1,500 ms and a sleeper that never suspends; the chat's `sendMessage` quota handed to the pipeline at its default refill of one token every 3 s; the model streams three deltas — a sentence over forty characters with the blank after it, a second one the same way, and `Tail.` — and holds after each until the case lets it go
 - **Action:** the husband's message is handed to the pipeline and the case releases the three deltas one at a time
 - **Assert:**
   - reply: nothing is sent after the first delta — its end is the end of what arrived; one message after the second, `The first sentence is long enough to leave while she writes.`, while the stream is still open; a second after the third delta; and `Tail.` once the stream has ended. Three messages, each a reply to the husband's message under the turn's trace, and nothing is edited
-  - action: two `SendTypingCommand` after the burst's own — one before each later piece; three pauses asked of the injected sleeper, the presence pause and one per later piece, 1,500 ms each
+  - action: two `SendTypingCommand` after the burst's own — one before each later piece; three pauses asked of the injected sleeper — the presence pause, 1,500 ms, and one before each later piece, 3,250 ms each: one refill period plus the 250 ms margin, the policy's minimum of 1,500 ms moved onto that floor
   - metrics: `reply_chunks_total{status="ok"} += 3`; `reply_chunks_total{status="fallback"}` and `reply_stream_failures_total` stay 0
   - metrics: `llm_first_token_seconds_count += 1`
   - log: one `brain: reply delivered` at `Info` carrying `pieces=3 status=ok`
@@ -59,6 +61,23 @@ against a scripted transport; what is pinned here is what the turn does with the
   - metrics: `reply_chunks_total{status="ok"} += 1`; `reply_chunks_total{status="fallback"}` stays 0
   - log: one `Warn` line `brain: reply attachment marker stripped` carrying the turn's `trace_id` and `chat_id=77`
 
+### E2E-LIVE-05 — A five-piece reply is delivered whole at the default quota
+- **Tag:** [auto-e2e] · drive=graph · source: [EVENT_FLOW § A reply sent while it is written](../EVENT_FLOW.md#a-reply-sent-while-it-is-written),
+  [RULE-CONTENT-09](../DOMAIN_RULES.md#content--what-may-be-sent-and-how-a-refusal-is-reported),
+  [RULE-RATE-03](../DOMAIN_RULES.md#rate--how-much)
+- **Setup:** the production turn pipeline and the production `channel_tg` over the fake `ITdClient`, on one injected
+  steady clock that the sleeper advances by each pause it is asked for; `brain.live_reply` on with no tool catalog; the
+  per-chat defaults stand — `telegram.message_rate.burst=2`, `telegram.message_rate.refill_per_sec=1/3`; a delay policy
+  of 1,500 ms; the model answers with five sentences of forty characters or more each
+- **Action:** the husband's message is handed to the channel
+- **Assert:**
+  - action: the fake client's request log holds five `sendMessage` for the chat, one per piece
+  - log: no line at any level carries `sendMessage dropped`
+  - action: five pauses asked of the injected sleeper — the presence pause, 1,500 ms, then one before each later
+    piece, 3,250 ms each
+  - metrics: `tg_messages_sent_total{status="dropped"}` == 0
+  - log: one `brain: reply delivered` at `Info` carrying `pieces=5 status=ok`
+
 ## Notes
 
 - **Graph, not process, and why.** The installed bot ships a tool catalog, and a turn with a tool to call is asked whole
@@ -67,5 +86,8 @@ against a scripted transport; what is pinned here is what the turn does with the
   catalog empty — the condition under which it streams — over the scripted model of `lib/domains/brain/tests/test_live_reply.cpp`;
   E2E-LIVE-04 runs it with a one-tool catalog, the shape the installed bot takes.
 - **What stays a unit case.** The delivery a shutdown cancels, the setting switched off, and the streaming and whole
-  variants of the marker rule are pinned beside the four cases in the same file; they change no surface a second
+  variants of the marker rule are pinned beside the five cases in the same file; they change no surface a second
   runner could read differently, so they carry no catalog ID.
+- **E2E-LIVE-05 runs in the app's graph rig.** The channel's own token bucket is what refuses a piece, so the case
+  needs the production `channel_tg` beside the pipeline: it lives in `app/tests/e2e/rate_test.cpp` with the quota's
+  cases, over `E2eGraph` with each pause spent on the channel's clock.

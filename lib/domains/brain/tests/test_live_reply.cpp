@@ -1,5 +1,7 @@
 /** @file test_live_reply.cpp the reply read as it is written: the piece that leaves while the stream is still open,
-    the forty-character gate, one typing indicator and one pause per later piece, one send per piece and no edit, the
+    the forty-character gate, one typing indicator and one pause per later piece — the pause paced by the chat's
+    `sendMessage` quota, the policy's spread kept, and the rate the factory is handed turned into that floor — one send
+    per piece and no edit, the
     fallback before the first piece, the stop after it, the cancelled stream, the setting switched off, and the turns
     that are asked whole and cut the same way. The three E2E-LIVE cases run here in the e2e binary: the real pipeline
     over the scripted model, as the lane and memory cases do */
@@ -9,11 +11,15 @@
 #include <catch2/catch_test_macros.hpp>
 #include <spdlog/spdlog.h>
 
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 namespace brain = aw::smlq_sfw::brain;
 namespace btesting = aw::smlq_sfw::brain::testing;
@@ -36,10 +42,74 @@ using live::LongAfterTheFirstDelay;
 using live::proactive;
 using live::Rig;
 using live::Run;
+using live::ScriptedRangeDelay;
 using live::SuspendingSleep;
 using live::texts;
 using live::TooledExecutor;
 using live::turn_trace;
+using std::chrono::milliseconds;
+using Pauses = std::vector<std::chrono::milliseconds>;
+
+/* Five sentences over the forty characters: five pieces, so five `sendMessage` to one chat — the shape a paced
+   delivery is read with. */
+constexpr std::array<std::string_view, 5> kFivePieces{"The first sentence is long enough to leave while she writes.",
+                                                      "The second sentence is long enough to leave the same way.",
+                                                      "The third sentence is long enough to leave while she writes.",
+                                                      "The fourth sentence is long enough to leave the same way.",
+                                                      "The fifth sentence is the last one, however long it is."};
+
+/* The five pieces as the model writes them: one sentence a delta, the blank after it confirming its end. */
+std::vector<std::string> five_piece_deltas() {
+    std::vector<std::string> deltas;
+    deltas.reserve(kFivePieces.size());
+    for (const auto piece : kFivePieces)
+        deltas.push_back(std::string{piece} + " ");
+    return deltas;
+}
+
+/* One five-piece live reply over `delay`, with `refill` as one refill period of the chat's quota handed to the
+   pipeline: the pauses the turn asked the sleeper for, in order. Five messages are on the bus when it answers. */
+Pauses five_piece_pauses(std::shared_ptr<brain::EchoDelayPolicy> delay, milliseconds refill) {
+    Rig r;
+    r.llm->deltas = five_piece_deltas();
+    r.llm->released = 100; /* the model writes the whole reply at once */
+    Run run(r.handler(r.sleep, std::move(delay), /*live=*/true, {}, refill), inbound(5, "hello"));
+    run.finish();
+    r.bus->drain().wait();
+    REQUIRE(r.cap->sent() == 5);
+    std::scoped_lock lock(*r.sleep.mu);
+    return *r.sleep.asked;
+}
+
+/* The same reply through the production factory, with `message_rate` the chat's quota handed to `create_orchestrator`
+   the way the app hands it: the pipeline is built there, so the rate it was given is what becomes the floor behind a
+   later piece. */
+Pauses factory_pauses(std::shared_ptr<brain::EchoDelayPolicy> delay, std::optional<core::RateLimit> message_rate) {
+    Rig r;
+    r.llm->deltas = five_piece_deltas();
+    r.llm->released = 100; /* the model writes the whole reply at once */
+    brain::OrchestratorDeps deps;
+    deps.echo_delay = std::move(delay);
+    deps.sleep = r.sleep;
+    deps.steady_clock = btesting::FakeClock{};
+    deps.wall_clock = btesting::FixedWallClock{};
+    core::FactsConfig facts;
+    facts.enabled = false;
+    core::BrainConfig style;
+    style.typos_enabled = false;
+    auto built = brain::create_orchestrator(r.bus, r.telemetry, r.llm, r.memory, nullptr, nullptr, r.prompt_source,
+                                            core::UserId{}, facts, style, core::ProactiveConfig{},
+                                            core::QuietHoursConfig{}, core::PresenceConfig{}, core::LlmToolsConfig{},
+                                            {}, {}, {}, deps, /*rerank_enabled=*/false, {}, {}, message_rate);
+    built.orchestrator->start();
+    r.bus->publish(inbound(5, "hello"));
+    /* The mood proposal is asked once the reply is out: the turn's own signal that the delivery is done. */
+    REQUIRE(btesting::wait_until([&] { return r.cap->sent() == 5 && r.llm->mood_calls >= 1; }));
+    built.orchestrator->stop();
+    r.bus->drain().wait();
+    std::scoped_lock lock(*r.sleep.mu);
+    return *r.sleep.asked;
+}
 
 } // namespace
 
@@ -52,7 +122,12 @@ TEST_CASE("brain: a reply is sent piece by piece while it is still being written
     btesting::LogCapture logs;
     Rig r;
     r.llm->deltas = texts({kFirst, kSecond, "Tail."});
-    Run run(r.handler(r.sleep, fixed(std::chrono::milliseconds{1500})), inbound(5, "hello"));
+    /* The chat's `sendMessage` quota at its default refill of one token every 3 s, handed to the pipeline the way
+       `create_orchestrator` hands it: a later piece's pause is the draw moved up to one refill period plus the 250 ms
+       margin, so the piece finds the token the last one spent. */
+    Run run(
+        r.handler(r.sleep, fixed(std::chrono::milliseconds{1500}), /*live=*/true, {}, std::chrono::milliseconds{3000}),
+        inbound(5, "hello"));
 
     REQUIRE(btesting::wait_until([&] { return r.llm->written == 1; }));
     REQUIRE(r.cap->sent() == 0); /* the end of what arrived is not a cut yet */
@@ -78,9 +153,9 @@ TEST_CASE("brain: a reply is sent piece by piece while it is still being written
     REQUIRE(r.cap->texts() == texts({kFirstPiece, kSecondPiece, "Tail."})); /* the remainder is the last piece */
     REQUIRE(r.cap->typed() == 3);
     REQUIRE(asked_count(r.sleep) == 3); /* one presence pause, then one pause per later piece */
-    REQUIRE(asked_at(r.sleep, 0) == std::chrono::milliseconds{1500});
-    REQUIRE(asked_at(r.sleep, 1) == std::chrono::milliseconds{1500});
-    REQUIRE(asked_at(r.sleep, 2) == std::chrono::milliseconds{1500});
+    REQUIRE(asked_at(r.sleep, 0) == std::chrono::milliseconds{1500}); /* the burst's own pause is the policy's draw */
+    REQUIRE(asked_at(r.sleep, 1) == std::chrono::milliseconds{3250});
+    REQUIRE(asked_at(r.sleep, 2) == std::chrono::milliseconds{3250});
     {
         std::scoped_lock lock(r.cap->mu);
         for (const auto& message : r.cap->msgs) {
@@ -100,6 +175,70 @@ TEST_CASE("brain: a reply is sent piece by piece while it is still being written
     REQUIRE(r.telemetry->stream_failures == 0);
     REQUIRE(r.telemetry->first_tokens == 1);
     REQUIRE(any_line_containing(logs, "brain: reply delivered").contains("pieces=3 status=ok"));
+}
+
+/* Each piece of a live reply is one `sendMessage`, and the chat's bucket gives one token back per refill period of
+   `telegram.message_rate`: a piece offered before that is refused and dropped, a sentence missing from the middle of
+   what he reads. So the pause behind a later piece is the policy's draw moved up to one refill period plus the 250 ms
+   margin (EVENT_FLOW § A reply sent while it is written; CONFIGURATION § Keys, under `brain.live_reply` and
+   `telegram.message_rate`): 3,250 ms at the default quota of one token every 3 s. The
+   burst's own pause is the draw, and a policy already at or above the floor is not moved. */
+TEST_CASE("brain: a five-piece live reply is paced by the chat's sendMessage quota", "[brain][live]") {
+    const milliseconds refill{3000};
+    REQUIRE(five_piece_pauses(fixed(milliseconds{1500}), refill) ==
+            Pauses{milliseconds{1500}, milliseconds{3250}, milliseconds{3250}, milliseconds{3250}, milliseconds{3250}});
+    /* A fixed policy's own minimum is its one value: below the floor, it lands on it. */
+    REQUIRE(five_piece_pauses(fixed(milliseconds{2000}), refill) ==
+            Pauses{milliseconds{2000}, milliseconds{3250}, milliseconds{3250}, milliseconds{3250}, milliseconds{3250}});
+    REQUIRE(five_piece_pauses(fixed(milliseconds{4000}), refill) ==
+            Pauses{milliseconds{4000}, milliseconds{4000}, milliseconds{4000}, milliseconds{4000}, milliseconds{4000}});
+    /* No quota handed in, which is a rig with no limiter: the policy's draws as they are. */
+    REQUIRE(five_piece_pauses(fixed(milliseconds{1500}), milliseconds{}) ==
+            Pauses{milliseconds{1500}, milliseconds{1500}, milliseconds{1500}, milliseconds{1500}, milliseconds{1500}});
+}
+
+/* The floor moves the policy's whole range, not every draw onto one wait: the shipped policy draws in 1,500–3,000 ms,
+   and behind a later piece that range is 3,250–4,750 ms at the default quota, a draw staying as far above the floor
+   as it was above its own minimum. The scripted policy names the arithmetic; the production one, whatever its engine
+   draws, is held to the same two ranges. */
+TEST_CASE("brain: the quota floor keeps the natural spread of the pauses", "[brain][live]") {
+    const auto scripted = std::make_shared<ScriptedRangeDelay>();
+    scripted->draws =
+        Pauses{milliseconds{2000}, milliseconds{3000}, milliseconds{1500}, milliseconds{2500}, milliseconds{3000}};
+    REQUIRE(five_piece_pauses(scripted, milliseconds{3000}) ==
+            Pauses{milliseconds{2000}, milliseconds{4750}, milliseconds{3250}, milliseconds{4250}, milliseconds{4750}});
+
+    const auto natural = five_piece_pauses(std::make_shared<brain::NaturalEchoDelay>(), milliseconds{3000});
+    REQUIRE(natural.size() == 5);
+    REQUIRE(natural.front() >= milliseconds{1500});
+    REQUIRE(natural.front() <= milliseconds{3000});
+    for (std::size_t at = 1; at < natural.size(); ++at) {
+        REQUIRE(natural.at(at) >= milliseconds{3250});
+        REQUIRE(natural.at(at) <= milliseconds{4750});
+    }
+}
+
+/* The factory turns the rate it is handed into the floor, one refill period to the millisecond. A rate whose floor
+   lies inside the policy's range moves the range by less than the default does: one token every 2 s is a 2,250 ms
+   floor, so a 1,500 draw pauses 2,250 and a 3,000 draw 3,750. No rate at all leaves every draw the policy's own. (A
+   rate that never refills is refused by the config validator, `refill_per_sec must be > 0`, so it cannot reach the
+   factory from a configuration; the default quota is E2E-LIVE-05's, through the app's graph rig.) */
+TEST_CASE("brain: create_orchestrator floors a later piece's pause by the quota it is handed", "[brain][live]") {
+    const auto policy = [] {
+        auto scripted = std::make_shared<ScriptedRangeDelay>();
+        scripted->draws =
+            Pauses{milliseconds{1500}, milliseconds{1500}, milliseconds{3000}, milliseconds{1500}, milliseconds{3000}};
+        return scripted;
+    };
+    /* No quota: the draws as they are. */
+    REQUIRE(factory_pauses(policy(), std::nullopt) ==
+            Pauses{milliseconds{1500}, milliseconds{1500}, milliseconds{3000}, milliseconds{1500}, milliseconds{3000}});
+    /* One token every 2 s: a 2,000 ms period, a 2,250 ms floor, the range moved up by 750 ms. */
+    REQUIRE(factory_pauses(policy(), core::RateLimit{2.0, 0.5}) ==
+            Pauses{milliseconds{1500}, milliseconds{2250}, milliseconds{3750}, milliseconds{2250}, milliseconds{3750}});
+    /* To the millisecond, rounded: one token every 1/0.6 s is a 1,667 ms period, a 1,917 ms floor. */
+    REQUIRE(factory_pauses(policy(), core::RateLimit{2.0, 0.6}) ==
+            Pauses{milliseconds{1500}, milliseconds{1917}, milliseconds{3417}, milliseconds{1917}, milliseconds{3417}});
 }
 
 /* The forty-character gate: short sentences are held until the text behind them reaches the minimum, and whatever the

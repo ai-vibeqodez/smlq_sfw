@@ -1,5 +1,6 @@
 /** @file graph_rig.hpp E2eGraph — the real turn graph over E2eChannel: the production Orchestrator assembly with the
-    scripted model and every real-time element injected. Test support, never public. */
+    scripted model and every real-time element injected, the pauses on the channel's own clock when a case paces a
+    reply. Test support, never public. */
 
 /* Hand-written guard: llvm-header-guard only derives guards from include/ paths, which a test header does not have. */
 #ifndef APP_TESTS_E2E_GRAPH_RIG_HPP
@@ -116,12 +117,25 @@ struct E2eModel final : cllm::ILLMClient {
     return chosen;
 }
 
+/* What a case pins about the turn's own time. `echo_delay` is the fixed draw of the delay policy, the burst's own
+   pause in front of the first piece; zero, the default, makes that one nothing. A later piece's pause is the draw
+   moved up to the chat's quota, as in production — 3,250 ms at the default whatever `echo_delay` is — and the plain
+   rig only records it: the sleeper never suspends and the clock stays still, so the channel's bucket still refuses a
+   third piece. `clocked_sleep` makes the sleeper spend each pause it is asked for on the one steady clock the
+   channel's buckets read — and hands the turn the same clock — so a reply of several pieces meets the per-chat quota
+   the way it does live, only on the injected clock. */
+struct GraphPacing {
+    std::chrono::milliseconds echo_delay{};
+    bool clocked_sleep = false;
+};
+
 /* The channel, the real store and writer, the scripted model and the production Orchestrator over deterministic time.
    A turn flows channel -> bus -> TurnIntake -> turn handler -> pipeline -> SendMessageCommand -> the fake channel's
-   outcome, exactly as in the app; only the collaborators and the clocks differ. */
+   outcome, exactly as in the app; only the collaborators and the clocks differ. The chat's `sendMessage` quota
+   reaches the pipeline the way the app hands it over: the channel's own `telegram.message_rate`. */
 class E2eGraph {
 public:
-    explicit E2eGraph(ChannelOptions options = {});
+    explicit E2eGraph(ChannelOptions options = {}, GraphPacing pacing = {});
     ~E2eGraph();
     E2eGraph(const E2eGraph&) = delete;
     E2eGraph& operator=(const E2eGraph&) = delete;
@@ -129,6 +143,8 @@ public:
     [[nodiscard]] E2eChannel& channel() { return channel_; }
     [[nodiscard]] std::shared_ptr<E2eModel> model() const { return model_; }
     [[nodiscard]] const brain::testing::RecordingSleep& sleep() const { return sleep_; }
+    /* The pauses the turn asked the sleeper for so far, in order. */
+    [[nodiscard]] std::vector<std::chrono::milliseconds> asked_pauses() const;
     [[nodiscard]] brain::testing::FakeClock& steady() { return steady_; }
     [[nodiscard]] brain::testing::FixedWallClock& wall() { return wall_; }
 

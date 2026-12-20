@@ -1,13 +1,17 @@
-/** @file rate_test.cpp the four token buckets: E2E-RATE-01..10 over the real channel and fake TDLib client */
+/** @file rate_test.cpp the four token buckets: E2E-RATE-01..10 over the real channel and fake TDLib client, and
+    E2E-LIVE-05, the live reply whose pieces are paced by the chat quota through the production pipeline */
 
 #include "channel_rig.hpp"
 #include "graph_rig.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <spdlog/spdlog.h>
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -27,6 +31,20 @@ void learn_chats(e2e::E2eChannel& channel, const std::vector<std::int64_t>& chat
     for (const auto chat : chats)
         channel.know_chat(chat, private_chat());
 }
+
+/* The text of a sent message, the way TDLib carries it. */
+std::string text_of(const td_api::sendMessage& send) {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast) — TDLib has no RTTI; a piece is text only
+    const auto& content = static_cast<const td_api::inputMessageText&>(*send.input_message_content_);
+    return content.text_->text_;
+}
+
+/* Five sentences over the forty characters: five pieces of a live reply, one `sendMessage` each. */
+constexpr std::array<std::string_view, 5> kFivePieces{"The first sentence is long enough to leave while she writes.",
+                                                      "The second sentence is long enough to leave the same way.",
+                                                      "The third sentence is long enough to leave while she writes.",
+                                                      "The fourth sentence is long enough to leave the same way.",
+                                                      "The fifth sentence is the last one, however long it is."};
 
 } // namespace
 
@@ -258,4 +276,45 @@ TEST_CASE("E2E-RATE-10 — the bucket maps hold 1,024 rows, and a forgotten chat
               [](const td_api::sendMessage& send) { return send.chat_id_ == 1; }) == 2);
     CHECK(warns_with(channel, "chat_id=1") == 1);
     CHECK(warns_with(channel, "global ceiling") == 0);
+}
+
+/* E2E-LIVE-05 (docs/e2e/live-reply.md) runs here because it is the chat quota's case as much as the live reply's: the
+   production pipeline and the production channel on one clock, which the sleeper advances. Each piece of a live reply
+   is one `sendMessage` and the chat's bucket holds two, so unpaced pieces, 1,500 ms apart, go out as 1, 2, 3, 5 — the
+   fourth is refused at the chat quota. The pause behind every later piece is the policy's draw moved up to one refill
+   period of `telegram.message_rate` plus the 250 ms margin, so each piece finds the token the last one spent. */
+TEST_CASE("E2E-LIVE-05 — a five-piece reply is delivered whole at the default quota", "[e2e][E2E-LIVE-05]") {
+    /* The per-chat defaults stand: `telegram.message_rate.burst=2`, `telegram.message_rate.refill_per_sec=1/3`. */
+    e2e::ChannelOptions options;
+    e2e::GraphPacing pacing{.echo_delay = std::chrono::milliseconds{1500}, .clocked_sleep = true};
+    e2e::E2eGraph graph{options, pacing};
+    std::string reply;
+    for (const auto piece : kFivePieces)
+        reply += std::string{piece} + " ";
+    graph.model()->reply = std::move(reply);
+    auto& channel = graph.channel();
+
+    channel.inject(e2e::E2eChannel::message(e2e::kChat, e2e::kHusband, "hello", 501));
+    /* The reply is whole once its line is logged: it is written after the last piece reached the channel. */
+    REQUIRE(channel.log().wait_for_line(spdlog::level::info, "brain: reply delivered"));
+
+    CHECK(channel.td()->count_where<td_api::sendMessage>(
+              [](const td_api::sendMessage& send) { return send.chat_id_ == e2e::kChat; }) == 5);
+    /* The five pieces in order, none missing from the middle. */
+    CHECK(channel.td()->collect<td_api::sendMessage>(text_of) ==
+          std::vector<std::string>{kFivePieces.begin(), kFivePieces.end()});
+    INFO("the channel refused a piece: " << channel.log().line_containing("sendMessage dropped"));
+    CHECK(channel.log().line_containing("sendMessage dropped").empty());
+    CHECK(graph.asked_pauses() ==
+          std::vector<std::chrono::milliseconds>{std::chrono::milliseconds{1500}, std::chrono::milliseconds{3250},
+                                                 std::chrono::milliseconds{3250}, std::chrono::milliseconds{3250},
+                                                 std::chrono::milliseconds{3250}});
+    CHECK(channel.metric("tg_messages_sent_total", R"({status="dropped"})") == 0);
+    /* One line, and the five pieces it names. (`REQUIRE_FALSE` is avoided on purpose: its `Normal | FalseTest` flag
+       combination is what the static analyzer reads as a cast out of range inside Catch2's own header.) */
+    std::vector<std::string> delivered;
+    for (const auto& line : channel.log().lines())
+        if (line.contains("brain: reply delivered")) delivered.push_back(line);
+    REQUIRE(delivered.size() == 1);
+    CHECK(delivered.front().contains("pieces=5 status=ok"));
 }
