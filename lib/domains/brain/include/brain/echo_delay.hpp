@@ -21,6 +21,11 @@ class EchoDelayPolicy {
 public:
     virtual ~EchoDelayPolicy() = default;
     [[nodiscard]] virtual std::chrono::milliseconds pick() = 0;
+    /* The shortest pause the policy can pick: the lower end of the range its draws come from. A caller that must
+     * move a draw up learns from it how far the whole range moves, so a draw's distance above the minimum survives
+     * and the spread is not flattened into one wait. A policy that states no bound can pick anything, so its draw
+     * is moved up by the whole distance. */
+    [[nodiscard]] virtual std::chrono::milliseconds minimum() const { return std::chrono::milliseconds{}; }
 };
 
 /* Production policy: uniformly in [min, max], 1.5–3.0 s by default — a tested contract (test_echo.cpp: "the production
@@ -30,17 +35,21 @@ class NaturalEchoDelay final : public EchoDelayPolicy {
 public:
     explicit NaturalEchoDelay(std::chrono::milliseconds min = std::chrono::milliseconds{1500},
                               std::chrono::milliseconds max = std::chrono::milliseconds{3000})
-        : dist_(min.count(), max.count()) {}
+        : dist_(min.count(), max.count()),
+          min_(min) {}
 
     [[nodiscard]] std::chrono::milliseconds pick() override {
         std::scoped_lock lock(mutex_);
         return std::chrono::milliseconds(dist_(gen_));
     }
 
+    [[nodiscard]] std::chrono::milliseconds minimum() const override { return min_; }
+
 private:
     std::mutex mutex_;
     std::mt19937_64 gen_{std::random_device{}()};
     std::uniform_int_distribution<std::int64_t> dist_;
+    std::chrono::milliseconds min_;
 };
 
 /* The sleeper echo tasks co_await. Production is aw::tpl's async_sleep; a fake returns an already-ready awaiter

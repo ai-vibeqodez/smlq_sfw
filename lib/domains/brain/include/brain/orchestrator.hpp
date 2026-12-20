@@ -14,6 +14,7 @@
 #include "core/config/presence.hpp"
 #include "core/config/proactive.hpp"
 #include "core/config/quiet_hours.hpp"
+#include "core/config/telegram.hpp"
 #include "core/channel/management.hpp"
 #include "core/channel/queries.hpp"
 #include "core/events/channel.hpp"
@@ -143,7 +144,10 @@ struct OrchestratorDeps {
  *  no transcriber configured drops the note before the bus, so a turn never meets one (RULE-CHAT-13). `describer` is
  *  seeing's client: the same channel read side downloads the image, and this turns it into a description. Absent is
  *  vision off — a channel with `media.vision_enabled` off drops the image before the bus, so a turn never meets one
- *  (RULE-CHAT-14). */
+ *  (RULE-CHAT-14).
+ *  `message_rate` is the chat's `sendMessage` quota, `telegram.message_rate`: one refill period of it is the floor the
+ *  pause behind every piece of a live reply is moved up to, so no piece is offered before the bucket gave back the
+ *  token the last one spent. Unset, or a rate that never refills, floors nothing. */
 [[nodiscard]] BrainAssembly
 create_orchestrator(std::shared_ptr<aw::tobus::IEventBus> bus, std::shared_ptr<core::ITelemetry> telemetry,
                     std::shared_ptr<core::llm::ILLMClient> llm, std::shared_ptr<core::IMemoryStore> memory,
@@ -155,7 +159,8 @@ create_orchestrator(std::shared_ptr<aw::tobus::IEventBus> bus, std::shared_ptr<c
                     std::shared_ptr<core::media::ITranscriber> transcriber = {},
                     std::shared_ptr<core::media::IImageDescriber> describer = {}, const OrchestratorDeps& deps = {},
                     bool rerank_enabled = false, std::shared_ptr<core::ITurnTraceWriter> trace_writer = {},
-                    std::shared_ptr<core::IConfirmationCheckpoint> confirmations = {});
+                    std::shared_ptr<core::IConfirmationCheckpoint> confirmations = {},
+                    std::optional<core::RateLimit> message_rate = std::nullopt);
 
 } // namespace aw::smlq_sfw::brain
 

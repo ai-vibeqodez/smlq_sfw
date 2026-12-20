@@ -78,7 +78,11 @@ struct TurnInput {
    With `brain.live_reply` on (the default) the reply arrives as a person sends it: a turn with no tool to call is
    read as it is written, its text is cut where a sentence or a paragraph ends, and each piece goes out as its own
    message after a typing indicator and the presence pause — never an edit, and a piece already sent is never
-   retracted. A stream that fails before its first piece answers with the fallback; one that fails later stops on
+   retracted. The pause before a piece after the first is the delay policy's draw moved up so that it is never
+    shorter than one refill period of the chat's `sendMessage` quota (`telegram.message_rate`, handed in through
+    `create_orchestrator`) plus 250 ms: every piece spends one token of that bucket, a piece offered before the bucket
+    gave one back is refused and dropped, and the spread of the draws above the policy's minimum is kept. A stream
+    that fails before its first piece answers with the fallback; one that fails later stops on
    what went out. The reply of any other turn — a tool round, a turn with nothing to answer, a client that cannot
    stream — arrives whole and is cut the same way before it is sent. Off, every reply is one message.
 
@@ -138,7 +142,8 @@ public:
                  std::shared_ptr<core::media::IImageDescriber> describer = {}, bool live_reply = true,
                  std::shared_ptr<ToolIndex> tool_index = {}, nonce_fn nonce = {}, bool rerank_enabled = false,
                  std::shared_ptr<core::IConfirmationCheckpoint> confirmations = {},
-                 std::shared_ptr<core::ITurnTraceWriter> trace_writer = {})
+                 std::shared_ptr<core::ITurnTraceWriter> trace_writer = {},
+                 std::chrono::milliseconds chat_quota_refill = {})
         : sleep_(std::move(sleep)),
           clock_(std::move(clock)),
           wall_(std::move(wall)),
@@ -157,6 +162,7 @@ public:
           activity_(std::move(activity)),
           prompt_source_(std::move(prompt_source)),
           delay_policy_(std::move(delay_policy)),
+          chat_quota_refill_(chat_quota_refill),
           facts_(facts),
           deferred_(std::move(deferred)),
           tools_(std::move(tools)),
@@ -188,6 +194,11 @@ public:
     /* How many cosine candidates the reranker may reorder before the final `core::kSearchHits` are read with their
        dialogue windows; the cross-encoder changes the choice, not the prompt's budget. */
     static constexpr std::size_t kRerankCandidates = 16;
+
+    /* What the pause behind a later piece adds to one refill period of the chat's `sendMessage` quota before it is
+     * taken as the floor: the bucket refills in floating point and no sleeper is exact, and a pause of exactly one
+     * period would now and then find 0.999 of a token. */
+    static constexpr std::chrono::milliseconds kChatQuotaMargin{250};
 
 private:
     [[nodiscard]] std::chrono::steady_clock::time_point now() const { return clock_(); }
@@ -274,12 +285,18 @@ private:
 
     /* The pieces onto the bus, each rendered on its own: `model` is the command every piece is a copy of — the
        trace, the chat and the reply-to — and `sent` is how many the turn already published. Before every piece after
-       the turn's first, one typing indicator and the presence pause the injected policy picks. The answer is how many
+       the turn's first, one typing indicator and the pause `piece_pause` answers. The answer is how many
        of them were published: fewer than were handed over means shutdown ended it, and the piece that waited was not
        sent. */
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::size_t>
     send_pieces(core::TraceId trace, core::ChatId chat_id, core::channel::SendMessageCommand model,
                 std::vector<std::string> pieces, std::size_t sent, aw::tpl::threading::CancellationToken cancel);
+
+    /* The pause before a piece after the turn's first: the delay policy's draw, moved up so that it is never shorter
+     * than one refill period of the chat's `sendMessage` quota plus `kChatQuotaMargin`. The whole range of the policy
+     * moves by the distance between its own minimum and that floor, so a draw keeps its distance above the minimum.
+     * No refill period, which is no quota handed in, leaves the draw the policy's own. */
+    [[nodiscard]] std::chrono::milliseconds piece_pause() const;
 
     /* A delivery that shutdown ended, after `pieces` went out: one Debug line and one counter. Nothing is retracted
        and nothing more is sent. */
@@ -338,6 +355,9 @@ private:
     /* Read on every generation: the persona the config supplies, which a reload replaces in place. */
     std::shared_ptr<IPromptSource> prompt_source_;
     std::shared_ptr<EchoDelayPolicy> delay_policy_;
+    /* One refill period of the chat's `sendMessage` quota (`telegram.message_rate`): the floor `piece_pause` moves a
+     * later piece's pause up to. Zero means no quota was handed in, which is what a rig with no limiter gets. */
+    std::chrono::milliseconds chat_quota_refill_{};
     core::FactsConfig facts_;
     /* The sleep gate's queue and its two settings; absent means the gate is off, which is what a rig that is not about
        deferral gets. */

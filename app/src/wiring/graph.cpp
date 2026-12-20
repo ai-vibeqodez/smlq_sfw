@@ -371,8 +371,10 @@ std::expected<std::unique_ptr<Graph>, int> build_graph(const core::Config& confi
         /* Hearing's two halves: the same read side the tools got, and the client
                                                  above — empty when the feature is off. */
         parts.queries, std::move(transcriber),
-        /* Seeing's client, empty when vision is off. */
-        std::move(describer), deps.orchestrator, rerank_enabled, graph->trace_writer, parts.confirmations);
+        /* Seeing's client, empty when vision is off; and the chat's `sendMessage` quota, which the pause behind every
+           piece of a live reply is paced by. */
+        std::move(describer), deps.orchestrator, rerank_enabled, graph->trace_writer, parts.confirmations,
+        config.telegram.message_rate);
     graph->orchestrator = std::move(created.orchestrator);
     graph->proactive = std::move(created.proactive);
     /* The intake subscribes before anything publishes: the channel's messages and the engine's intents are translated

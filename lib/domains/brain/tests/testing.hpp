@@ -96,6 +96,9 @@ struct FixedDelay final : EchoDelayPolicy {
     explicit FixedDelay(std::chrono::milliseconds v)
         : value(v) {}
     [[nodiscard]] std::chrono::milliseconds pick() override { return value; }
+    /* One possible draw, so the range it comes from is that one value: a caller that moves it up lands it on its
+     * floor. */
+    [[nodiscard]] std::chrono::milliseconds minimum() const override { return value; }
 };
 
 /* Records the durations the handler asked for and returns an already-ready awaiter: await_ready() is true for a

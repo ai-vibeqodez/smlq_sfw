@@ -26,6 +26,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <random>
 #include <string>
 #include <utility>
@@ -46,6 +47,13 @@ typo_draw_fn make_typo_draw() {
         std::scoped_lock lock(*mutex);
         return static_cast<std::uint32_t>((*seed)() % kTypoDrawRange);
     };
+}
+
+/* One refill period of a token bucket, to the millisecond: how long the bucket takes to give back the token a
+   message spends. A rate unset, or one that never refills, has no period and answers zero. */
+[[nodiscard]] std::chrono::milliseconds refill_period(const std::optional<core::RateLimit>& rate) {
+    if (!rate || rate->refill_per_sec <= 0.0) return {};
+    return std::chrono::round<std::chrono::milliseconds>(std::chrono::duration<double>{1.0 / rate->refill_per_sec});
 }
 
 } // namespace
@@ -98,18 +106,17 @@ void Orchestrator::stop() {
     tel::Info("brain: orchestrator stopped");
 }
 
-BrainAssembly
-create_orchestrator(std::shared_ptr<aw::tobus::IEventBus> bus, std::shared_ptr<core::ITelemetry> telemetry,
-                    std::shared_ptr<core::llm::ILLMClient> llm, std::shared_ptr<core::IMemoryStore> memory,
-                    std::shared_ptr<core::IDeferredTurnStore> deferred, std::shared_ptr<core::IToolExecutor> tools,
-                    std::shared_ptr<IPromptSource> prompt_source, core::UserId husband_user_id, core::FactsConfig facts,
-                    core::BrainConfig brain, core::ProactiveConfig proactive, core::QuietHoursConfig quiet_hours,
-                    core::PresenceConfig presence, core::LlmToolsConfig llm_tools,
-                    std::shared_ptr<core::channel::IChannelQueries> channel_queries,
-                    std::shared_ptr<core::media::ITranscriber> transcriber,
-                    std::shared_ptr<core::media::IImageDescriber> describer, const OrchestratorDeps& deps,
-                    bool rerank_enabled, std::shared_ptr<core::ITurnTraceWriter> trace_writer,
-                    std::shared_ptr<core::IConfirmationCheckpoint> confirmations) {
+BrainAssembly create_orchestrator(
+    std::shared_ptr<aw::tobus::IEventBus> bus, std::shared_ptr<core::ITelemetry> telemetry,
+    std::shared_ptr<core::llm::ILLMClient> llm, std::shared_ptr<core::IMemoryStore> memory,
+    std::shared_ptr<core::IDeferredTurnStore> deferred, std::shared_ptr<core::IToolExecutor> tools,
+    std::shared_ptr<IPromptSource> prompt_source, core::UserId husband_user_id, core::FactsConfig facts,
+    core::BrainConfig brain, core::ProactiveConfig proactive, core::QuietHoursConfig quiet_hours,
+    core::PresenceConfig presence, core::LlmToolsConfig llm_tools,
+    std::shared_ptr<core::channel::IChannelQueries> channel_queries,
+    std::shared_ptr<core::media::ITranscriber> transcriber, std::shared_ptr<core::media::IImageDescriber> describer,
+    const OrchestratorDeps& deps, bool rerank_enabled, std::shared_ptr<core::ITurnTraceWriter> trace_writer,
+    std::shared_ptr<core::IConfirmationCheckpoint> confirmations, std::optional<core::RateLimit> message_rate) {
     /* The production set, and the only place that knows the turn's policy, sleeper, prompt shape and randomness:
        NaturalEchoDelay, the real async_sleep, the two real clocks, the budgeted builder, the profile reader and the
        mood engine over the same store, and the typo pass with its one generator. Every default here is the production
@@ -164,10 +171,11 @@ create_orchestrator(std::shared_ptr<aw::tobus::IEventBus> bus, std::shared_ptr<c
            seeing's client beside them, the words of an image. */
         std::move(channel_queries), std::move(transcriber), std::move(describer),
         /* `brain.live_reply`: whether the reply is read as it is written and sent as consecutive messages; the
-           retrieval index a catalog over the exposure bound is offered through; and the nonce every frame of a turn's
-           prompt is tagged with, the operating system's own draw. */
+           retrieval index a catalog over the exposure bound is offered through; the nonce every frame of a turn's
+           prompt is tagged with, the operating system's own draw; and one refill period of the chat's `sendMessage`
+           quota, the floor the pause behind a later piece is moved up to. */
         brain.live_reply, std::move(tool_index), detail::make_random_nonce_fn(), rerank_enabled,
-        std::move(confirmations), std::move(trace_writer));
+        std::move(confirmations), std::move(trace_writer), refill_period(message_rate));
     auto orchestrator = std::make_unique<Orchestrator>(bus, telemetry);
     /* The one lane, for every trigger: the batch is keyed by `(chat_id, trigger)`, so an inbound burst and a proactive
        turn of one chat are two batches and never one reply, and the husband's batch leaves before any other's — a

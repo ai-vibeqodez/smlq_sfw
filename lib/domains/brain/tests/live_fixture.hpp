@@ -30,6 +30,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <spdlog/spdlog.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -175,6 +176,20 @@ struct LongAfterTheFirstDelay final : brain::EchoDelayPolicy {
     return std::make_shared<btesting::FixedDelay>(value);
 }
 
+/* A policy with the shipped range and a scripted sequence of draws, the last one repeating: what a case pins the
+ * pacing arithmetic with — the draw, the lower end of the range it comes from, and the pause the pipeline asks for.
+ * One turn draws from one coroutine, so the cursor needs no lock. */
+struct ScriptedRangeDelay final : brain::EchoDelayPolicy {
+    std::vector<std::chrono::milliseconds> draws{std::chrono::milliseconds{1500}};
+    std::size_t next = 0;
+    [[nodiscard]] std::chrono::milliseconds pick() override {
+        const auto drawn = draws.at(std::min(next, draws.size() - 1));
+        ++next;
+        return drawn;
+    }
+    [[nodiscard]] std::chrono::milliseconds minimum() const override { return std::chrono::milliseconds{1500}; }
+};
+
 /* What reached the bus: the messages and the typing indicators, pushed from the pool thread and read under the
    lock. */
 struct Capture {
@@ -229,12 +244,13 @@ struct Rig {
             });
     }
 
-    /* The reply path only — no facts tail, no deferral, no media — with the pause policy, the sleeper, the setting
-       and the catalog a case chooses. */
+    /* The reply path only — no facts tail, no deferral, no media — with the pause policy, the sleeper, the setting,
+       the catalog a case chooses and, last, one refill period of the chat's `sendMessage` quota: the floor the pause
+       behind a later piece is moved up to, and nothing (zero) for a rig with no limiter. */
     template <class Sleeper>
     [[nodiscard]] std::unique_ptr<brain::TurnHandler>
     handler(Sleeper&& sleeper, std::shared_ptr<brain::EchoDelayPolicy> delay, bool live = true,
-            std::shared_ptr<core::IToolExecutor> tools = {}) const {
+            std::shared_ptr<core::IToolExecutor> tools = {}, std::chrono::milliseconds chat_quota_refill = {}) const {
         return std::make_unique<brain::TurnHandler>(std::make_shared<brain::TurnPipeline>(
             bus, telemetry, llm, memory, std::make_shared<brain::BudgetPromptBuilder>(),
             brain::create_personality_engine(memory, telemetry), btesting::make_mood_engine(memory, telemetry),
@@ -243,7 +259,10 @@ struct Rig {
             core::FactsConfig{.enabled = false}, core::UserId{}, btesting::FakeClock{}, btesting::FixedWallClock{},
             std::shared_ptr<core::IDeferredTurnStore>{}, core::PresenceConfig{}, brain::next_quiet_end_fn{},
             std::move(tools), core::LlmToolsConfig{}, std::shared_ptr<core::channel::IChannelQueries>{},
-            std::shared_ptr<core::media::ITranscriber>{}, std::shared_ptr<core::media::IImageDescriber>{}, live));
+            std::shared_ptr<core::media::ITranscriber>{}, std::shared_ptr<core::media::IImageDescriber>{}, live,
+            std::shared_ptr<brain::ToolIndex>{}, brain::nonce_fn{}, /*rerank_enabled=*/false,
+            std::shared_ptr<core::IConfirmationCheckpoint>{}, std::shared_ptr<core::ITurnTraceWriter>{},
+            chat_quota_refill));
     }
 };
 

@@ -12,6 +12,7 @@
 #include <aw/tpl/operation_canceled_exception.hpp>
 #include <aw/tpl/threading/tasks/async_sleep.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <expected>
@@ -244,13 +245,14 @@ aw::tpl::threading::tasks::Task<std::size_t> TurnPipeline::send_pieces(core::Tra
     std::size_t published = 0;
     try {
         for (auto& piece : pieces) {
-            /* She is typing again before each message after the first: the indicator and the natural pause, once per
-             * piece. The bus runs every delivery on the pool, so two commands published back to back may be taken in
-             * either order: each command has reached the channel before the next one is published. */
+            /* She is typing again before each message after the first: the indicator, then the pause the chat's
+             * quota needs and the policy draws. The bus runs every delivery on the pool, so two commands published
+             * back to back may be taken in either order: each command has reached the channel before the next one is
+             * published. */
             if (sent > 0) {
                 bus_->publish(core::channel::SendTypingCommand{trace, chat_id});
                 co_await bus_->drain();
-                co_await sleep_(delay_policy_->pick(), cancel);
+                co_await sleep_(piece_pause(), cancel);
             }
             if (cancel.is_cancellation_requested()) co_return published;
             /* Rendered per piece, typos included: a piece is the message, and what Telegram echoes is what the store
@@ -267,6 +269,15 @@ aw::tpl::threading::tasks::Task<std::size_t> TurnPipeline::send_pieces(core::Tra
         /* The pause is where shutdown finds a turn that is between two pieces; the piece that waited is not sent. */
         co_return published;
     }
+}
+
+std::chrono::milliseconds TurnPipeline::piece_pause() const {
+    const auto drawn = delay_policy_->pick();
+    if (chat_quota_refill_ <= std::chrono::milliseconds{}) return drawn;
+    /* The distance the policy's whole range moves: its minimum lands on the floor, and a draw stays as far above it
+     * as it was above its own minimum. A policy already at or above the floor moves not at all. */
+    const auto quota_floor = chat_quota_refill_ + kChatQuotaMargin;
+    return drawn + std::max(std::chrono::milliseconds{}, quota_floor - delay_policy_->minimum());
 }
 
 void TurnPipeline::reply_cancelled(core::TraceId trace, core::ChatId chat_id, std::size_t pieces) const {
