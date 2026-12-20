@@ -3,7 +3,9 @@
 # dispatcher this project's ordering and shutdown rely on. Without it the release store that publishes a Task's
 # result is invisible to TSan and every cross-thread reader is reported as a race. Third-party packages stay
 # uninstrumented: their ConanCenter recipes take no such option, and a TSan TDLib is a long build for little gain.
-include(gcc-15)
+# The "./" keeps the base profile in this directory: Conan resolves a bare name through the Conan home's profiles/
+# first, and a same-named copy there would silently replace the base profile and drop its conf and buildenv.
+include(./gcc-15)
 
 [options]
 aw_tpl/*:sanitizer=thread
