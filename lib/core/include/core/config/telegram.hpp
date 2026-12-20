@@ -1,4 +1,5 @@
-/** @file telegram.hpp RateLimit, ProxyConfig and TelegramConfig, with the two credential decoders the channel shares */
+/** @file telegram.hpp RateLimit, ProxyConfig and TelegramConfig, with the two credential decoders the channel shares
+    and the shape check that admits the database key without decoding it */
 
 #ifndef CORE_CONFIG_TELEGRAM_HPP
 #define CORE_CONFIG_TELEGRAM_HPP
@@ -79,6 +80,11 @@ struct TelegramConfig {
 /** Parses a proxy share link: tg://proxy?…, tg://socks?…, or the same paths under https://t.me/. The error names the
  *  rule broken and never echoes the link, which carries the secret. */
 std::expected<ProxyConfig, std::string> parse_proxy_link(std::string_view link);
+
+/** Whether telegram.tdlib_db_key has the shape parse_tdlib_db_key accepts — even-length hex, at least 16 bytes —
+ *  decided on the text alone. Validation cannot wipe a string it builds (core links no platform), so it never
+ *  builds the bytes: the channel decodes, once, into the SecretString it wipes. */
+[[nodiscard]] bool is_tdlib_db_key_hex(std::string_view hex) noexcept;
 
 /** Decodes telegram.tdlib_db_key (hex, at least 16 bytes) to the bytes TDLib takes. The error names the rule
  *  broken and never echoes the key. */

@@ -1,5 +1,5 @@
 /** @file telegram.cpp The telegram section: its nlohmann field map, key table and integral ranges, the two credential
-    decoders the channel shares, and the rules validate_config() reports for it. */
+    decoders the channel shares, the database key's shape check, and the rules validate_config() reports for it. */
 
 #include "core/config/telegram.hpp"
 
@@ -105,6 +105,19 @@ constexpr std::size_t kMinTdlibDbKeyBytes = 16;
 constexpr std::string_view kDbKeyHelp =
     "telegram.tdlib_db_key must be hex-encoded (make one with `openssl rand -hex 32`)";
 
+/* The shape half of the database key's rule, read without the bytes: an even count of digits and every pair two hex
+   digits — from_chars takes no sign and no prefix, and a short read is a bad digit. */
+bool is_hex_pairs(std::string_view hex) noexcept {
+    if (hex.size() % 2 != 0) return false;
+    for (std::size_t i = 0; i < hex.size(); i += 2) {
+        const char* first = hex.data() + i;
+        unsigned value = 0;
+        const auto [end, ec] = std::from_chars(first, first + 2, value, 16);
+        if (ec != std::errc{} || end != first + 2) return false;
+    }
+    return true;
+}
+
 } // namespace
 
 std::expected<ProxyConfig, std::string> parse_proxy_link(std::string_view link) {
@@ -139,6 +152,10 @@ std::expected<ProxyConfig, std::string> parse_proxy_link(std::string_view link) 
         proxy.password = query_arg(link, "pass");
     }
     return proxy;
+}
+
+bool is_tdlib_db_key_hex(std::string_view hex) noexcept {
+    return is_hex_pairs(hex) && hex.size() >= 2 * kMinTdlibDbKeyBytes;
 }
 
 std::expected<std::string, std::string> parse_tdlib_db_key(std::string_view hex) {
@@ -203,8 +220,14 @@ std::string validate_telegram(const TelegramConfig& cfg) {
     if (!cfg.proxy.empty()) {
         if (auto proxy = parse_proxy_link(cfg.proxy); !proxy) return proxy.error();
     }
-    if (!cfg.tdlib_db_key.empty()) {
-        if (auto key = parse_tdlib_db_key(cfg.tdlib_db_key); !key) return key.error();
+    /* The key's shape, never its bytes: core cannot wipe a string, so the one decode is the channel's, into the
+     * SecretString it wipes. The decoder's order picks the message — a key that breaks both rules is named for its
+     * shape. */
+    if (!cfg.tdlib_db_key.empty() && !is_tdlib_db_key_hex(cfg.tdlib_db_key)) {
+        return is_hex_pairs(cfg.tdlib_db_key)
+                   ? fmt::format("telegram.tdlib_db_key must be at least {} bytes ({} hex characters): {}",
+                                 kMinTdlibDbKeyBytes, 2 * kMinTdlibDbKeyBytes, kDbKeyHelp)
+                   : std::string{kDbKeyHelp};
     }
     for (const auto& [name, limit] :
          {std::pair{"contact_rate", cfg.contact_rate}, std::pair{"husband_rate", cfg.husband_rate},
