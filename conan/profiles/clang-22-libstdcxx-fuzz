@@ -2,4 +2,6 @@
 # compiled against libstdc++ (its archives reference std::__cxx11 symbols), so the fuzz tree must be a libstdc++ tree;
 # this profile keeps the package closure the clang-22-libstdcxx preset already resolves. The separate file exists
 # because mk/build.mk maps a %-fuzz preset to its own profile, the way it maps %-asan and %-tsan.
-include(clang-22-libstdcxx)
+# The "./" keeps the base profile in this directory: Conan resolves a bare name through the Conan home's profiles/
+# first, and a same-named copy there would silently replace the base profile and drop its conf and buildenv.
+include(./clang-22-libstdcxx)

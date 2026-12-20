@@ -2,7 +2,9 @@
 # -fsanitize=address,undefined so the sanitizers see inside aw::tpl and aw::tobus (the Task completion and the
 # bus dispatcher this project's ordering and shutdown rely on). Third-party packages stay uninstrumented: their
 # ConanCenter recipes take no such option.
-include(gcc-15)
+# The "./" keeps the base profile in this directory: Conan resolves a bare name through the Conan home's profiles/
+# first, and a same-named copy there would silently replace the base profile and drop its conf and buildenv.
+include(./gcc-15)
 
 [options]
 aw_tpl/*:sanitizer=address
