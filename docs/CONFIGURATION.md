@@ -245,7 +245,10 @@ proxy secrets, or SOCKS credentials. Logs may state whether a key is set and may
 A secret is validated once at startup and then wiped by each owner that holds a copy — the channel's config copy in its
 destructor, the app's `core::Config` through `app::wipe_config_secrets` (the provider arrays' `api_key` strings are
 wiped there too, while each client holds its own `platform::SecretString`), the provider secret itself in its
-`platform::SecretString` — while TDLib keeps the values it was handed for the session. What `core::parse_config` frees unwiped is recorded in [DEBT.md](DEBT.md).
+`platform::SecretString` — while TDLib keeps the values it was handed for the session. The validation of
+`telegram.tdlib_db_key` checks the key's shape only, on the hex text (`core::is_tdlib_db_key_hex`), and never builds
+its bytes: the one decode is the channel's, straight into the `platform::SecretString` it wipes. What
+`core::parse_config` frees unwiped is recorded in [DEBT.md](DEBT.md).
 
 Only the owner and saved Telegram contacts can message the bot. The contact list follows Telegram live and is rebuilt
 after re-authorization. Outgoing messages are limited to Telegram's 4096-character boundary; longer replies are split

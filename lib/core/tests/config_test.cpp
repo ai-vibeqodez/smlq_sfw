@@ -360,6 +360,36 @@ TEST_CASE("config: a malformed tdlib_db_key is rejected by name without echoing 
     REQUIRE(validate_config(cfg).empty());
 }
 
+/* The validator checks the key's shape without building its bytes — core cannot wipe a string — so the predicate is
+   held to the decoder's answer on every sample the cases above use, the decoder being the oracle, and the validator
+   to the decoder's own message. CONFIGURATION § Keys, the tdlib_db_key row: "at least 16 bytes" — pinned on both
+   sides of the boundary by the one-byte-under sample, the only input here that reaches the "at least" message, and
+   by the floor. An empty key is not the predicate's to admit: it is TDLib's default key, which the validator passes
+   and the channel warns about. */
+TEST_CASE("config: is_tdlib_db_key_hex agrees with the decoder, and the validator keeps the decoder's messages",
+          "[core][config]") {
+    for (const char* key : {
+             "leaky0a1b2c3d4e5f60718293a4b5c6d7e8", /* odd length */
+             "leakyzz3d4e5f60718293a4b5c6d7e8f9",   /* not a digit */
+             "leaky",                               /* too short */
+             "0x0a1b2c3d4e5f60718293a4b5c6d7e8f9",  /* a prefix is not hex */
+             "0a1b2c3d4e5f60718293a4b5c6d7e8",      /* well-shaped, one byte under the floor */
+             "0a1b2c3d4e5f60718293a4b5c6d7e8f9",    /* exactly the floor */
+             "000102030405060708090a0b0c0d0e0f",    /* 16 bytes, the NUL byte included */
+             "0A1B2C3D4E5F60718293A4B5C6D7E8F9",    /* upper case */
+         }) {
+        INFO(key);
+        const auto decoded = parse_tdlib_db_key(key);
+        CHECK(is_tdlib_db_key_hex(key) == decoded.has_value());
+
+        auto cfg = valid_config();
+        cfg.telegram.tdlib_db_key = key;
+        CHECK(validate_config(cfg) == (decoded ? std::string{} : decoded.error()));
+    }
+    /* The decoder refuses the empty key too: only the validator's own guard admits it. */
+    CHECK(is_tdlib_db_key_hex("") == parse_tdlib_db_key("").has_value());
+}
+
 /* Every mode template resolves its own base and reaches the parser: the only failure is the placeholder credential,
    reported by name and never echoed. A broken `extends`, a syntax slip or a typo'd key left in a template fails
    here, by the test that reads the real files. */

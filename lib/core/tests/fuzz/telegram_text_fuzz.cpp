@@ -1,5 +1,5 @@
 /** @file telegram_text_fuzz.cpp libFuzzer over the text decoders a config carries: addresses, a proxy link and its
-    two credentials, a database key and a log level */
+    two credentials, a database key with the shape check that admits it, and a log level */
 
 #include "core/config.hpp"
 
@@ -16,6 +16,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     (void)core::TcpEndpoint::parse(text);
     (void)core::parse_proxy_link(text);
     (void)core::parse_tdlib_db_key(text);
+    (void)core::is_tdlib_db_key_hex(text);
     (void)core::parse_log_level(text);
     return 0;
 }
