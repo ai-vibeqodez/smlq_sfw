@@ -8,6 +8,8 @@
 
 #include "telemetry/logger.hpp"
 
+#include <aw/tpl/operation_canceled_exception.hpp>
+
 #include <fmt/format.h>
 #include <nlohmann/json.hpp>
 
@@ -46,8 +48,10 @@ constexpr std::array<std::string_view, 1> kAllowedKeys{"text"};
 constexpr std::string_view kWhitespace = " \t\r\n";
 
 /* The tool. Unlike the photo, its call waits for the note: a synthesis is seconds, well inside the call's deadline,
-   and the turn is told the note exists. The words go to the channel with the note, for the record alone. A failure
-   of the synthesizer is its own code, logged by the executor with the trace — never the words. */
+   and the turn is told the note exists. A synthesis that outlives the call all the same is the executor's
+   `tool_timeout`, and the note that arrives after it is dropped, never published: the model reads one clear failure,
+   and the same voice note never reaches the chat twice. The words go to the channel with the note, for the record
+   alone. A failure of the synthesizer is its own code, logged by the executor with the trace — never the words. */
 class RecordAudio final : public IToolProvider {
 public:
     explicit RecordAudio(VoiceToolDeps deps)
@@ -82,6 +86,14 @@ public:
         }
         auto note = co_await deps_.tts->synthesize({invocation.trace_id, text, std::string{}, 1.0}, cancel);
         if (!note) co_return std::unexpected(std::move(note.error()));
+        /* The token outranks the note (docs/EVENT_FLOW.md § 3): the call is over — its deadline fired, or the turn was
+           cancelled — and the executor has already answered, so nobody would read a result and the chat must not get
+           the note. Only the frame's own values are read before the throw: by the time the pool resumes this
+           coroutine, the provider and its bus may be gone. */
+        if (cancel.is_cancellation_requested()) {
+            tel::Debug("tools: voice note dropped trace_id={} bytes={}", invocation.trace_id, note->audio.size());
+            throw aw::tpl::OperationCanceledException{};
+        }
         tel::Debug("tools: voice note ready trace_id={} bytes={}", invocation.trace_id, note->audio.size());
         deps_.bus->publish(channel::SendVoiceCommand{invocation.trace_id, invocation.chat_id, std::move(text),
                                                      std::move(note->audio)});

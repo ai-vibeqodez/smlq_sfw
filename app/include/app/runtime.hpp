@@ -6,6 +6,8 @@
 #include "core/channel/ichannel.hpp"
 #include "core/channel/queries.hpp"
 #include "core/config.hpp"
+#include "core/llm/illm_client.hpp"
+#include "core/media/imedia.hpp"
 #include "core/storage/audit_store.hpp"
 #include "core/telemetry/itelemetry.hpp"
 
@@ -53,7 +55,9 @@ using ChannelFactory = std::function<core::channel::ChannelParts(
    the run imports it once, before anything subscribes, so the operator sees what landed before the bot answers.
    `history_importer` is the importer that command runs — absent in production, where the storage module's own is
    opened on `storage.path`, and a fake in a test that pins the summary without a database. It is only read when
-   `import_history` is set. */
+   `import_history` is set. `llm` and `tts` are the run's model client and its synthesizer: empty, the production
+   choice, the graph builds both from the config; a test passes scripted ones, so a turn can be made to call a tool
+   and to hold it for as long as the case needs. */
 struct RunOptions {
     std::optional<std::string> import_history;
     std::shared_ptr<infra::storage::IHistoryImporter> history_importer;
@@ -62,6 +66,8 @@ struct RunOptions {
        empty means no watcher and every setting restart-only, which is what a host that builds a `Config` itself
        gets. */
     std::string config_path;
+    std::shared_ptr<core::llm::ILLMClient> llm;
+    std::shared_ptr<core::media::ITTSClient> tts;
 };
 
 /* Runs the configured application graph — bus, channel, brain, telemetry — until the host asks it to stop, a

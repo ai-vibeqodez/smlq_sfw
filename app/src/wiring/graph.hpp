@@ -76,8 +76,10 @@ struct Graph {
     std::shared_ptr<core::llm::ILLMClient> llm;
     /* The tool executor Brain's turn calls go through: `domains/tools` behind the `core` query, so the root links no
        provider and Brain links the domain not at all. A call is one coroutine on the lane that is already joined — a
-       synthesis included, which waits for its note inside the call's deadline; a photo job a `take_photo` call left
-       behind is not, and the root calls its `stop()` once the lane has stopped. */
+       synthesis included, which waits for its note inside the call's deadline; a synthesis that outlives that deadline
+       is the executor's `tool_timeout`, and its provider, resuming after the lane stopped, reads its own token and
+       drops the note. A photo job a `take_photo` call left behind is not joined by the lane, and the root calls the
+       executor's `stop()` once the lane has stopped. */
     std::shared_ptr<core::IToolExecutor> tools;
     /* The MCP client the `mcp` section configures, behind `core`'s query so the root links no transport and Brain no
        server. The tool executor's refresh thread lists each server in the background; the shutdown terminates every
@@ -89,10 +91,14 @@ struct Graph {
        by a feature; it has no shutdown step of its own — its one worker thread finishes the call it was given, and
        a job still in flight is given up at ComfyUI on the way out. */
     std::shared_ptr<core::image::IImageGenerator> image_generator;
-    /* Speech's client, built only while `voice.enabled` is on: the Wyoming Piper service the `voice` section names,
+    /* Speech's client: the Wyoming Piper service the `voice` section names, built while `voice.enabled` is on — or
+       the synthesizer a host brought through `GraphDeps::tts`, which takes its place whatever the section says —
        behind `core`'s synthesizer query so the root links the adapter and `record_audio` links neither. It
        has no shutdown step of its own — its one worker thread finishes the request it was given, and a read that has
-       not been answered is cut within one slice of a cancellation. Empty, and the catalog has no `record_audio`. */
+       not been answered is cut within one slice of a cancellation; a synthesis a cancelled call left waiting ends at
+       its next frame, and the coroutine that awaits it, resumed on the pool once the worker answered, reads its own
+       token first — never a member of a client the shutdown may already have destroyed. Empty, and the catalog has
+       no `record_audio`. */
     std::shared_ptr<core::media::ITTSClient> tts;
     /* The web source, built only while `web.enabled` is on: the allowlisted fetcher behind `core`'s query, reading
        the `web` section's feeds, deadline and body cap. Empty, and nothing is ever fetched from the web. */
@@ -126,8 +132,8 @@ struct Graph {
 
 /* The seams a non-bot host such as the eval command pins without changing the product graph: a client of its own,
    the temperature and output reserve for that run's real client, the wrappers around the client and the tool
-   executor, the journal writer, and the turn's pacing. Every empty field is the production choice, so the bot
-   calls build_graph with the default and sees the same graph it always did. */
+   executor, the journal writer, the synthesizer and the turn's pacing. Every empty field is the production choice, so
+   the bot calls build_graph with the default and sees the same graph it always did. */
 struct GraphDeps {
     std::shared_ptr<core::llm::ILLMClient> llm;
     std::optional<double> llm_temperature;
@@ -135,6 +141,9 @@ struct GraphDeps {
     std::function<std::shared_ptr<core::llm::ILLMClient>(std::shared_ptr<core::llm::ILLMClient>)> wrap_llm;
     std::function<std::shared_ptr<core::IToolExecutor>(std::shared_ptr<core::IToolExecutor>)> wrap_tools;
     std::shared_ptr<core::ITurnTraceWriter> trace_writer;
+    /* The synthesizer in place of the one the `voice` section builds — a scripted one, so a test can hold a
+       `record_audio` call for as long as it needs. The section's text bound still applies to it. */
+    std::shared_ptr<core::media::ITTSClient> tts;
     brain::OrchestratorDeps orchestrator;
 };
 

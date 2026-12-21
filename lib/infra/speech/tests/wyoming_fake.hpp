@@ -12,6 +12,8 @@
 
 #include "core/telemetry/itelemetry.hpp"
 
+#include <aw/tpl/operation_canceled_exception.hpp>
+
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -21,6 +23,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <functional>
 #include <numbers>
 #include <optional>
 #include <string>
@@ -40,6 +43,9 @@ struct Script {
     std::size_t piece = 7;
     /* Whether an exhausted script is the service closing the connection (true) or its saying nothing yet (false). */
     bool closes_at_end = true;
+    /* A case's hook, run on the worker thread after every read, once that read's answer is settled: where a case
+       makes a cancellation land on the read it chooses. */
+    std::function<void()> on_read;
     std::atomic<int> reads{0};
 };
 
@@ -55,11 +61,17 @@ public:
 
     [[nodiscard]] std::expected<std::optional<std::size_t>, core::Error> read(char* buffer, std::size_t size) override {
         ++script_->reads;
-        if (script_->incoming.empty()) return script_->closes_at_end ? std::optional<std::size_t>{0} : std::nullopt;
-        const auto count = std::min({size, script_->piece, script_->incoming.size()});
-        std::ranges::copy_n(script_->incoming.begin(), static_cast<std::ptrdiff_t>(count), buffer);
-        script_->incoming.erase(0, count);
-        return std::optional<std::size_t>{count};
+        std::optional<std::size_t> got;
+        if (!script_->incoming.empty()) {
+            const auto count = std::min({size, script_->piece, script_->incoming.size()});
+            std::ranges::copy_n(script_->incoming.begin(), static_cast<std::ptrdiff_t>(count), buffer);
+            script_->incoming.erase(0, count);
+            got = count;
+        } else if (script_->closes_at_end) {
+            got = 0;
+        }
+        if (script_->on_read) script_->on_read();
+        return got;
     }
 
 private:
@@ -132,6 +144,19 @@ public:
     void tts_cache_hit() override { ++cache_hits; }
     void set_tts_cache_bytes(std::size_t bytes) override { cache_bytes.push_back(bytes); }
 };
+
+/* Whether one synthesis ended by its cancellation rather than by an answer. Asserted by hand: `std::rethrow_exception`
+   is `[[noreturn]]`, so the statement a Catch2 macro expands after the call is unreachable code (MSVC C4702, an error
+   under /WX). */
+template <class Task>
+bool ended_by_cancel(Task& task) {
+    try {
+        [[maybe_unused]] const auto result = task.result();
+    } catch (const aw::tpl::OperationCanceledException&) {
+        return true;
+    }
+    return false;
+}
 
 } // namespace aw::smlq_sfw::infra::speech::testing
 

@@ -1,6 +1,7 @@
 /** @file tts_test.cpp scripted connection: the synthesize frame, the audio read back as an OGG/Opus note, the bounds
-    refused before any connection, the frames this client cannot read, the deadline, the describe round trip and the
-    hit, the miss and the skipped cache — and no text or audio in a log line */
+    refused before any connection, the frames this client cannot read, the deadline, the cancellation between reads,
+    at the next frame and after the synthesis, the describe round trip and the hit, the miss and the skipped cache —
+    and no text or audio in a log line */
 
 #include "speech/wyoming_tts_client.hpp"
 
@@ -11,7 +12,6 @@
 #include "speech_cache.hpp"
 #include "wyoming_fake.hpp"
 
-#include <aw/tpl/operation_canceled_exception.hpp>
 #include <aw/tpl/threading/cancellation_token_source.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -250,17 +250,61 @@ TEST_CASE("speech: a cancellation ends a synthesis that has not finished", "[spe
     auto task = f.client.synthesize(request("держи"), cancel.token());
     std::this_thread::sleep_for(std::chrono::milliseconds{20});
     cancel.cancel();
-    /* Asserted by hand: `std::rethrow_exception` is `[[noreturn]]`, so the statement a Catch2 macro expands after
-       the call is unreachable code (MSVC C4702, an error under /WX). */
-    bool cancelled = false;
-    try {
-        [[maybe_unused]] const auto result = task.result();
-    } catch (const aw::tpl::OperationCanceledException&) {
-        cancelled = true;
-    }
-    REQUIRE(cancelled);
+    REQUIRE(testing::ended_by_cancel(task));
     /* A shutdown's own ending is not an outcome of the service: nothing is counted. */
     CHECK(f.telemetry->requests.empty());
+}
+
+/* A service that streams its chunks steadily never hands the reader an empty read, so a cancel that lands mid-stream
+   is read at the next frame rather than at `audio-stop` — and one that lands on the stop's last byte, after the
+   blocking synthesis, before any counter moves. */
+TEST_CASE("speech: a cancellation is read at the next frame, and again after a synthesis that ran to its end",
+          "[speech]") {
+    const std::string pcm = testing::pcm_of_sine(440, 22050, 2205, 8000);
+    const nlohmann::json mono{{"rate", 22050}, {"width", 2}, {"channels", 1}, {"timestamp", nullptr}};
+    aw::tpl::threading::CancellationTokenSource cancel;
+
+    SECTION("the first read after the request: the frame being read is finished, and the chunks stay unread") {
+        Fixture f;
+        const auto answer = testing::audio_answer(22050, pcm);
+        f.script->incoming = answer;
+        bool cancelled = false;
+        f.script->on_read = [&] {
+            if (!cancelled && !f.script->written.empty()) {
+                cancelled = true;
+                cancel.cancel();
+            }
+        };
+        auto task = f.client.synthesize(request("держи"), cancel.token());
+        CHECK(testing::ended_by_cancel(task));
+        CHECK(f.telemetry->requests.empty());
+        /* The frame the synthesis ended after is the audio-start. Past it the reader took less than one piece — the
+           over-read of its buffer, which no frame layout or piece size can rule out — and what is left is the tail
+           of the answer: the chunks and the stop. */
+        const auto start = testing::frame("audio-start", mono).size();
+        CHECK(answer.size() - start - f.script->incoming.size() < f.script->piece);
+        CHECK(answer.ends_with(f.script->incoming));
+        CHECK(f.script->incoming.contains("audio-stop"));
+    }
+
+    SECTION("the read that hands out the last byte of audio-stop: the note is made, and is still not an answer") {
+        testing::ScratchDir dir{"late"};
+        WyomingTtsOptions options;
+        options.cache_dir = dir.path();
+        Fixture f{options};
+        f.script->incoming = testing::describe_answer("2.5.5") + testing::audio_answer(22050, pcm);
+        f.script->on_read = [&] {
+            if (f.script->incoming.empty()) cancel.cancel();
+        };
+        auto task = f.client.synthesize(request("держи"), cancel.token());
+        CHECK(testing::ended_by_cancel(task));
+        /* The script was read whole — the describe round trip, the chunks and the stop — and what the caller sees is
+           the cancellation that landed on its last byte: no request, no latency, no hit. */
+        CHECK(f.script->incoming.empty());
+        CHECK(f.telemetry->requests.empty());
+        CHECK(f.telemetry->latencies == 0);
+        CHECK(f.telemetry->cache_hits == 0);
+    }
 }
 
 /* Never the text, never a byte of the audio, never the service's own words: a log line names the trace, the sizes,

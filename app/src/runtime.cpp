@@ -30,7 +30,11 @@ int run_configured(const core::Config& config, ChannelFactory channel_factory, S
     if (const int configured = wiring::configure_logging(config); configured != kExitOk) return configured;
 
     auto state = std::make_shared<wiring::RunState>(stop_source);
-    auto built = wiring::build_graph(config, std::move(channel_factory), state);
+    /* A host that brought its own model client or synthesizer sees them in the graph in place of the built ones. */
+    wiring::GraphDeps deps;
+    deps.llm = options.llm;
+    deps.tts = options.tts;
+    auto built = wiring::build_graph(config, std::move(channel_factory), state, deps);
     if (!built) return built.error();
     const std::unique_ptr<wiring::Graph> graph = std::move(*built);
 
@@ -165,7 +169,9 @@ int run_configured(const core::Config& config, ChannelFactory channel_factory, S
     /* The tool executor ends first: its stop joins the MCP refresh thread, so no list is in flight when the MCP
        client stops next, and it cancels and joins every photo job a turn left running — the generator gives a
        submitted job up at ComfyUI on its way out — so a picture it had just finished is published while the channel
-       still delivers. The turn lane is joined in both, so no tool call is in flight. */
+       still delivers. The turn lane is joined in both, so every executor call is over; a provider's coroutine may
+       outlive its call, and `record_audio`'s, resuming after a late synthesis, drops the note by reading its token
+       before it touches anything of the graph. */
     graph->tools->stop();
     /* The MCP client's children end here: the refresh thread is joined, so nothing lists a server while the client
        terminates and reaps every stdio child, before the bus drains. */

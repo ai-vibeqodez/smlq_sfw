@@ -22,6 +22,8 @@
 #include <nlohmann/json.hpp>
 #include <spdlog/common.h>
 
+#include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <expected>
 #include <memory>
@@ -58,9 +60,12 @@ constexpr std::uint32_t kMaxChars = 1000;
 constexpr std::string_view kText = "привет, как дела?";
 /* The note the synthesizer answers with: bytes no line could carry either. */
 constexpr std::string_view kNote = "OggS-the-note";
+/* The call's deadline as the turn loop hands it: the executor enforces whatever it finds. */
+constexpr std::chrono::milliseconds kCallDeadline{10'000};
 
 /* The executor over the scripted synthesizer and a real bus, and what the bus heard: a case drives the composition
-   the app builds, so the catalog, the gate and the command are production code. */
+   the app builds, so the catalog, the gate and the command are production code. A case's own synthesizer takes the
+   scripted one's place. */
 struct Harness {
     /* First, so it is installed before anything logs and restored after everything else is gone. */
     LogCapture capture;
@@ -68,6 +73,8 @@ struct Harness {
     std::shared_ptr<FakeMemoryStore> memory = std::make_shared<FakeMemoryStore>();
     std::shared_ptr<FakeLlm> llm = std::make_shared<FakeLlm>();
     std::shared_ptr<FakeTts> tts = std::make_shared<FakeTts>();
+    /* The synthesizer the executor is built over: the scripted one above, or the case's own. */
+    std::shared_ptr<core::media::ITTSClient> speech;
     std::shared_ptr<RecordingTelemetry> telemetry = std::make_shared<RecordingTelemetry>();
     std::shared_ptr<aw::tobus::InProcessBus> bus = std::make_shared<aw::tobus::InProcessBus>();
     std::shared_ptr<core::IToolExecutor> executor;
@@ -75,8 +82,10 @@ struct Harness {
     std::vector<channel::SendVoiceCommand> voices;
     std::mutex mutex;
 
-    explicit Harness(core::UserId husband = kHusband, std::uint32_t max_chars = kMaxChars) {
-        executor = tools::create_tool_executor(telemetry, queries, bus, memory, llm, {}, {tts, max_chars, husband});
+    explicit Harness(core::UserId husband = kHusband, std::uint32_t max_chars = kMaxChars,
+                     std::shared_ptr<core::media::ITTSClient> synthesizer = {})
+        : speech(synthesizer ? std::move(synthesizer) : tts) {
+        executor = tools::create_tool_executor(telemetry, queries, bus, memory, llm, {}, {speech, max_chars, husband});
         voices_sub = bus->subscribe<channel::SendVoiceCommand>(
             // NOLINTNEXTLINE(cppcoreguidelines-avoid-capturing-lambda-coroutines) — never suspends
             [this](channel::SendVoiceCommand cmd) -> tasks::Task<void> {
@@ -94,13 +103,15 @@ struct Harness {
         bus->drain().wait();
     }
 
-    [[nodiscard]] std::expected<core::ToolResult, core::Error> call(std::string arguments, core::UserId sender,
-                                                                    core::MessageId message = kMessage) const {
+    [[nodiscard]] std::expected<core::ToolResult, core::Error>
+    call(std::string arguments, core::UserId sender, core::MessageId message = kMessage,
+         std::chrono::milliseconds timeout = kCallDeadline) const {
         core::ToolInvocation invocation;
         invocation.trace_id = std::string{kTrace};
         invocation.chat_id = kChat;
         invocation.message_id = message;
         invocation.sender_user_id = sender;
+        invocation.timeout = timeout;
         invocation.call = core::ToolCall{"call_1", "record_audio", std::move(arguments)};
         return executor->execute(std::move(invocation), threading::CancellationToken{}).result();
     }
@@ -257,6 +268,38 @@ TEST_CASE("tools: a synthesis failure is an error result, and no note is publish
     REQUIRE(line.contains("trace_id=0123456789abcdef"));
     REQUIRE(line.contains("tool=record_audio"));
     REQUIRE(line.contains("code=tts_synthesis_fail"));
+}
+
+/* A synthesis that outlives its call is the executor's `tool_timeout`, and the note that arrives after it is
+   dropped: the model reads one clear failure, and the same voice note never reaches the chat twice
+   (docs/e2e/voice.md, E2E-VOICE-10). The call's deadline is shortened rather than the synthesis lengthened. */
+TEST_CASE("tools: a synthesis that finishes after the call's deadline publishes no note",
+          "[tools][record_audio][E2E-VOICE-10]") {
+    auto late = std::make_shared<tools_test::LateTts>();
+    Harness h{kHusband, kMaxChars, late};
+    /* The fake's flags are set on the pool, which a loaded machine may reach only after the executor's own wake-up. */
+    const auto wait_for = [](const std::atomic<bool>& flag) {
+        for (auto waited = 0; waited < 500 && !flag.load(); ++waited) {
+            std::this_thread::sleep_for(std::chrono::milliseconds{2});
+        }
+        return flag.load();
+    };
+
+    const auto answered =
+        h.call(nlohmann::json{{"text", kText}}.dump(), kHusband, kMessage, std::chrono::milliseconds{20});
+    REQUIRE_FALSE(answered);
+    CHECK(answered.error().code == core::ErrorCode::tool_timeout);
+    REQUIRE(wait_for(late->entered));
+    /* The late answer: the synthesizer finishes, the tool resumes — and publishes nothing. */
+    late->open();
+    REQUIRE(wait_for(late->done));
+    std::this_thread::sleep_for(std::chrono::milliseconds{200});
+    CHECK(h.heard().empty());
+    REQUIRE(h.calls_with(core::ToolStatus::error) == 1);
+    const auto line = h.capture.line_containing(spdlog::level::debug, "voice note dropped");
+    REQUIRE(line.contains("trace_id=0123456789abcdef"));
+    REQUIRE(line.contains(fmt::format("bytes={}", late->note.size())));
+    CHECK_FALSE(line.contains(kText));
 }
 
 /* The words are the husband's and the note is his: neither reaches a log at any level. What does is the trace, the

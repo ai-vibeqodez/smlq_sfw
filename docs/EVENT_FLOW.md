@@ -229,8 +229,11 @@ synthesis is seconds and not minutes: the call is authorised by the sender alone
 bounded by `voice.max_chars` before any connection, the note is synthesized — or read from the cache — and the call
 answers `{"ok":true}` only once the one `SendVoiceCommand` is on the bus, with the words beside the bytes. A
 synthesizer that cannot answer is a code, the executor's one line and an error result the model reads; the turn goes on
-to its text reply either way. The tool is in the catalog only while `voice.enabled` is on
-([LLM § Speech: the record_audio tool](LLM.md#speech-the-record_audio-tool)).
+to its text reply either way. The call's deadline holds whatever the synthesizer does: a synthesis that outlives it is
+the executor's `tool_timeout`, and the note that arrives after it is dropped — the tool reads its token before it
+publishes and throws instead — so the model sees one clear failure and the chat never gets the same note twice. The
+same read ends a synthesis a shutdown's cancellation left waiting. The tool is in the catalog only while
+`voice.enabled` is on ([LLM § Speech: the record_audio tool](LLM.md#speech-the-record_audio-tool)).
 
 **The reply.** Publish `SendMessageCommand{trace_id, chat_id, text = reply}` under the last message's `trace_id`, after
 the reply has gone through `brain::ReplyStyle` — the character's typos

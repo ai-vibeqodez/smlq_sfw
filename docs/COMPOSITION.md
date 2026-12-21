@@ -98,7 +98,10 @@ imports `RunOptions::import_history` before anything subscribes (the one command
 the host's `StopSource` says stop (or a signal, a dead channel or a failed start does) and returns an exit code — no
 argv, no logger setup, no process side effect. A TUI, a GUI or a library host includes `app/runtime.hpp` and calls
 `run_configured` with its own `StopSource`; the bounded-signal test's `ManualStop` is the existence proof that the seam
-works, and `RunOptions::history_importer` is the seam the import tests fill with a fake. `RunOptions::config_path` is
+works, and `RunOptions::history_importer` is the seam the import tests fill with a fake. `RunOptions::llm` and
+`RunOptions::tts` are the same kind of seam for the run's model client and synthesizer — forwarded as `GraphDeps::llm`
+and `GraphDeps::tts`, each in place of the client the graph would build — which is how the shutdown test holds a
+`record_audio` call across a stop. `RunOptions::config_path` is
 where the file it was configured from travels in: `run_configured` starts one watcher thread on it
 (`app/src/config_reload.cpp`, [RUNTIME § Live reload](RUNTIME.md#live-reload)), which applies the reloadable part of an
 edit — after a 250 ms quiet window, so an edit lands within half a second — and names every other changed key as

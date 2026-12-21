@@ -85,8 +85,9 @@ std::string describe_frame() {
 }
 
 /* The frames of one connection, read through a buffer: a header line, then `data_length` bytes of data and
-   `payload_length` of payload, each exactly. A read that comes back empty is a tick on which the cancellation
-   token and the deadline are looked at; the service closing the connection is the end of the stream. */
+   `payload_length` of payload, each exactly. The cancellation token is looked at before every frame; a read that
+   comes back empty is the tick on which it and the deadline are looked at again; the service closing the connection
+   is the end of the stream. */
 class FrameReader {
 public:
     FrameReader(WyomingConnection& connection, Cancel cancel, std::chrono::steady_clock::time_point deadline)
@@ -94,8 +95,11 @@ public:
           cancel_(std::move(cancel)),
           deadline_(deadline) {}
 
-    /* The next event; nullopt at the end of the stream, before any byte of a header. */
+    /* The next event; nullopt at the end of the stream, before any byte of a header. The token is read once per
+       frame, first: a service that streams its chunks steadily never hands `fill` an empty read, so without this a
+       cancelled synthesis would be read to its audio-stop — the whole note — before anyone noticed. */
     [[nodiscard]] std::expected<std::optional<Event>, std::string> next() {
+        if (cancel_.is_cancellation_requested()) throw aw::tpl::OperationCanceledException{};
         auto line = read_line();
         if (!line) return std::unexpected(std::move(line.error()));
         if (!*line) return std::nullopt;
@@ -339,9 +343,14 @@ WyomingTtsClient::synthesize(media::SpeechRequest request, Cancel cancel) {
     }
     if (cancel.is_cancellation_requested()) throw aw::tpl::OperationCanceledException{};
 
-    /* The blocking connection runs on the worker thread; this coroutine is suspended, not the pool. */
+    /* The blocking connection runs on the worker thread; this coroutine is suspended, not the pool. The worker
+       answers, and the pool resumes this coroutine — possibly after the client that owns the worker is gone, which
+       is why the first thing it reads is the token and nothing of `this`. */
     const auto started = clock_();
     Outcome outcome = co_await worker_.run([this, &request, cancel] { return speak(request, cancel); });
+    /* The token outranks whatever the worker answered (docs/EVENT_FLOW.md § 3): a cancel that landed while the last
+       frame was read, encoded and kept leaves nothing to count and no note to hand back. */
+    if (cancel.is_cancellation_requested()) throw aw::tpl::OperationCanceledException{};
     core::TtsStatus status = core::TtsStatus::error;
     if (outcome.result) {
         status = core::TtsStatus::ok;

@@ -110,9 +110,10 @@ fields, its own range checks and its answer; a call's failure is one stable `Err
 code, never the arguments or the result. A
 provider whose call answers before its work does — `take_photo`, whose picture is minutes of rendering — tracks that work
 and ends it in its `stop()`, which the executor's own forwards once the lane that issued the calls has stopped; a
-provider whose every call ends with `execute` needs nothing there, `record_audio` included, since a synthesis is
-seconds and waits inside the call. An MCP call's answer is untrusted data: it travels in the `role: "tool"` message and
-is never a system instruction or a chat message, a failure becomes an error `ToolResult` with its code, and no
+provider whose every call ends with `execute` needs nothing there, `record_audio` included: its call waits for the
+synthesis, and a synthesis that outlives the call is dropped when the provider resumes — it reads its token, never
+the graph — so there is nothing to join. An MCP call's answer is untrusted data: it travels in the `role: "tool"` message
+and is never a system instruction or a chat message, a failure becomes an error `ToolResult` with its code, and no
 argument, result, header or env value reaches a log, a label or an error message ([RULE-ACCESS-10](DOMAIN_RULES.md)).
 
 ## Adding an interaction

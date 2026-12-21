@@ -136,13 +136,15 @@ served families.
 ### E2E-VOICE-10 — A synthesis failure is an error result, and no note is published
 - **Tag:** [auto-e2e] · drive=graph · source:
   [EVENT_FLOW § The error contract](../EVENT_FLOW.md#the-error-contract)
-- **Setup:** voice on; the synthesizer scripted to fail
+- **Setup:** voice on; the synthesizer scripted to fail, or to answer only after the call's deadline
 - **Action:** the husband asks for a note
 - **Assert:**
   - reply: the call fails with `tts_synthesis_fail` under the trace, which the turn turns into an error result; no
     voice command
+  - action: a synthesis that finishes after the call's deadline publishes no voice command
   - metrics: `tool_calls_total{tool="record_audio",status="error"} += 1`
-  - log: one `Error` line `tools: call failed trace_id=0123456789abcdef tool=record_audio code=tts_synthesis_fail`
+  - log: one `Error` line `tools: call failed trace_id=0123456789abcdef tool=record_audio code=tts_synthesis_fail`,
+    or the same line with `code=tool_timeout` for the late variant
 
 ### E2E-VOICE-11 — With voice off, record_audio is not in the catalog
 - **Tag:** [auto-e2e] · drive=graph · source:
