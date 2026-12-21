@@ -97,6 +97,13 @@ public:
         }
         cv_.notify_all();
     }
+    /* Blocks until the client's reader has taken every byte pushed so far, or `timeout` passed. That is all it
+       observes: the lines are out of the child's buffer, not yet dealt with by the transport, so a test cannot say
+       which of its checks meets them. */
+    [[nodiscard]] bool wait_stdout_taken(std::chrono::milliseconds timeout) {
+        std::unique_lock lock(mutex_);
+        return cv_.wait_for(lock, timeout, [this] { return stdout_.empty(); });
+    }
     void close_stdout() {
         {
             std::scoped_lock lock(mutex_);
@@ -150,6 +157,8 @@ public:
         const auto take = std::min({max_bytes, chunk_limit_, stdout_.size()});
         out.append(stdout_, 0, take);
         stdout_.erase(0, take);
+        lock.unlock();
+        cv_.notify_all();
         return take;
     }
 

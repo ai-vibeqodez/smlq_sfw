@@ -24,6 +24,11 @@
 
 namespace aw::smlq_sfw::infra::mcp {
 
+/* Whether a response line is the late answer to a request that no longer waits. Ids rise from the client's one counter
+   and a transport serves one request at a time, so a response id below the pending request's belongs to a request that
+   already timed out; the same id is the answer, and a higher one is left for the codec to refuse. */
+[[nodiscard]] bool is_stale_response(std::int64_t response_id, std::int64_t pending_id);
+
 class StdioTransport final : public ServerTransport {
 public:
     StdioTransport(core::McpServerConfig server, ChildFactory factory, std::chrono::milliseconds list_timeout,
