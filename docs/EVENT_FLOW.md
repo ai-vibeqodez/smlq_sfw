@@ -205,7 +205,9 @@ deadline; a transport failure, timeout or protocol error is an error `ToolResult
 and the server's text answer travels in the `role: "tool"` message as untrusted data only — never a system instruction
 — capped at the executor's 8 KiB ([RULE-ACCESS-10](DOMAIN_RULES.md), [DOMAIN_BOUNDARIES § The tool contract crosses as a
 query](DOMAIN_BOUNDARIES.md#the-tool-contract-crosses-as-a-query)). `mcp_tools_discovered` is the count of MCP tools in
-the catalog now, and no argument, result, header or env value reaches a log, a label or an error message.
+the catalog now, and no argument, result, header or env value reaches a log, a label or an error message. The client
+issues each server's requests from one request thread per server, so a server that hangs delays only its own requests,
+never another server's call.
 
 Every generation is also one `llm_requests_total{status}` increment and one `llm_generation_latency_seconds`
 observation, the turn's round count is one `llm_tool_rounds` observation, every call is one

@@ -189,7 +189,7 @@ struct StdioTransport::Impl {
     }
 
     /* Starts a child when none is alive and the restart window allows it; null when the launch failed or the window
-       has not passed. Called from the client's worker only. */
+       has not passed. Called from this server's request thread only. */
     platform::ChildProcess* ensure_child() {
         std::unique_ptr<platform::ChildProcess> previous;
         std::thread previous_reader;

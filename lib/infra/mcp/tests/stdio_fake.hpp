@@ -313,9 +313,11 @@ struct StdioRig final {
     McpClientOptions options;
     std::shared_ptr<McpClient> client;
 
-    explicit StdioRig(core::McpServerConfig server = stdio_server(), bool enabled = true,
-                      std::chrono::milliseconds list_timeout = std::chrono::milliseconds{5000}) {
-        options.servers = {std::move(server)};
+    /* Several servers in their configuration order: each one's child is spawned on that server's first request, so a
+       test tells the children apart by spawn order. */
+    explicit StdioRig(std::vector<core::McpServerConfig> servers, bool enabled,
+                      std::chrono::milliseconds list_timeout) {
+        options.servers = std::move(servers);
         options.enabled = enabled;
         options.list_timeout = list_timeout;
         options.max_body_bytes = 4096;
@@ -324,6 +326,10 @@ struct StdioRig final {
         };
         client = std::make_shared<McpClient>(nullptr, options, telemetry, [clock = clock] { return (*clock)(); });
     }
+
+    explicit StdioRig(core::McpServerConfig server = stdio_server(), bool enabled = true,
+                      std::chrono::milliseconds list_timeout = std::chrono::milliseconds{5000})
+        : StdioRig(std::vector<core::McpServerConfig>{std::move(server)}, enabled, list_timeout) {}
 
     [[nodiscard]] std::expected<std::vector<core::McpToolSpec>, core::Error> list(std::string name = "local") const {
         return client->list_tools(std::move(name)).result();

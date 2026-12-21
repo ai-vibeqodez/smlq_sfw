@@ -1,7 +1,7 @@
 /** @file mcp_failures_test.cpp The MCP client's failures over a scripted transport: an initialize or list that
     cannot be answered is mcp_unavailable with one Warn, a call's timeout, protocol error and body cap take their own
-    codes, an unknown tool is refused before any request, a disabled client asks nothing, and no header, argument or
-    server error message reaches a record */
+    codes, an unknown tool is refused before any request, a disabled client asks nothing, a client with no servers
+    refuses before any request thread, and no header, argument or server error message reaches a record */
 
 #include "mcp_fake.hpp"
 
@@ -214,6 +214,33 @@ TEST_CASE("mcp: a disabled client reports its servers disabled and sends nothing
         !logs.line_containing(spdlog::level::warn, "mcp: server=alpha code=mcp_unavailable: MCP is disabled").empty());
     CHECK(rig.transport->calls().empty());
     CHECK(rig.telemetry->count(McpTransport::http, McpServerState::disabled) == 1);
+    expect_no_leak(logs);
+}
+
+/* A client built with no server has no request thread at all, and still answers: a list and a call are refused before
+   any thread is asked, with the same code, message and records as any unknown name, and nothing is sent. */
+TEST_CASE("mcp: a client with no servers answers a list and a call mcp_unavailable before any request thread",
+          "[mcp]") {
+    Rig rig{std::vector<core::McpServerConfig>{}};
+    LogCapture logs;
+    REQUIRE(rig.client->servers().empty());
+
+    const auto listed = rig.list("alpha");
+    REQUIRE(!listed);
+    CHECK(listed.error().code == ErrorCode::mcp_unavailable);
+    CHECK(listed.error().message == "no configured MCP server has that name");
+    const auto called = rig.call("alpha", "run", "{}");
+    REQUIRE(!called);
+    CHECK(called.error().code == ErrorCode::mcp_unavailable);
+    CHECK(called.error().message == "no configured MCP server has that name");
+
+    CHECK(
+        !logs.line_containing(spdlog::level::warn, "mcp: server=alpha code=mcp_unavailable: no such configured server")
+             .empty());
+    CHECK(!logs.line_containing(spdlog::level::warn, "mcp: call server=alpha tool=run code=mcp_unavailable").empty());
+    CHECK(rig.telemetry->call_statuses == std::vector{McpCallStatus::error});
+    CHECK(rig.telemetry->call_seconds.empty());
+    CHECK(rig.transport->calls().empty());
     expect_no_leak(logs);
 }
 
