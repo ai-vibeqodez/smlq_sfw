@@ -268,8 +268,11 @@ std::expected<std::unique_ptr<Graph>, int> build_graph(const core::Config& confi
        connection is made per request, to the `voice.endpoint` address, and the request is cut off by the section's
        text bound before one is opened. A note is kept in `voice.cache_dir` under what it is — the engine and the
        version the service names, the voice, the speed and the text — within the section's two bounds, when a
-       directory is named at all. `record_audio` is its caller; the graph holds it for that tool. */
-    if (config.voice.enabled) {
+       directory is named at all. `record_audio` is its caller; the graph holds it for that tool. A synthesizer that
+       came in through the seams takes the built one's place, whatever the section says. */
+    if (deps.tts) {
+        graph->tts = deps.tts;
+    } else if (config.voice.enabled) {
         infra::speech::WyomingTtsOptions voice;
         voice.engine = config.voice.engine;
         voice.endpoint = config.voice.endpoint;

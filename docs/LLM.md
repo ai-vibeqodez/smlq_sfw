@@ -342,8 +342,12 @@ a miss, dropped. Every failure of the cache — no version had, a note not read,
 `tts_cache_error` (910) and the request goes on uncached: never a failed reply, never a retry.
 
 A read waits a slice at a time, and between two slices the client looks at its cancellation token and its deadline: a
-shutdown is noticed at the next slice, and the request ends with the ordinary cancellation exception. The connection's
-own error is the OS's message under the client's code.
+shutdown is noticed at the next slice, and the request ends with the ordinary cancellation exception. The token is
+read before every frame too, and once more after the blocking synthesis has answered: a service that streams its chunks
+steadily never hands the client an empty read, so a cancelled synthesis stops at its next chunk rather than at its
+`audio-stop`, and a cancel that lands on the stop's last byte is honoured before any counter moves or a note is
+returned — the resumed coroutine reads its token and nothing else, since the client may already be destroyed. The
+connection's own error is the OS's message under the client's code.
 
 Each request is one `tts_requests_total{status}` increment and one `tts_latency_seconds` observation — `ok`, `error`
 or `timeout`, the connection, the speech and the encoding included; a request refused before any connection moves
@@ -356,9 +360,10 @@ the text, never a byte of the audio, never the service's own words.
 
 `record_audio` — `tools::RecordAudio`, one provider of `domains/tools` — is the synthesizer's one caller, and the one
 tool whose call waits for its work: a synthesis is seconds, inside the call's 10 s deadline, so the turn is told the
-note exists (`{"ok":true}`) and the model is told not to write the same words as text. The tool is registered only while
-`voice.enabled` is on — the root builds no synthesizer otherwise — so the catalog is the set that can answer, and the
-model cannot ask for a voice that is not there.
+note exists (`{"ok":true}`) and the model is told not to write the same words as text. A synthesis that outlives that
+deadline all the same is the executor's `tool_timeout`, and the note that arrives after it is dropped, never published.
+The tool is registered only while `voice.enabled` is on — the root builds no synthesizer otherwise — so the catalog is
+the set that can answer, and the model cannot ask for a voice that is not there.
 
 **The gate.** `RULE-CONTENT-08`, the photo's: the call is authorised by the sender's identity from the message and never
 by its text, so only a call whose `sender_user_id` is `telegram.husband_user_id` reaches the synthesizer. A contact's
@@ -376,10 +381,14 @@ pace; a note the cache kept comes back from it, and a miss is synthesized and ke
 ([EVENT_FLOW § 4. The channel executes the reply](EVENT_FLOW.md#4-the-channel-executes-the-reply)). A synthesizer that
 cannot answer is its own code (`tts_synthesis_fail`, `media_unsupported`, a call outliving its deadline `tool_timeout`):
 one `Error` line by the executor and an error result the model reads — never a failed turn, and the text reply goes
-on. The cache's failures never reach the tool: each is one `Warn` inside the client and an uncached note.
+on. A note is dropped once its call is over: the executor has already answered `tool_timeout`, or a shutdown has
+cancelled the turn, and the tool reads its token before it publishes — the rule every handler follows — so a late
+synthesis is one clear failure to the model and never a second voice note. The cache's failures never reach the tool:
+each is one `Warn` inside the client and an uncached note.
 
-**What the tool logs.** `tools: voice note ready` at Debug, with the trace and the note's bytes; a refusal or a failure
-through the executor's one line, with the trace, the tool and the code. Never the words, never a byte of the note.
+**What the tool logs.** `tools: voice note ready` at Debug, with the trace and the note's bytes — or, for a note
+dropped after its call ended, `tools: voice note dropped` with the same two; a refusal or a failure through the
+executor's one line, with the trace, the tool and the code. Never the words, never a byte of the note.
 
 ## Seeing: the describer
 
@@ -576,9 +585,10 @@ failure and its code, the cancel, the counters, and that no log line carries the
 
 `lib/infra/speech/tests/tts_test.cpp` pins the synthesize frame byte for byte, the note read back through a scripted
 connection, the bounds refused before any connection, each frame the client cannot read and its reason, the deadline
-and its counter, the cancellation between two reads, the describe round trip with a miss kept and a hit read back by
-the same client and by the next one, every failure of the cache as one `Warn` and a note sent uncached, and that no
-log line carries the text, the audio or the service's words; `speech_cache_test.cpp` the key of a note and its
+and its counter, the cancellation between two reads, at the next frame of a stream that never pauses and after a
+synthesis that ran to its end, the describe round trip with a miss kept and a hit read back by the same client and by
+the next one, every failure of the cache as one `Warn` and a note sent uncached, and that no log line carries the text,
+the audio or the service's words; `speech_cache_test.cpp` the key of a note and its
 encoding, both bounds by age, a temporary file that is no entry, a note that is not a container, and a second cache
 on the same directory; `opus_encoder_test.cpp` decodes what the encoder made with libopus's own decoder — the speech that went in, at
 48 kHz and at the pace asked for — and each damage the container check refuses. `lib/shared/platform/tests` asserts the
@@ -587,12 +597,13 @@ socket itself against a loopback listener.
 `lib/domains/tools/tests/test_record_audio.cpp` pins the voice tool through the production executor over a real bus:
 the husband's request synthesized once and published as one command with the words and the note; the contact's and the
 proactive request refused with the rule; an over-long text, a blank one and a key the schema does not name refused
-before any synthesis; a synthesis failure as one code and no message; the family that registers the tool; and that
-neither the words nor the note reaches a log line. `lib/domains/channel_tg/tests/test_outbound_voice.cpp` pins the
-delivery over the production channel and the fake TDLib client: the one request with the note's file under the
-session's `outbox`, the delivery published with the words and the voice kind and its bytes counted, the file gone
-however the send ends, the empty and the oversized note refused, the unauthorized channel, the chat's quota and the
-shutdown's wait.
+before any synthesis; a synthesis failure as one code and no message; a synthesis that finishes after the call's
+deadline as `tool_timeout` and no note, its one `Debug` line naming the dropped bytes; the family that registers the
+tool; and that neither the words nor the note reaches a log line.
+`lib/domains/channel_tg/tests/test_outbound_voice.cpp` pins the delivery over the production channel and the fake TDLib
+client: the one request with the note's file under the session's `outbox`, the delivery published with the words and the
+voice kind and its bytes counted, the file gone however the send ends, the empty and the oversized note refused, the
+unauthorized channel, the chat's quota and the shutdown's wait.
 
 `lib/infra/llm/tests/photo_schema_test.cpp` pins the two photo request bodies field by field. `lib/domains/tools/tests/
 test_take_photo.cpp` pins the gate and the job through the production executor over a real bus: the husband's request
