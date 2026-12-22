@@ -1,5 +1,6 @@
-/** @file rate_test.cpp the four token buckets: E2E-RATE-01..10 over the real channel and fake TDLib client, and
-    E2E-LIVE-05, the live reply whose pieces are paced by the chat quota through the production pipeline */
+/** @file rate_test.cpp the four token buckets and the refusals of a send: E2E-RATE-01..11 over the real channel and
+    fake TDLib client, and E2E-LIVE-05, the live reply whose pieces are paced by the chat quota through the production
+    pipeline */
 
 #include "channel_rig.hpp"
 #include "graph_rig.hpp"
@@ -276,6 +277,39 @@ TEST_CASE("E2E-RATE-10 — the bucket maps hold 1,024 rows, and a forgotten chat
               [](const td_api::sendMessage& send) { return send.chat_id_ == 1; }) == 2);
     CHECK(warns_with(channel, "chat_id=1") == 1);
     CHECK(warns_with(channel, "global ceiling") == 0);
+}
+
+/* A send TDLib refuses outright never gets an outcome update, so the refusal itself is what the sent counter counts:
+   an error, a 429 included beside its flood wait. The turn is over by then — its reply was logged as delivered before
+   the send left — so this count is the metric set's only record that the reply never left the process. */
+TEST_CASE("E2E-RATE-11 — a sendMessage TDLib refuses is counted", "[e2e][E2E-RATE-11]") {
+    e2e::ChannelOptions options;
+    options.config.outbound_rate = {100.0, 1.0 / 3.0};
+    options.config.message_rate = {100.0, 1.0 / 3.0};
+    e2e::E2eChannel channel{options};
+    channel.send_command(7, "a");
+    channel.respond_send_query_error(403, "CHAT_WRITE_FORBIDDEN");
+    channel.send_command(7, "a");
+    channel.respond_send(9000, 9001, e2e::kServerTime, "a", 7);
+    channel.send_command(7, "a");
+    channel.respond_send_query_error(429, "Too Many Requests: retry after 5");
+
+    CHECK(channel.td()->count_where<td_api::sendMessage>(
+              [](const td_api::sendMessage& send) { return send.chat_id_ == 7; }) == 3);
+    /* The 403 is a send failure and the 429 the rate limit it is: one Error line for each, in that order. */
+    const auto lines = channel.log().lines();
+    std::vector<std::string> refused;
+    for (const auto& line : lines)
+        if (line.starts_with("[error] ") && line.contains("sendMessage rejected")) refused.push_back(line);
+    REQUIRE(refused.size() == 2);
+    CHECK(refused.at(0).contains("sendMessage rejected trace_id=0123456789abcdef chat_id=7 "
+                                 "error_code=104 (channel_send_fail) tdlib code 403 CHAT_WRITE_FORBIDDEN"));
+    CHECK(refused.at(1).contains("sendMessage rejected trace_id=0123456789abcdef chat_id=7 "
+                                 "error_code=103 (channel_rate_limit) tdlib code 429"));
+    CHECK(warns_with(channel, "flood-wait on sendMessage") == 1);
+    CHECK(channel.metric("tg_messages_sent_total", R"({status="error"})") == 2);
+    CHECK(channel.metric("tg_messages_sent_total", R"({status="ok"})") == 1);
+    CHECK(channel.metric("flood_wait_total") == 1);
 }
 
 /* E2E-LIVE-05 (docs/e2e/live-reply.md) runs here because it is the chat quota's case as much as the live reply's: the

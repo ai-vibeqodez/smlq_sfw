@@ -258,7 +258,8 @@ TEST_CASE("channel_tg: a command published after stop() began never reaches the 
 }
 
 /* A rejected request is attributed to the command that caused it: kind, trace, chat and the core code are in one
-   Error line, and a flood wait is named as such. */
+   Error line, and a flood wait is named as such. A send TDLib refused gets no outcome, so that line is where it is
+   counted: once, as an error — a 429 included, beside its flood wait. */
 TEST_CASE("channel_tg: a rejected sendMessage is logged with its trace, chat and code",
           "[channel_tg][send][log][RULE-CONTENT-06][RULE-RATE-06]") {
     LogCapture logs;
@@ -274,6 +275,7 @@ TEST_CASE("channel_tg: a rejected sendMessage is logged with its trace, chat and
         REQUIRE(line.contains(fmt::format("chat_id={}", kChat)));
         REQUIRE(line.contains("error_code=104 (channel_send_fail)"));
         REQUIRE(line.contains("tdlib code 403 CHAT_WRITE_FORBIDDEN"));
+        REQUIRE(f.telemetry->sent() == std::vector<SendStatus>{SendStatus::error});
     }
     SECTION("a flood wait on a send") {
         f.send_x();
@@ -281,6 +283,8 @@ TEST_CASE("channel_tg: a rejected sendMessage is logged with its trace, chat and
         f.settle();
         REQUIRE(logs.line_containing("sendMessage rejected").contains("error_code=103 (channel_rate_limit)"));
         REQUIRE(logs.line_containing("flood-wait on sendMessage").contains("retry after 7"));
+        REQUIRE(f.telemetry->flood_wait_count() == 1);
+        REQUIRE(f.telemetry->sent() == std::vector<SendStatus>{SendStatus::error});
     }
 }
 

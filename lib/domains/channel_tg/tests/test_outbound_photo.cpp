@@ -278,8 +278,9 @@ TEST_CASE("channel_tg: a photo TDLib refuses, or that fails to send, is one Erro
         f.settle();
         const auto line = refused_line(logs, "error_code=104 (channel_send_fail)");
         CHECK(line.contains("tdlib code 400 Can't find real file path"));
-        /* A request TDLib refused is logged, as a refused text send is: no outcome ever follows it, so no count. */
-        CHECK(f.telemetry->sent().empty());
+        /* A request TDLib refused gets no outcome, so this is its only count: one error, as the failed outcome
+           below is one. */
+        CHECK(f.telemetry->sent() == std::vector<SendStatus>{SendStatus::error});
     }
     SECTION("the send fails on its way") {
         f.td->respond<td_api::sendMessage>(make_photo_message(kChat, -1, kServerTime, std::string{kCaption}));
