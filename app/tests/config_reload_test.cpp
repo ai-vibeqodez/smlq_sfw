@@ -1,6 +1,6 @@
 /** @file config_reload_test.cpp ConfigReloader over a real file and the platform watch: a validated replacement is what
-    the prompt source answers, an invalid one changes nothing, the watcher sees an atomic replace, and no secret value
-    reaches the reload log */
+    the prompt source answers, an invalid one changes nothing, the watcher sees an atomic replace, an edit of every
+    section is named as restart-only, and no secret value reaches the reload log */
 
 #include "config_reload.hpp"
 
@@ -17,6 +17,7 @@
 #include <iterator>
 #include <memory>
 #include <nlohmann/json.hpp>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -115,6 +116,61 @@ public:
 private:
     fs::path file_;
 };
+
+/* `document` with `key` set to `value`, the key created when it is missing: the bounds-safe merge, because an unchecked
+   operator[] is refused in a test as anywhere else. */
+void set_key(nlohmann::json& document, std::string_view key, nlohmann::json value) {
+    document.update(nlohmann::json{{key, std::move(value)}});
+}
+
+/* What one reload between two files answered and wrote. */
+struct ReloadOutcome {
+    core::ReloadResult result;
+    /* What the reloader counted for the attempt. */
+    core::ReloadResult counted;
+    /* The whole log of the run, read once the attempt is over. */
+    std::string text;
+};
+
+/* A run started from the file `before` describes and handed the file `after` describes as the replacement: the same
+   reloader, log and telemetry the cases above build, in one place. The start document must validate — its refusal is
+   the case's own mistake, so the validator's message is the failure. */
+ReloadOutcome reload_between(const nlohmann::json& before, const nlohmann::json& after) {
+    Scratch scratch;
+    scratch.write(before.dump());
+    CaseLog logs(scratch.log);
+    auto telemetry = std::make_shared<RecordingTelemetry>();
+    auto prompt = std::make_shared<app::ConfigPromptSource>(before.at("llm").at("system_prompt").get<std::string>());
+    auto current = core::load_config_file(scratch.config);
+    if (!current) FAIL("the start document must validate: " << current.error().message);
+    app::ConfigReloader reloader(scratch.config, prompt, telemetry, *current);
+
+    scratch.write(after.dump());
+    const auto result = reloader.reload();
+    return {result, telemetry->last.load(), logs.contents()};
+}
+
+/* The records' messages: each line of the log without the four bracketed fields the file pattern writes ahead of its
+   message — timestamp, thread id, level and source (kFilePattern in telemetry/logger.cpp) — because those spell any
+   short number. Nothing else of a record is dropped, so a value inside brackets in the message is still seen; a line
+   that does not open with all four fields continues the message above it and is kept whole. */
+[[nodiscard]] std::string messages(std::string_view text) {
+    const auto without_prefix = [](std::string_view line) -> std::string_view {
+        std::string_view rest = line;
+        for (int field = 0; field < 4; ++field) {
+            const auto close = rest.find("] ");
+            if (!rest.starts_with('[') || close == std::string_view::npos) return line;
+            rest.remove_prefix(close + 2);
+        }
+        return rest;
+    };
+    std::string left;
+    for (const auto line : std::views::split(text, '\n')) {
+        left.append(without_prefix(std::string_view(line.begin(), line.end())));
+        left += '\n';
+    }
+    return left;
+}
 
 } // namespace
 
@@ -215,6 +271,133 @@ TEST_CASE("config_reload: a provider cap change is restart-only with its array",
     CHECK(text.contains("'llm.providers' is restart-only"));
     CHECK_FALSE(text.contains("'daily_token_cap'"));
     CHECK_FALSE(text.contains("'input_cost_micros_per_mtok'"));
+}
+
+/* The sections the diff was written before — MCP, Web, Voice and Presence — and the leaves added to older sections
+   since. An edit of each is restart-only, and the line names the key; a boolean has no value to look for, so the key
+   is what the case asserts. */
+TEST_CASE("config_reload: an mcp.enabled edit is restart-only and names the key", "[app][reload]") {
+    nlohmann::json before = config_with("old persona");
+    set_key(before, "mcp", {{"enabled", true}, {"servers", nlohmann::json::array()}});
+    nlohmann::json after = before;
+    after.at("mcp").at("enabled") = false;
+
+    const auto outcome = reload_between(before, after);
+
+    INFO(outcome.text);
+    REQUIRE(outcome.result == core::ReloadResult::restart_only);
+    CHECK(outcome.text.contains("'mcp.enabled' is restart-only"));
+    CHECK(outcome.counted == core::ReloadResult::restart_only);
+}
+
+/* A feed whose address carries a credential is dropped: one restart-only key, and the address is in no line — the
+   diff compares the list and logs its name. */
+TEST_CASE("config_reload: a dropped feed is restart-only as web.feeds and its address reaches no line",
+          "[app][reload]") {
+    nlohmann::json before = config_with("old persona");
+    set_key(before, "web", {{"feeds", nlohmann::json::array({"https://example.test/f.xml?token=FEED-TOKEN-4b1c"})}});
+    nlohmann::json after = before;
+    after.at("web").at("feeds") = nlohmann::json::array();
+
+    const auto outcome = reload_between(before, after);
+
+    INFO(outcome.text);
+    REQUIRE(outcome.result == core::ReloadResult::restart_only);
+    CHECK(outcome.text.contains("'web.feeds' is restart-only"));
+    CHECK_FALSE(outcome.text.contains("FEED-TOKEN-4b1c"));
+    CHECK(outcome.counted == core::ReloadResult::restart_only);
+}
+
+TEST_CASE("config_reload: a voice.enabled edit is restart-only and names the key", "[app][reload]") {
+    nlohmann::json before = config_with("old persona");
+    set_key(before, "voice", {{"enabled", true}});
+    nlohmann::json after = before;
+    after.at("voice").at("enabled") = false;
+
+    const auto outcome = reload_between(before, after);
+
+    INFO(outcome.text);
+    REQUIRE(outcome.result == core::ReloadResult::restart_only);
+    CHECK(outcome.text.contains("'voice.enabled' is restart-only"));
+    CHECK(outcome.counted == core::ReloadResult::restart_only);
+}
+
+TEST_CASE("config_reload: a presence.defer_replies edit is restart-only and names the key", "[app][reload]") {
+    nlohmann::json before = config_with("old persona");
+    set_key(before, "presence", {{"defer_replies", false}});
+    nlohmann::json after = before;
+    after.at("presence").at("defer_replies") = true;
+
+    const auto outcome = reload_between(before, after);
+
+    INFO(outcome.text);
+    REQUIRE(outcome.result == core::ReloadResult::restart_only);
+    CHECK(outcome.text.contains("'presence.defer_replies' is restart-only"));
+    CHECK(outcome.counted == core::ReloadResult::restart_only);
+}
+
+/* The bound is 1..16 (CONFIGURATION § Keys), so the new value is a number any timestamp also spells: two runs that
+   differ only in it must log the same messages, and a record that carried the value would set them apart. */
+TEST_CASE("config_reload: an llm.tools.max_rounds edit is restart-only and the number reaches no record",
+          "[app][reload]") {
+    nlohmann::json before = config_with("old persona");
+    set_key(before.at("llm"), "tools", {{"max_rounds", 4}});
+    nlohmann::json nine = before;
+    nine.at("llm").at("tools").at("max_rounds") = 9;
+    nlohmann::json twelve = before;
+    twelve.at("llm").at("tools").at("max_rounds") = 12;
+
+    const auto outcome = reload_between(before, nine);
+    const auto other = reload_between(before, twelve);
+
+    INFO(outcome.text);
+    REQUIRE(outcome.result == core::ReloadResult::restart_only);
+    CHECK(outcome.text.contains("'llm.tools.max_rounds' is restart-only"));
+    CHECK(messages(outcome.text) == messages(other.text));
+    CHECK(outcome.counted == core::ReloadResult::restart_only);
+}
+
+/* The bound is 1..600, so the same two runs: the number is in no message either of them wrote. */
+TEST_CASE("config_reload: an image.submit_timeout_sec edit is restart-only and the number reaches no record",
+          "[app][reload]") {
+    nlohmann::json before = config_with("old persona");
+    set_key(before, "image", {{"submit_timeout_sec", 30}});
+    nlohmann::json raised = before;
+    raised.at("image").at("submit_timeout_sec") = 234;
+    nlohmann::json highest = before;
+    highest.at("image").at("submit_timeout_sec") = 600;
+
+    const auto outcome = reload_between(before, raised);
+    const auto other = reload_between(before, highest);
+
+    INFO(outcome.text);
+    REQUIRE(outcome.result == core::ReloadResult::restart_only);
+    CHECK(outcome.text.contains("'image.submit_timeout_sec' is restart-only"));
+    CHECK(messages(outcome.text) == messages(other.text));
+    CHECK(outcome.counted == core::ReloadResult::restart_only);
+}
+
+/* An MCP server's headers hold secrets, so the servers compare as one key — `llm.providers`' shape — and never by
+   entry or by field: a changed header value is a change of `mcp.servers`, and neither secret is in a line. */
+TEST_CASE("config_reload: a changed MCP server header is restart-only with its array and no secret reaches a line",
+          "[app][reload]") {
+    const nlohmann::json server = {{"name", "srv"},
+                                   {"transport", "http"},
+                                   {"endpoint", "http://127.0.0.1:9/mcp"},
+                                   {"headers", {{"Authorization", "Bearer MCP-HEADER-SECRET-9f2e"}}}};
+    nlohmann::json before = config_with("old persona");
+    set_key(before, "mcp", {{"enabled", true}, {"servers", nlohmann::json::array({server})}});
+    nlohmann::json after = before;
+    after.at("mcp").at("servers").at(0).at("headers").at("Authorization") = "Bearer MCP-HEADER-SECRET-7c3d";
+
+    const auto outcome = reload_between(before, after);
+
+    INFO(outcome.text);
+    REQUIRE(outcome.result == core::ReloadResult::restart_only);
+    CHECK(outcome.text.contains("'mcp.servers' is restart-only"));
+    CHECK_FALSE(outcome.text.contains("MCP-HEADER-SECRET-9f2e"));
+    CHECK_FALSE(outcome.text.contains("MCP-HEADER-SECRET-7c3d"));
+    CHECK(outcome.counted == core::ReloadResult::restart_only);
 }
 
 /* The second reloadable key: the level reaches the running logger through its one setter, so what is below it is

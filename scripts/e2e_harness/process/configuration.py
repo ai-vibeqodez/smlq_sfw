@@ -220,9 +220,10 @@ def _wait_reply_count(sandbox: support.Sandbox, count: int, timeout: float = 20.
     support.wait_until(lambda: len(sandbox.replies()) >= count, timeout, f"{count} replies")
 
 
-def _wait_result(sandbox: support.Sandbox, expected: str, timeout: float = 15.0) -> None:
-    support.wait_until(lambda: metric(sandbox, "config_reload_total", f'{{result="{expected}"}}') >= 1, timeout,
-                       f"config_reload_total{{result=\"{expected}\"}}")
+def _wait_result(sandbox: support.Sandbox, expected: str, timeout: float = 15.0, count: int = 1) -> None:
+    support.wait_until(
+        lambda: metric(sandbox, "config_reload_total", f'{{result="{expected}"}}') >= count, timeout,
+        f"config_reload_total{{result=\"{expected}\"}} >= {count}")
 
 
 def _system_prompts(sandbox: support.Sandbox) -> list[str]:
@@ -296,8 +297,17 @@ def config_10_restart_only(sandbox: support.Sandbox) -> None:
     _wait_reply_count(sandbox, 2)
     models = [json.loads(request["request"]["body"])["model"] for request in reply_attempts()]
     assert models[0] == "m1" and models[1] == "m1", models
+    # A section the diff once omitted: the edit is named as restart-only, where it used to count as no change at all.
+    _edit_config(sandbox, lambda d: d["mcp"].__setitem__("enabled", True))
+    _wait_result(sandbox, "restart_only", count=2)
+    wait_log(sandbox, "'mcp.enabled' is restart-only")
     _edit_config(sandbox, lambda d: None)
     _wait_result(sandbox, "unchanged")
+    log = sandbox.log_text()
+    assert log.count("'llm.providers' is restart-only") == 1
+    assert log.count("'mcp.enabled' is restart-only") == 1
+    assert "[error]" not in log
+    assert metric(sandbox, "config_reload_total", '{result="restart_only"}') == 2
     assert metric(sandbox, "config_reload_total", '{result="applied"}') == 0
 
 

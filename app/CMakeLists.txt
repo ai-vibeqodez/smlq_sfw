@@ -3,6 +3,7 @@
 add_library(${PROJECT_NAME}_app STATIC
     src/app.cpp
     src/cli.cpp
+    src/config_diff.cpp
     src/config_loader.cpp
     src/config_reload.cpp
     src/eval_channel.cpp
@@ -71,6 +72,7 @@ if(BUILD_TESTING)
     add_executable(${PROJECT_NAME}_app_tests
         tests/app_test.cpp
         tests/cli_test.cpp
+        tests/config_diff_test.cpp
         tests/config_loader_test.cpp
         tests/config_reload_test.cpp
         tests/runtime_shutdown_test.cpp
