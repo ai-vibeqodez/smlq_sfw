@@ -1,8 +1,12 @@
 /** @file mcp_stdio_test.cpp The stdio transport against the scripted child: the JSON-RPC conversation over its pipes,
-    the line framing, the deadlines, the crash and its one-minute restart window, a command that cannot be started, the
-    disabled client, the telemetry by transport and the shutdown that terminates every child */
+    the line framing, the deadlines, the late answers to stalled requests, the crash and its one-minute restart window, a
+    command that cannot be started, the disabled client, the telemetry by transport, a hung server that delays nobody
+    else's request and the shutdown that terminates every child */
 
 #include "stdio_fake.hpp"
+
+#include "json_rpc/codec.hpp"
+#include "stdio/stdio_transport.hpp"
 
 #include "telemetry/logger.hpp"
 
@@ -10,11 +14,14 @@
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 namespace core = aw::smlq_sfw::core;
@@ -28,6 +35,18 @@ void answer_normally(testing::FakeFactory& factory) {
     factory.set_setup([](testing::FakeChild& child) {
         child.set_handler([](std::string_view line) { return testing::standard_answers(nlohmann::json::parse(line)); });
     });
+}
+
+/* Blocks until `ready` holds or `bound` passed, asking once a millisecond: a wait on another thread's work, so that
+   what is bounded afterwards is what the product promises. */
+template <typename Ready>
+[[nodiscard]] bool wait_for(std::chrono::milliseconds bound, Ready ready) {
+    const auto deadline = std::chrono::steady_clock::now() + bound;
+    while (!ready()) {
+        if (std::chrono::steady_clock::now() >= deadline) return false;
+        std::this_thread::sleep_for(std::chrono::milliseconds{1});
+    }
+    return true;
 }
 
 } // namespace
@@ -159,6 +178,82 @@ TEST_CASE("mcp: a stdio request past its deadline is timed out and the next one 
     REQUIRE(rig.factory.child(0)->written().size() == 10);
 }
 
+/* Ids rise from the client's one counter and a transport serves one request at a time, so a response id below the
+   pending request's is the late answer to a request that already timed out. */
+TEST_CASE(
+    "mcp: a late stdio answer is told by its id: older is stale, the same is the answer, newer is a protocol error",
+    "[mcp][stdio]") {
+    /* Older: stale, and the transport drops it. */
+    REQUIRE(mcp::is_stale_response(6, 7));
+    /* The same: the answer the request waits for. */
+    REQUIRE_FALSE(mcp::is_stale_response(7, 7));
+    /* Newer: no request of this transport carries it, so the transport hands it over and the codec refuses it. */
+    REQUIRE_FALSE(mcp::is_stale_response(8, 7));
+    const auto refused = mcp::parse_json_result(R"({"jsonrpc":"2.0","id":8,"result":{}})", 7);
+    REQUIRE_FALSE(refused);
+    REQUIRE(refused.error().code == core::ErrorCode::mcp_protocol_error);
+    REQUIRE(refused.error().message == "the answer's id is not the request's");
+}
+
+TEST_CASE("mcp: late answers to stalled stdio requests are ignored while idle and while a newer request waits",
+          "[mcp][stdio]") {
+    testing::StdioRig rig(testing::stdio_server(), true, std::chrono::milliseconds{100});
+
+    /* The first three initialize requests are never answered in time; from then on the child answers every request
+       with those three late answers first and its own last. */
+    std::vector<std::string> late;
+    int stalls = 3;
+    rig.factory.set_setup([&late, &stalls](testing::FakeChild& child) {
+        child.set_handler([&late, &stalls](std::string_view line) {
+            auto request = nlohmann::json::parse(line);
+            testing::Output output;
+            if (stalls > 0 && request.at("method") == "initialize") {
+                --stalls;
+                late.push_back(testing::standard_answers(request).at(0));
+                return output;
+            }
+            output.insert(output.end(), late.begin(), late.end());
+            auto own = testing::standard_answers(request);
+            output.insert(output.end(), own.begin(), own.end());
+            return output;
+        });
+    });
+
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        const auto timed_out = rig.list();
+        REQUIRE_FALSE(timed_out);
+        REQUIRE(timed_out.error().code == core::ErrorCode::mcp_unavailable);
+        REQUIRE(timed_out.error().message == "the server did not answer before the deadline");
+    }
+    REQUIRE(late.size() == 3);
+    REQUIRE(rig.factory.spawns() == 1);
+
+    /* While no request waits, the late answers are pushed for the reader to take. Which check drops them is not fixed:
+       the idle one when the reader has dealt with them before the next request, else the pending request's stale-id
+       predicate, on a slow machine. The outcome is the same either way, and what follows does not depend on it. */
+    const auto child = rig.factory.child(0);
+    std::string pushed;
+    for (const auto& answer : late)
+        pushed += answer;
+    child->push_stdout(pushed);
+    REQUIRE(child->wait_stdout_taken(std::chrono::milliseconds{1000}));
+
+    /* While a newer request waits, the same three lines come again before its own answer: all ignored, and the newer
+       request still receives its own answer. */
+    const auto listed = rig.list();
+    REQUIRE(listed);
+    REQUIRE(listed->size() == 1);
+    REQUIRE(listed->at(0).name == "run");
+
+    /* A following request succeeds on the same child. */
+    const auto called = rig.call();
+    REQUIRE(called);
+    REQUIRE(called->content == "ok");
+    REQUIRE(rig.factory.spawns() == 1);
+    /* Three stalled initialize lines, then initialize, initialized and tools/list, then tools/call. */
+    REQUIRE(child->written().size() == 7);
+}
+
 TEST_CASE("mcp: a stdio child that ends is mcp_unavailable and restarts at most once a minute", "[mcp][stdio]") {
     testing::LogCapture logs;
     testing::StdioRig rig;
@@ -269,4 +364,60 @@ TEST_CASE("mcp: stopping the client terminates and reaps every stdio child", "[m
     client->stop();
     REQUIRE(factory.child(0)->terminate_calls() == 1);
     REQUIRE(factory.child(1)->terminate_calls() == 1);
+}
+
+/* Every server's requests ran on the client's one thread, so a server that never answered held another server's tool
+   call behind it until its own timeout had passed. Each server's requests now have a thread of their own. */
+TEST_CASE("mcp: a hung stdio server does not delay another server's tool call", "[mcp][stdio]") {
+    /* Server `a` never answers: its child is the first spawned, because its list is the first request. Server `b` is
+       the small well-behaved one. The deadlines here are the transport's, on the real steady clock: the rig's
+       ManualClock drives only the restart window. */
+    std::size_t spawns = 0;
+    testing::StdioRig rig({testing::stdio_server("b"), testing::stdio_server("a")}, true,
+                          std::chrono::milliseconds{1000});
+    rig.factory.set_setup([&spawns](testing::FakeChild& child) {
+        if (spawns++ == 0) return;
+        child.set_handler([](std::string_view line) { return testing::standard_answers(nlohmann::json::parse(line)); });
+    });
+
+    std::atomic<bool> a_done{false};
+    /* An expected holds its value by default, a successful empty list, which a's failure cannot be mistaken for. */
+    std::expected<std::vector<core::McpToolSpec>, core::Error> a_listed;
+    std::jthread a_thread{[&] {
+        a_listed = rig.list("a");
+        a_done = true;
+    }};
+    /* a's list is in flight once its child has the initialize line. */
+    REQUIRE(wait_for(std::chrono::seconds{10},
+                     [&] { return rig.factory.spawns() == 1 && !rig.factory.child(0)->written().empty(); }));
+
+    /* b's call is answered while a's list still waits: a has a second, b needs milliseconds. */
+    const auto started = std::chrono::steady_clock::now();
+    const auto called = rig.call("b");
+    const auto elapsed = std::chrono::steady_clock::now() - started;
+    REQUIRE(called);
+    REQUIRE(called->content == "ok");
+    REQUIRE(elapsed < std::chrono::milliseconds{500});
+    REQUIRE_FALSE(a_done.load());
+
+    a_thread.join();
+    REQUIRE_FALSE(a_listed.has_value());
+    REQUIRE(a_listed.error().code == core::ErrorCode::mcp_unavailable);
+    REQUIRE(a_listed.error().message == "the server did not answer before the deadline");
+
+    /* Every request the two children saw carries an id of its own: the counter is shared by the request threads. */
+    REQUIRE(rig.factory.spawns() == 2);
+    std::vector<std::int64_t> ids;
+    for (std::size_t index = 0; index < 2; ++index) {
+        for (const auto& line : rig.factory.child(index)->written()) {
+            const auto request = nlohmann::json::parse(line);
+            if (request.contains("id")) ids.push_back(request.at("id").get<std::int64_t>());
+        }
+    }
+    /* a's initialize, then b's initialize and tools/call; the initialized notification carries no id. */
+    REQUIRE(ids.size() == 3);
+    for (std::size_t i = 0; i < ids.size(); ++i) {
+        for (std::size_t j = i + 1; j < ids.size(); ++j)
+            REQUIRE(ids.at(i) != ids.at(j));
+    }
 }

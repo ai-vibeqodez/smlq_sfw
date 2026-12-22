@@ -68,7 +68,7 @@ http ───────> core, telemetry, libcurl                     the blo
 tools ───────> core, telemetry                               implements core::IToolExecutor: the seven read, note and reaction tools, take_photo, record_audio and the MCP provider's refreshed catalog
 storage ─────> core, telemetry, platform, sha256             implements core::IMemoryStore over SQLite
 web ─────────> core, telemetry, http, build_info              the web source: one allowlisted HTTPS address to bounded, sanitized documents
-mcp ─────────> core, telemetry, http, platform, build_info   the MCP client: JSON-RPC 2.0 over the shared transport or a child process, its own worker thread
+mcp ─────────> core, telemetry, http, platform, build_info   the MCP client: JSON-RPC 2.0 over the shared transport or a child process, one request thread per server
 telemetry ───> core, platform                                implements core::ITelemetry
 platform ────> nothing                                       links no domain and no library
 qr ───────────> nothing (fmt only)                             a leaf: any layer may link it, it links none

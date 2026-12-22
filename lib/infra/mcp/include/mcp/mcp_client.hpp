@@ -1,15 +1,17 @@
 /** @file mcp_client.hpp McpClient — core::IMcpClient over the shared HTTP transport or a child process: JSON-RPC 2.0
-    initialize, tools/list and tools/call, one worker thread */
+    initialize, tools/list and tools/call, one request thread per configured server */
 
 #ifndef INFRA_MCP_MCP_CLIENT_HPP
 #define INFRA_MCP_MCP_CLIENT_HPP
 
 /* The MCP phase's adapter (docs/DOMAIN_BOUNDARIES.md § The tool contract crosses as a query): each configured
    server's JSON-RPC sequence — initialize, notifications/initialized, then tools/list or tools/call — over the
-   blocking call of infra/http or an HTTP/SSE body, or over a child process's pipes (the stdio transport). One worker
-   thread serializes every exchange, so a list and a call never interleave. A server that cannot be reached is one
-   Warn and a failed answer: nothing fails the process, the channel or a reply. No header value, env value, argument
-   or result is ever logged, put in an Error message or made a metric label. */
+   blocking call of infra/http or an HTTP/SSE body, or over a child process's pipes (the stdio transport). One request
+   thread per configured server serializes that server's exchanges, so its list and its call never interleave, while
+   different servers proceed together: a server that hangs holds up only its own requests. A disabled client and a name
+   no configuration carries are refused before any request thread is asked. A server that cannot be reached is one Warn
+   and a failed answer: nothing fails the process, the channel or a reply. No header value, env value, argument or
+   result is ever logged, put in an Error message or made a metric label. */
 
 #include "core/mcp/mcp.hpp"
 #include "core/telemetry/itelemetry.hpp"
@@ -57,8 +59,9 @@ public:
     /* The steady clock the call latency is measured on; the composition root passes the real one. */
     using steady_clock_fn = std::function<std::chrono::steady_clock::time_point()>;
 
-    /* `transport` is used from the client's own worker thread only. A configured server's headers are copied into the
-       client and wiped by its destructor, as the configuration's own copy is wiped by app::wipe_config_secrets. */
+    /* `transport` is used from the client's own request threads only, one per configured server, and keeps its state
+       per call. A configured server's headers are copied into the client and wiped by its destructor, as the
+       configuration's own copy is wiped by app::wipe_config_secrets. */
     McpClient(std::shared_ptr<http::IHttpTransport> transport, McpClientOptions options,
               std::shared_ptr<core::ITelemetry> telemetry, steady_clock_fn clock);
     ~McpClient() override;
@@ -75,9 +78,9 @@ public:
     [[nodiscard]] aw::tpl::threading::tasks::Task<std::expected<core::McpToolResult, core::Error>>
     call_tool(std::string server, std::string tool, std::string arguments_json) override;
 
-    /* Ends every child the client started and joins its worker, idempotent: the app calls it once Brain's lane has
-       stopped, so no tool call is in flight and no child outlives the run. The configured header and env copies are
-       wiped here. */
+    /* Ends every child the client started and joins its request threads, idempotent: the app calls it once Brain's
+       lane has stopped, so no tool call is in flight and no child outlives the run. The configured header and env
+       copies are wiped here. */
     void stop();
 
 private:

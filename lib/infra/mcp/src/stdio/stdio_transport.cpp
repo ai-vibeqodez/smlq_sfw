@@ -20,7 +20,6 @@
 #include <string_view>
 #include <system_error>
 #include <thread>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -62,6 +61,10 @@ constexpr std::size_t kReadBuffer = 4096;
 
 } // namespace
 
+bool is_stale_response(std::int64_t response_id, std::int64_t pending_id) {
+    return response_id < pending_id;
+}
+
 struct StdioTransport::Impl {
     struct Pending {
         bool active = false;
@@ -95,7 +98,6 @@ struct StdioTransport::Impl {
     bool has_started = false;
     std::chrono::steady_clock::time_point last_start;
     Pending pending;
-    std::unordered_set<std::int64_t> abandoned;
 
     /* Reports `error` to the one request waiting for an answer, if any. */
     void fail_pending(core::Error error) {
@@ -108,8 +110,9 @@ struct StdioTransport::Impl {
         answered_cv.notify_all();
     }
 
-    /* One complete line from the child: a response answers the waiting request; a notification or a server request is
-       ignored; a line that is not a JSON object is a protocol failure for the request that waits. */
+    /* One complete line from the child: a response answers the waiting request, unless it is the late answer to an
+       older one; a notification or a server request is ignored; a line that is not a JSON object is a protocol failure
+       for the request that waits. */
     void deliver_line(std::string_view line) {
         if (line.empty()) return;
         auto doc = nlohmann::json::parse(line, nullptr, /*allow_exceptions=*/false);
@@ -128,13 +131,8 @@ struct StdioTransport::Impl {
         {
             std::scoped_lock lock(mutex);
             if (!pending.active || pending.answered) return;
-            if (id.has_value() && *id != pending.id) {
-                /* The late answer to a request that already timed out belongs to nobody. */
-                if (const auto stale = abandoned.find(*id); stale != abandoned.end()) {
-                    abandoned.erase(stale);
-                    return;
-                }
-            }
+            /* The late answer to a request that already timed out belongs to nobody. */
+            if (id.has_value() && is_stale_response(*id, pending.id)) return;
             pending.line = std::string{line};
             pending.answered = true;
         }
@@ -191,7 +189,7 @@ struct StdioTransport::Impl {
     }
 
     /* Starts a child when none is alive and the restart window allows it; null when the launch failed or the window
-       has not passed. Called from the client's worker only. */
+       has not passed. Called from this server's request thread only. */
     platform::ChildProcess* ensure_child() {
         std::unique_ptr<platform::ChildProcess> previous;
         std::thread previous_reader;
@@ -283,10 +281,7 @@ struct StdioTransport::Impl {
         if (was_stopping && !answered) {
             return std::unexpected(unavailable("the MCP client is stopping"));
         }
-        if (!answered) {
-            abandoned.insert(id);
-            return std::unexpected(timed_out());
-        }
+        if (!answered) return std::unexpected(timed_out());
         if (done.error.has_value()) return std::unexpected(std::move(*done.error));
         return parse_json_result(done.line, id);
     }

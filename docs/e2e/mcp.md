@@ -7,6 +7,7 @@ and the rule in [RULE-ACCESS-10](../DOMAIN_RULES.md#access--who-may-interact).
 
 **Sources:** [CONFIGURATION § Keys](../CONFIGURATION.md#keys),
 [RUNTIME § Health endpoint](../RUNTIME.md#health-endpoint),
+[EVENT_FLOW § 3. The intake turns a request into a turn](../EVENT_FLOW.md#3-the-intake-turns-a-request-into-a-turn),
 [RULE-ACCESS-10](../DOMAIN_RULES.md#access--who-may-interact),
 [DOMAIN_BOUNDARIES § The tool contract crosses as a query](../DOMAIN_BOUNDARIES.md#the-tool-contract-crosses-as-a-query).
 
@@ -37,3 +38,21 @@ and the rule in [RULE-ACCESS-10](../DOMAIN_RULES.md#access--who-may-interact).
   - log: the server's name appears only as a log field, and no argument, result, header or env value is logged
 - **Auto-blocked:** the harness has no scripted MCP server and no live tool-calling model server; both are supplied by
   the operator for this case.
+
+### E2E-MCP-03 — A hung server does not delay another server's call
+- **Tag:** [manual-live] · drive=telegram-live · source:
+  [EVENT_FLOW § 3. The intake turns a request into a turn](../EVENT_FLOW.md#3-the-intake-turns-a-request-into-a-turn),
+  [RULE-ACCESS-10](../DOMAIN_RULES.md#access--who-may-interact), [RUNTIME § Health endpoint](../RUNTIME.md#health-endpoint)
+- **Setup:** two servers under `mcp.servers`: `hung` (`stdio`), a program that starts and never answers a request, and
+  `up` (HTTP or stdio) with one text tool that the first refresh has listed; a live model server that may ask for
+  tools; a fresh DB
+- **Action:** the husband sends a message that asks for `up`'s tool while `hung` is being listed again, in the seconds
+  after one of its minute marks
+- **Assert:**
+  - reply: one outbound message with the answer `up`'s tool returned
+  - metrics: `mcp_tool_calls_total{status="ok"} += 1`; `mcp_servers_total{status="failed",transport="stdio"} == 1`
+  - log: one `Warn` line `mcp: server=hung code=mcp_unavailable`, and no line carries an argument, a result, a header
+    or an env value
+- **Auto-blocked:** the double has no tool-call scenario ([Model reply § Notes](llm-reply.md#notes)) and the harness
+  has no scripted MCP server; the operator supplies a hung server, a live one and a live tool-calling model server
+  for this case.

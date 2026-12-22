@@ -1,6 +1,6 @@
-/** @file mcp_client.cpp The client on its worker thread: the initialize handshake once per server, tools/list with the
-    revision it bumps, tools/call with the server's deadline, the state the telemetry gauge reads and one Warn naming a
-    server that failed — never a header, an argument or a result */
+/** @file mcp_client.cpp The client on its request threads, one per configured server: the initialize handshake once per
+    server, tools/list with the revision it bumps, tools/call with the server's deadline, the state the telemetry gauge
+    reads and one Warn naming a server that failed — never a header, an argument or a result */
 
 #include "mcp/mcp_client.hpp"
 
@@ -18,6 +18,7 @@
 #include <fmt/core.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -75,9 +76,11 @@ struct McpClient::Impl {
           telemetry(std::move(telemetry_in)),
           clock(std::move(clock_in)),
           states(options.servers.size()) {
-        /* One transport per configured server: an HTTP exchange over the shared transport, or a child process of its
-           own. Only an HTTP server needs the shared transport, so a stdio-only client may hold none. */
+        /* One transport and one request thread per configured server: an HTTP exchange over the shared transport, or a
+           child process of its own. Only an HTTP server needs the shared transport, so a stdio-only client may hold
+           none. Each server's requests queue on its own thread, so a server that hangs holds up nobody else's. */
         transports.reserve(options.servers.size());
+        workers.reserve(options.servers.size());
         for (const auto& server : options.servers) {
             if (server.transport == core::McpTransport::stdio) {
                 transports.push_back(std::make_unique<StdioTransport>(
@@ -85,6 +88,7 @@ struct McpClient::Impl {
             } else {
                 transports.push_back(std::make_unique<HttpServerTransport>(server, *transport, options.max_body_bytes));
             }
+            workers.push_back(std::make_unique<http::HttpWorker>(1));
         }
         /* An enabled server has not connected yet, which is `failed` until the first successful initialize; a
            disabled client's servers are `disabled` and nothing will ask them. */
@@ -99,12 +103,51 @@ struct McpClient::Impl {
     std::shared_ptr<core::ITelemetry> telemetry;
     http::steady_clock_fn clock;
     mutable std::mutex mutex;
-    std::int64_t next_id = 1;
+    /* Relaxed on purpose: an id is a number nothing else is ordered through, so the counter needs no edge with the
+       state `mutex` guards. It is one counter for every request thread, so no two requests ever share an id. */
+    std::atomic<std::int64_t> next_id{1};
     std::vector<ServerState> states;
     std::vector<std::unique_ptr<ServerTransport>> transports;
-    /* Declared last: its destructor joins the thread, so a request still running finishes before anything it reads
-       is destroyed. */
-    http::HttpWorker worker{1};
+    /* Declared last: each one's destructor joins its thread, so a request still running finishes before anything it
+       reads is destroyed. */
+    std::vector<std::unique_ptr<http::HttpWorker>> workers;
+
+    [[nodiscard]] std::int64_t take_id() { return next_id.fetch_add(1, std::memory_order::relaxed); }
+
+    /* The thread a request to the server at `index` runs on: that server's own, so the request waits only behind the
+       ones to the same server. */
+    [[nodiscard]] http::HttpWorker& worker_for(std::size_t index) { return *workers.at(index); }
+
+    /* What a list to the server named `name` is admitted to, answered before any request thread is asked: that
+       server's index, or the refusal. A disabled client and a name no configuration carries touch no server, so
+       nothing is posted for them, they wait behind nobody, and a client with no servers needs no thread to refuse. */
+    [[nodiscard]] std::expected<std::size_t, core::Error> admit_list(const std::string& name) const {
+        if (!options.enabled) {
+            tel::Warn("mcp: server={} code={}: MCP is disabled", name, code_name(core::ErrorCode::mcp_unavailable));
+            return std::unexpected(core::Error{core::ErrorCode::mcp_unavailable, "MCP is disabled"});
+        }
+        const auto index = find_server(name);
+        if (!index) {
+            tel::Warn("mcp: server={} code={}: no such configured server", name,
+                      code_name(core::ErrorCode::mcp_unavailable));
+            return std::unexpected(
+                core::Error{core::ErrorCode::mcp_unavailable, "no configured MCP server has that name"});
+        }
+        return *index;
+    }
+
+    /* The same for a call, whose refusal also counts in the call metric. */
+    [[nodiscard]] std::expected<std::size_t, core::Error> admit_call(const std::string& name,
+                                                                     const std::string& tool) const {
+        if (!options.enabled)
+            return std::unexpected(refused(name, tool, core::ErrorCode::mcp_unavailable, "MCP is disabled"));
+        const auto index = find_server(name);
+        if (!index) {
+            return std::unexpected(
+                refused(name, tool, core::ErrorCode::mcp_unavailable, "no configured MCP server has that name"));
+        }
+        return *index;
+    }
 
     /* The count of configured servers in one state per transport, reported after every change. Called with the
        mutex held (or from the constructor). */
@@ -154,7 +197,7 @@ struct McpClient::Impl {
             nlohmann::json{{"protocolVersion", std::string{kProtocolVersion}},
                            {"capabilities", nlohmann::json::object()},
                            {"clientInfo", {{"name", std::string{kClientName}}, {"version", build::kVersion}}}};
-        auto initialized = transports.at(index)->request(next_id++, "initialize", params, options.list_timeout);
+        auto initialized = transports.at(index)->request(take_id(), "initialize", params, options.list_timeout);
         if (!initialized) return std::unexpected(list_failure(index, initialized.error()));
         auto notified = transports.at(index)->notify("notifications/initialized", options.list_timeout);
         if (!notified) return std::unexpected(list_failure(index, notified.error()));
@@ -167,27 +210,18 @@ struct McpClient::Impl {
         return {};
     }
 
-    [[nodiscard]] std::expected<std::vector<core::McpToolSpec>, core::Error> list_tools_now(const std::string& name) {
-        if (!options.enabled) {
-            tel::Warn("mcp: server={} code={}: MCP is disabled", name, code_name(core::ErrorCode::mcp_unavailable));
-            return std::unexpected(core::Error{core::ErrorCode::mcp_unavailable, "MCP is disabled"});
-        }
-        const auto index = find_server(name);
-        if (!index) {
-            tel::Warn("mcp: server={} code={}: no such configured server", name,
-                      code_name(core::ErrorCode::mcp_unavailable));
-            return std::unexpected(
-                core::Error{core::ErrorCode::mcp_unavailable, "no configured MCP server has that name"});
-        }
-        if (auto ready = ensure_initialized(*index); !ready) return std::unexpected(std::move(ready.error()));
+    /* One server's list, on its request thread: the server is admitted, so its handshake is made and its tools are
+       read. */
+    [[nodiscard]] std::expected<std::vector<core::McpToolSpec>, core::Error> list_tools_now(std::size_t index) {
+        if (auto ready = ensure_initialized(index); !ready) return std::unexpected(std::move(ready.error()));
         auto result =
-            transports.at(*index)->request(next_id++, "tools/list", nlohmann::json::object(), options.list_timeout);
-        if (!result) return std::unexpected(list_failure(*index, result.error()));
+            transports.at(index)->request(take_id(), "tools/list", nlohmann::json::object(), options.list_timeout);
+        if (!result) return std::unexpected(list_failure(index, result.error()));
         auto specs = parse_tool_list(*result);
-        if (!specs) return std::unexpected(list_failure(*index, specs.error()));
+        if (!specs) return std::unexpected(list_failure(index, specs.error()));
         {
             std::scoped_lock lock(mutex);
-            auto& state = states.at(*index);
+            auto& state = states.at(index);
             const bool changed = !state.has_listed || !same_tools(state.tools, *specs);
             state.tools = *specs;
             state.has_listed = true;
@@ -211,16 +245,12 @@ struct McpClient::Impl {
         return core::Error{code, std::string{why}};
     }
 
-    [[nodiscard]] std::expected<core::McpToolResult, core::Error>
-    call_tool_now(const std::string& name, const std::string& tool, const std::string& arguments_json) {
-        if (!options.enabled)
-            return std::unexpected(refused(name, tool, core::ErrorCode::mcp_unavailable, "MCP is disabled"));
-        const auto index = find_server(name);
-        if (!index) {
-            return std::unexpected(
-                refused(name, tool, core::ErrorCode::mcp_unavailable, "no configured MCP server has that name"));
-        }
-        if (auto ready = ensure_initialized(*index); !ready) {
+    /* One server's call, on its request thread; `name` is that server's, for the records. */
+    [[nodiscard]] std::expected<core::McpToolResult, core::Error> call_tool_now(std::size_t index,
+                                                                                const std::string& name,
+                                                                                const std::string& tool,
+                                                                                const std::string& arguments_json) {
+        if (auto ready = ensure_initialized(index); !ready) {
             telemetry->mcp_tool_call(core::mcp_call_status(ready.error().code));
             return std::unexpected(std::move(ready.error()));
         }
@@ -231,7 +261,7 @@ struct McpClient::Impl {
         bool known = true;
         {
             std::scoped_lock lock(mutex);
-            const auto& state = states.at(*index);
+            const auto& state = states.at(index);
             if (state.has_listed) {
                 known = std::ranges::any_of(state.tools,
                                             [&tool](const core::McpToolSpec& spec) { return spec.name == tool; });
@@ -246,18 +276,18 @@ struct McpClient::Impl {
             return std::unexpected(refused(name, tool, core::ErrorCode::tool_arguments_invalid,
                                            "the tool arguments are not a JSON object"));
         }
-        const auto& server = options.servers.at(*index);
+        const auto& server = options.servers.at(index);
         const auto params = nlohmann::json{{"name", tool}, {"arguments", arguments}};
         const auto started = clock();
-        auto result = transports.at(*index)->request(next_id++, "tools/call", params, server.call_timeout);
+        auto result = transports.at(index)->request(take_id(), "tools/call", params, server.call_timeout);
         const auto elapsed = std::chrono::duration<double>(clock() - started);
         if (!result) {
             {
                 /* A call the transport could not answer leaves the server failed; the next call re-initializes, so
                    a stdio child that ended and is started again gets a fresh handshake. */
                 std::scoped_lock lock(mutex);
-                states.at(*index).state = core::McpServerState::failed;
-                states.at(*index).initialized = false;
+                states.at(index).state = core::McpServerState::failed;
+                states.at(index).initialized = false;
                 report_states();
             }
             telemetry->observe_mcp_tool_latency(elapsed);
@@ -291,10 +321,12 @@ McpClient::~McpClient() {
 }
 
 void McpClient::stop() {
-    /* The worker joins first: a request still running reads the configured headers or the child that is stopped
-       below. Each transport then terminates and reaps what it owns within its own bound, and the client's copies of
-       every secret are wiped. */
-    impl_->worker.stop();
+    /* The request threads join first: a request still running reads the configured headers or the child that is
+       stopped below, and each thread drains only its own server's queue, so the wait is as long as the slowest
+       server's, not the sum of them. Each transport then terminates and reaps what it owns within its own bound, and
+       the client's copies of every secret are wiped. */
+    for (auto& worker : impl_->workers)
+        worker->stop();
     for (auto& transport : impl_->transports)
         transport->stop();
     for (auto& server : impl_->options.servers) {
@@ -319,16 +351,22 @@ std::vector<core::McpServerStatus> McpClient::servers() const {
 
 aw::tpl::threading::tasks::Task<std::expected<std::vector<core::McpToolSpec>, core::Error>>
 McpClient::list_tools(std::string server) {
-    co_return co_await impl_->worker.run(
-        [this, server = std::move(server)]() { return impl_->list_tools_now(server); });
+    /* The admission runs before any request thread is asked, so a refusal waits behind nobody. */
+    auto admitted = impl_->admit_list(server);
+    if (!admitted) co_return std::unexpected(std::move(admitted.error()));
+    co_return co_await impl_->worker_for(*admitted).run(
+        [this, index = *admitted]() { return impl_->list_tools_now(index); });
 }
 
 aw::tpl::threading::tasks::Task<std::expected<core::McpToolResult, core::Error>>
 McpClient::call_tool(std::string server, std::string tool, std::string arguments_json) {
-    co_return co_await impl_->worker.run(
-        [this, server = std::move(server), tool = std::move(tool), arguments_json = std::move(arguments_json)]() {
-            return impl_->call_tool_now(server, tool, arguments_json);
-        });
+    auto admitted = impl_->admit_call(server, tool);
+    if (!admitted) co_return std::unexpected(std::move(admitted.error()));
+    co_return co_await impl_->worker_for(*admitted).run([this, index = *admitted, server = std::move(server),
+                                                         tool = std::move(tool),
+                                                         arguments_json = std::move(arguments_json)]() {
+        return impl_->call_tool_now(index, server, tool, arguments_json);
+    });
 }
 
 } // namespace aw::smlq_sfw::infra::mcp

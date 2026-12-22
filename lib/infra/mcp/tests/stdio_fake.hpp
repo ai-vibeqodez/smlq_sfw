@@ -97,6 +97,13 @@ public:
         }
         cv_.notify_all();
     }
+    /* Blocks until the client's reader has taken every byte pushed so far, or `timeout` passed. That is all it
+       observes: the lines are out of the child's buffer, not yet dealt with by the transport, so a test cannot say
+       which of its checks meets them. */
+    [[nodiscard]] bool wait_stdout_taken(std::chrono::milliseconds timeout) {
+        std::unique_lock lock(mutex_);
+        return cv_.wait_for(lock, timeout, [this] { return stdout_.empty(); });
+    }
     void close_stdout() {
         {
             std::scoped_lock lock(mutex_);
@@ -150,6 +157,8 @@ public:
         const auto take = std::min({max_bytes, chunk_limit_, stdout_.size()});
         out.append(stdout_, 0, take);
         stdout_.erase(0, take);
+        lock.unlock();
+        cv_.notify_all();
         return take;
     }
 
@@ -304,9 +313,11 @@ struct StdioRig final {
     McpClientOptions options;
     std::shared_ptr<McpClient> client;
 
-    explicit StdioRig(core::McpServerConfig server = stdio_server(), bool enabled = true,
-                      std::chrono::milliseconds list_timeout = std::chrono::milliseconds{5000}) {
-        options.servers = {std::move(server)};
+    /* Several servers in their configuration order: each one's child is spawned on that server's first request, so a
+       test tells the children apart by spawn order. */
+    explicit StdioRig(std::vector<core::McpServerConfig> servers, bool enabled,
+                      std::chrono::milliseconds list_timeout) {
+        options.servers = std::move(servers);
         options.enabled = enabled;
         options.list_timeout = list_timeout;
         options.max_body_bytes = 4096;
@@ -315,6 +326,10 @@ struct StdioRig final {
         };
         client = std::make_shared<McpClient>(nullptr, options, telemetry, [clock = clock] { return (*clock)(); });
     }
+
+    explicit StdioRig(core::McpServerConfig server = stdio_server(), bool enabled = true,
+                      std::chrono::milliseconds list_timeout = std::chrono::milliseconds{5000})
+        : StdioRig(std::vector<core::McpServerConfig>{std::move(server)}, enabled, list_timeout) {}
 
     [[nodiscard]] std::expected<std::vector<core::McpToolSpec>, core::Error> list(std::string name = "local") const {
         return client->list_tools(std::move(name)).result();
