@@ -160,6 +160,23 @@ lines keep the doc's placeholders: `{t}` is the message's trace, `{ms}` and `N` 
     for the request of `t0+1s` — the rebuilt bucket held exactly the configured burst of 1
   - log: no `Warn` line naming the gate `— global ceiling (Nms left)` — the ceiling never refused anything here
 
+### E2E-RATE-11 — a sendMessage TDLib refuses is counted
+- **Tag:** [auto-e2e] · drive=graph · source:
+  [RULE-CONTENT-06](../DOMAIN_RULES.md#content--what-may-be-sent-and-how-a-refusal-is-reported),
+  [RULE-RATE-06](../DOMAIN_RULES.md#rate--how-much), [RUNTIME § Health endpoint](../RUNTIME.md#health-endpoint)
+- **Setup:** `telegram.outbound_rate.burst=100`, `telegram.message_rate.burst=100`; `TgChannel` started with no handler;
+  the fake `ITdClient` answers the first `sendMessage` `403 CHAT_WRITE_FORBIDDEN`, the second with a provisional message
+  and then `updateMessageSendSucceeded`, the third with `Too Many Requests: retry after 5`; clock starts at `t0`.
+- **Action:** at `t0` the run publishes `SendMessageCommand{chat_id=7, text="a"}` three times.
+- **Assert:**
+  - action: the request log holds three `sendMessage` for chat 7 — nothing is retried
+  - log: two `Error` lines `sendMessage rejected trace_id={t} chat_id=7`, the first under
+    `error_code=104 (channel_send_fail)` naming `tdlib code 403 CHAT_WRITE_FORBIDDEN`, the second under
+    `error_code=103 (channel_rate_limit)` naming `tdlib code 429`, and one `Warn` line `flood-wait on sendMessage`
+  - metrics: `tg_messages_sent_total{status="error"}` += 2 — one per refused send, the 429 included
+  - metrics: `tg_messages_sent_total{status="ok"}` += 1
+  - metrics: `flood_wait_total` += 1
+
 ## Drive note
 
 Every case here is `drive=graph`, because a 429, a flood wait and a read receipt are each expressed through the fake

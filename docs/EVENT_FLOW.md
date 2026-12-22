@@ -334,8 +334,11 @@ A function that can fail returns `std::expected<T, core::Error>` (`core/error.hp
 belongs to — and is logged at `Error` or above before it is returned.
 
 A command on the bus has no caller to return to, so the channel answers the same way in its log: every outbound refusal
-is one line with `trace_id`, `chat_id` and `error_code=<n> (<name>)`, counted in
-`tg_messages_sent_total{status="dropped"}` where a message is what was dropped.
+is one line with `trace_id`, `chat_id` and `error_code=<n> (<name>)`. A message a command asks for — a text, a photo or
+a voice note — is counted once per send in `tg_messages_sent_total`: `dropped` when the channel itself did not send it
+(not authorised, unsendable, a limiter's gate, no client), `error` when Telegram refused the `sendMessage` outright — a
+`403`, a `400` or a `429` alike, a 429 being `flood_wait_total`'s as well — or when its outcome arrived failed, and
+`ok` when it was delivered; a typing indicator, a reaction or a read receipt is never counted.
 
 The code is the reason:
 

@@ -158,8 +158,8 @@ Fixed ids: the chat `7`, the trace `0000000000000001`, the template `portrait_v1
   - log: for the first one an `Error` line `sendPhoto rejected … error_code=104 (channel_send_fail) tdlib code 400
     Can't find real file path`; for the second one an `Error` line `message send failed … error_code=104
     (channel_send_fail) tdlib code 400 SEND_FAILED`; each under its `trace_id`; no record contains the caption
-  - metrics: `tg_messages_sent_total{status="error"} += 1` — the outcome that failed, the refused request having no
-    outcome to count; `generated_media_bytes{kind="image"}` unchanged
+  - metrics: `tg_messages_sent_total{status="error"} += 2` — one for the refused request and one for the outcome that
+    failed; `generated_media_bytes{kind="image"}` unchanged
 
 ### E2E-PHOTO-10 — A photo command to a channel not yet authorized is refused under channel_auth_fail
 - **Tag:** [auto-e2e] · drive=graph · source:

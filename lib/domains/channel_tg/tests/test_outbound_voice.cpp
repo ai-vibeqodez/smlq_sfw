@@ -257,8 +257,8 @@ TEST_CASE(
 }
 
 /* TDLib's refusal of the send, and an answer that is not a message at all, each end the note here: one Error line
-   under the command's trace, no outcome to count, no byte counted, no second request — and no file left in the
-   outbox, since no outcome will ever remove it. */
+   under the command's trace and no outcome behind it — no byte counted, no second request, and no file left in the
+   outbox. The refusal alone is counted, as one error; an answer that is not a message counts nothing. */
 TEST_CASE("channel_tg: a voice note TDLib refuses, or whose answer is not a message, leaves no file behind",
           "[channel_tg][voice][log][E2E-VOICE-03]") {
     LogCapture logs;
@@ -277,13 +277,15 @@ TEST_CASE("channel_tg: a voice note TDLib refuses, or whose answer is not a mess
         f.settle();
         const auto line = refused_line(logs, "error_code=104 (channel_send_fail)");
         CHECK(line.contains("tdlib code 400 VOICE_NOTE_INVALID"));
-        /* A request TDLib refused is logged, as a refused text send is: no outcome ever follows it, so no count. */
-        CHECK(f.telemetry->sent().empty());
+        /* A request TDLib refused gets no outcome, so this is its only count: one error. */
+        CHECK(f.telemetry->sent() == std::vector<SendStatus>{SendStatus::error});
     }
     SECTION("the answer is not a message") {
         f.td->respond<td_api::sendMessage>(td_api::make_object<td_api::ok>());
         f.settle();
         REQUIRE(logs.line_containing(spdlog::level::err, "answered with result_id=").contains("sendVoice"));
+        /* Not a refusal and not an outcome: the send simply ended here, so nothing is counted. */
+        CHECK(f.telemetry->sent().empty());
         /* Nothing is in flight for it: the shutdown's first step would have nothing to wait for. */
     }
 

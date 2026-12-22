@@ -230,6 +230,12 @@ Health timestamps are Unix seconds and use `0` before the first event. Status la
 configured label is the provider name, bounded by the config's `[a-z0-9-]` rule, and chat and user ids never become
 labels.
 
+`tg_messages_sent_total{status}` counts a message a command asks for — a text, a photo or a voice note — once per
+send: `dropped` when the channel itself did not send it (not authorised, unsendable, a limiter's gate, no client),
+`error` when Telegram refused the `sendMessage` outright — a `403`, a `400` or a `429` alike, a 429 being
+`flood_wait_total`'s as well — or when its outcome arrived failed, and `ok` when it was delivered; a typing indicator,
+a reaction or a read receipt is never counted.
+
 `llm_requests_total{status}` counts every chat completion once — one increment per `ILLMClient::generate` call, the
 client's retries included — `ok`, or the error code it failed with (`unavailable`,
 `timeout`, `rate_limited`, `invalid_response`; the same word as the `brain: llm failed` log line). A tool turn is one

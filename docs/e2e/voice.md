@@ -63,7 +63,8 @@ served families.
   - action: exactly one `sendMessage` — nothing is retried — no `MessageSentEvent`, and no file left under the outbox
   - log: for the refusal an `Error` line `sendVoice rejected … error_code=104 (channel_send_fail) tdlib code 400
     VOICE_NOTE_INVALID`; for the other an `Error` line naming `sendVoice` and `answered with result_id`
-  - metrics: `generated_media_bytes{kind="audio"}` unchanged; `tg_messages_sent_total` unchanged
+  - metrics: for the refusal `tg_messages_sent_total{status="error"} += 1`, and nothing for the answer that is not a
+    message; `generated_media_bytes{kind="audio"}` unchanged
 
 ### E2E-VOICE-04 — A voice command to a channel not yet authorized is refused under channel_auth_fail
 - **Tag:** [auto-e2e] · drive=graph · source:

@@ -92,6 +92,9 @@ void TgChannel::handle_request_error(std::uint64_t req_id, const std::optional<P
     tel::Error("channel_tg: {} rejected trace_id={} chat_id={} error_code={} ({}) tdlib code {} {}",
                request_name(request->kind), failure.trace_id, request->chat_id, static_cast<int>(failure.code),
                failure.code_name(), err.code_, err.message_);
+    /* A send TDLib refused gets no outcome, so this line is its only count: one error, as a failed outcome is one.
+       A 429 counts here too — Telegram saw the request — and stays `flood_wait_total`'s as well. */
+    if (is_message_request(request->kind)) telemetry_->message_sent(core::SendStatus::error);
     if (request->kind == RequestKind::contacts) schedule_contacts_retry();
 }
 
