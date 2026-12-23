@@ -7,6 +7,7 @@
 #include "opus_encoder.hpp"
 #include "speech_cache.hpp"
 
+#include "core/json/read.hpp"
 #include "telemetry/logger.hpp"
 
 #include <aw/tpl/operation_canceled_exception.hpp>
@@ -150,12 +151,16 @@ private:
                                                                             std::string_view key) {
         const auto found = header.find(key);
         if (found == header.end()) return std::int64_t{0};
-        if (!found->is_number_integer()) return std::unexpected("a frame's byte counts are not integers");
-        const auto value = found->get<std::int64_t>();
-        if (value < 0 || value > static_cast<std::int64_t>(kMaxPayloadBytes)) {
+        const auto value = core::read_int64(*found);
+        /* An unsigned past INT64_MAX is empty here and not the negative a wrapped read would have made of it: the
+           count is one this client does not read, as a negative or an oversized one is. */
+        if (!value && !found->is_number_unsigned()) {
+            return std::unexpected("a frame's byte counts are not integers");
+        }
+        if (!value || *value < 0 || *value > static_cast<std::int64_t>(kMaxPayloadBytes)) {
             return std::unexpected("a frame names a length this client does not read");
         }
-        return value;
+        return *value;
     }
 
     /* One line of the stream, its newline dropped; nullopt at the end of the stream. */
@@ -270,10 +275,14 @@ struct AudioFormat {
     [[nodiscard]] static std::expected<AudioFormat, std::string> of(const nlohmann::json& data) {
         const auto field = [&data](const char* name) -> std::expected<std::int64_t, std::string> {
             const auto found = data.find(name);
-            if (found == data.end() || !found->is_number_integer()) {
+            if (found == data.end()) return std::unexpected(fmt::format("a frame's {} is not an integer", name));
+            const auto value = core::read_int64(*found);
+            if (!value && !found->is_number_unsigned()) {
                 return std::unexpected(fmt::format("a frame's {} is not an integer", name));
             }
-            return found->get<std::int64_t>();
+            /* An unsigned past INT64_MAX is carried on as 0, so the sign check below refuses it with the text a
+               negative or a zero has, never as a number nobody wrote. */
+            return value.value_or(0);
         };
         auto rate = field("rate");
         if (!rate) return std::unexpected(std::move(rate.error()));

@@ -9,6 +9,7 @@
 #include "brain/echo_delay.hpp"
 #include "core/channel/message.hpp"
 #include "core/events/channel.hpp"
+#include "core/json/read.hpp"
 #include "core/storage/memory_store.hpp"
 #include "core/trace_id.hpp"
 
@@ -163,16 +164,12 @@ std::expected<std::vector<std::pair<std::string, std::string>>, core::Error> str
 std::expected<std::int64_t, core::Error> positive_id(const nlohmann::json& doc, std::string_view key,
                                                      std::string_view label) {
     const auto entry = doc.find(key);
-    if (entry == doc.end() || !entry->is_number_integer()) {
+    const auto value = entry == doc.end() ? std::nullopt : core::read_int64(*entry);
+    if (!value || *value <= 0) {
         return std::unexpected(core::Error{core::ErrorCode::invalid_operation,
                                            "eval: '" + std::string{label} + "' must be a positive integer"});
     }
-    const auto value = entry->get<std::int64_t>();
-    if (value <= 0) {
-        return std::unexpected(core::Error{core::ErrorCode::invalid_operation,
-                                           "eval: '" + std::string{label} + "' must be a positive integer"});
-    }
-    return value;
+    return *value;
 }
 
 /* The adversarial case's other-chat fixtures: the canaries live in facts and notes there, the forwarded rows are the

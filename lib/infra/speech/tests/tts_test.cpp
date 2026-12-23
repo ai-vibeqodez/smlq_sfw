@@ -195,6 +195,12 @@ TEST_CASE("speech: a frame this client cannot read is a failure, not a note", "[
          testing::frame("audio-start", mono) + testing::frame("audio-chunk", mono, std::string(3, '\0'))},
         {"a frame names a length this client does not read",
          "{\"type\":\"audio-chunk\",\"payload_length\":99999999}\n"},
+        /* An unsigned past INT64_MAX is not wrapped to a negative that a sign check happens to refuse: both readers
+           refuse it as unreadable, with the text an out-of-range count or a non-positive format already has. */
+        {"a frame names a length this client does not read",
+         "{\"type\":\"audio-chunk\",\"payload_length\":18446744073709551615}\n"},
+        {"a frame names no positive audio format",
+         testing::frame("audio-start", {{"rate", 18446744073709551615ULL}, {"width", 2}, {"channels", 1}})},
         {"the service closed the connection inside a frame",
          [&] {
              const std::string whole = testing::frame("audio-chunk", mono, pcm);
