@@ -14,6 +14,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -28,6 +30,19 @@ namespace {
 
 [[nodiscard]] WireRefusal output_invalid(std::string message) {
     return WireRefusal{core::ErrorCode::comfy_output_invalid, std::move(message)};
+}
+
+/* A number field as a whole number that fits int64, or none for anything else: a float — where nlohmann puts a digit
+   run too long for either of its integer types, and where a cast to int64 is undefined out of range — an unsigned
+   past the maximum, text or null. `is_number_integer()` is true of an unsigned too, so it is asked second. */
+[[nodiscard]] std::optional<std::int64_t> read_i64(const nlohmann::json& field) {
+    if (field.is_number_unsigned()) {
+        const auto value = field.get<std::uint64_t>();
+        if (value > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) return std::nullopt;
+        return static_cast<std::int64_t>(value);
+    }
+    if (field.is_number_integer()) return field.get<std::int64_t>();
+    return std::nullopt;
 }
 
 /* A prompt id as it goes into a path: the hex and dashes of a UUID, and nothing that could add a segment, a query or
@@ -131,8 +146,13 @@ std::expected<Submission, WireRefusal> parse_submission(std::string_view body) {
         return std::unexpected(job_fail("the submission named no prompt id this client can follow"));
     }
     Submission submission{.prompt_id = id->get<std::string>(), .number = 0};
-    if (const auto number = doc.find("number"); number != doc.end() && number->is_number()) {
-        submission.number = number->get<std::int64_t>();
+    if (const auto number = doc.find("number"); number != doc.end()) {
+        const auto value = read_i64(*number);
+        if (!value) {
+            return std::unexpected(
+                job_fail("the submission's queue number is not a whole number this client can read"));
+        }
+        submission.number = *value;
     }
     return submission;
 }

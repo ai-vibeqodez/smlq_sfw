@@ -11,6 +11,8 @@
 
 #include <array>
 
+#include <fmt/format.h>
+
 #include <nlohmann/json.hpp>
 
 #include <cstdint>
@@ -49,6 +51,55 @@ TEST_CASE("comfy: a submission is read by its prompt id", "[comfy]") {
         INFO(id);
         CHECK(is_job_fail(parse_submission(nlohmann::json{{"prompt_id", id}}.dump())));
     }
+}
+
+/* Pins docs/LLM.md § Drawing: the image generator, "The job": the queue number is taken only as a whole number that
+   fits. The fuzzer found this: nlohmann keeps a digit run too long for uint64 as a double, and its conversion to int64
+   is undefined out of range. The first body is the input `Fuzz smoke` found on PR #20 — the seed submission.json with
+   its queue number's one 7 grown to 114: 193 bytes, sha1 4b8c57b0d7b752959d44c7c46c8c13c2107fe61c, committed as the
+   seed huge_number.json. */
+TEST_CASE("comfy: a submission's queue number is taken only as a whole number that fits", "[comfy]") {
+    constexpr std::string_view kNotWhole = "the submission's queue number is not a whole number this client can read";
+    /* The submission fixture with another queue number. */
+    const auto with_number = [](std::string_view number) {
+        return fmt::format(R"({{"prompt_id":"{}","number":{},"node_errors":{{}}}})", kPromptId, number);
+    };
+    struct Case {
+        const char* what;
+        std::string body;
+        std::string_view reason;
+    };
+    const std::string artifact = with_number(std::string(114, '7'));
+    REQUIRE(artifact.size() == 193);
+    const std::array cases{
+        Case{"114 sevens, the fuzz finding", artifact, kNotWhole},
+        Case{"a fraction", with_number("7.5"), kNotWhole},
+        /* A number too large for a double is refused by the parser itself, before any field is read. */
+        Case{"a float no double holds", with_number("1e400"), "the submission was answered by no JSON object"},
+        Case{"an unsigned past int64", with_number("18446744073709551615"), kNotWhole},
+        Case{"text", with_number(R"("7")"), kNotWhole},
+        Case{"null", with_number("null"), kNotWhole},
+        Case{"a flag", with_number("true"), kNotWhole},
+    };
+    for (const auto& entry : cases) {
+        INFO(entry.what);
+        auto read = parse_submission(entry.body);
+        REQUIRE(!(read));
+        CHECK(read.error().code == core::ErrorCode::comfy_job_fail);
+        CHECK(read.error().message == entry.reason);
+    }
+
+    /* Taken: the last whole number that fits, a negative one, and no number at all — the place of a job ComfyUI did
+       not report is 0. */
+    auto last = parse_submission(with_number("9223372036854775807"));
+    REQUIRE(last);
+    CHECK(last->number == 9223372036854775807);
+    auto negative = parse_submission(with_number("-1"));
+    REQUIRE(negative);
+    CHECK(negative->number == -1);
+    auto unreported = parse_submission(fmt::format(R"({{"prompt_id":"{}"}})", kPromptId));
+    REQUIRE(unreported);
+    CHECK(unreported->number == 0);
 }
 
 TEST_CASE("comfy: a job's history tells queued, failed and finished apart", "[comfy]") {

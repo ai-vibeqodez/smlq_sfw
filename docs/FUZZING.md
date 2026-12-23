@@ -91,8 +91,9 @@ the build plus about a minute of mutation; a cold one compiles the whole gated t
 A parser that logs on every rejected input should silence the logger in `LLVMFuzzerInitialize` (see
 `completion_fuzz.cpp`), or the corpus replay drowns the fuzzer's own output.
 
-A finding is fixed at its cause and pinned in the normal Catch2 suite in the same commit, so the regression outlives
-the fuzzer run that found it.
+A finding is fixed at its cause, its reproducer is committed as a seed of the target's corpus, and it is pinned in the
+normal Catch2 suite in the same commit, so the regression outlives the fuzzer run that found it and every later run
+starts from the input that found it.
 
 ## CI
 
