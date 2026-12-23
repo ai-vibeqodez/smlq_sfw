@@ -5,6 +5,7 @@
 
 #include "json_rpc/codec.hpp"
 
+#include "core/json/read.hpp"
 #include "platform/child_process.hpp"
 #include "platform/secret_string.hpp"
 
@@ -13,7 +14,6 @@
 #include <condition_variable>
 #include <cstdint>
 #include <expected>
-#include <limits>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -43,20 +43,6 @@ constexpr std::size_t kReadBuffer = 4096;
 
 [[nodiscard]] core::Error timed_out() {
     return core::Error{core::ErrorCode::mcp_timeout, "the server did not answer before the deadline"};
-}
-
-/* The numeric id of a JSON-RPC response, or nullopt when the line is not a response or its id is not a number. */
-[[nodiscard]] std::optional<std::int64_t> response_id(const nlohmann::json& doc) {
-    const auto id = doc.find("id");
-    if (id == doc.end()) return std::nullopt;
-    if (id->is_number_integer()) return id->get<std::int64_t>();
-    if (id->is_number_unsigned()) {
-        const auto value = id->get<std::uint64_t>();
-        if (value <= static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) {
-            return static_cast<std::int64_t>(value);
-        }
-    }
-    return std::nullopt;
 }
 
 } // namespace
@@ -127,7 +113,10 @@ struct StdioTransport::Impl {
         /* A message with a method is a notification or a request the server sends; this client answers neither. */
         if (doc.contains("method")) return;
         if (!doc.contains("id")) return;
-        const auto id = response_id(doc);
+        /* The id is read through the one reader, so an unsigned past int64 is empty and not a wrapped negative: read
+           as one it would pass for the late answer to an older request, be dropped, and leave the request waiting for
+           an answer that had come. An id that is not read is handed over for the codec to refuse. */
+        const auto id = core::read_int64(doc.at("id"));
         {
             std::scoped_lock lock(mutex);
             if (!pending.active || pending.answered) return;

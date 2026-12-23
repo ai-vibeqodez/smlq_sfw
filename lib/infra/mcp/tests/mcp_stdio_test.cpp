@@ -1,7 +1,7 @@
 /** @file mcp_stdio_test.cpp The stdio transport against the scripted child: the JSON-RPC conversation over its pipes,
-    the line framing, the deadlines, the late answers to stalled requests, the crash and its one-minute restart window, a
-    command that cannot be started, the disabled client, the telemetry by transport, a hung server that delays nobody
-    else's request and the shutdown that terminates every child */
+    the line framing, the deadlines, the late answers to stalled requests, an answer under an id past int64, the crash
+    and its one-minute restart window, a command that cannot be started, the disabled client, the telemetry by
+    transport, a hung server that delays nobody else's request and the shutdown that terminates every child */
 
 #include "stdio_fake.hpp"
 
@@ -176,6 +176,41 @@ TEST_CASE("mcp: a stdio request past its deadline is timed out and the next one 
     /* Two lists (three lines each), one stalled call, then a fresh handshake and the answered call: the failed call
        leaves the server uninitialized, so its next call initializes again. */
     REQUIRE(rig.factory.child(0)->written().size() == 10);
+}
+
+/* An answer's id is read as a whole number that fits: one past int64, read as a signed number, would wrap to a
+   negative, pass for the late answer to an older request and be dropped, and the request would wait its deadline out
+   for an answer that had come. */
+TEST_CASE("mcp: a stdio answer whose id is past int64 is a protocol error", "[mcp][stdio]") {
+    testing::LogCapture logs;
+    /* A short deadline, so the drop would cost the case its wait and no more. */
+    testing::StdioRig rig(testing::stdio_server(), true, std::chrono::milliseconds{100});
+    rig.factory.set_setup([](testing::FakeChild& child) {
+        child.set_handler([](std::string_view line) {
+            const auto request = nlohmann::json::parse(line);
+            auto output = testing::standard_answers(request);
+            if (request.value("method", "") == "tools/list") {
+                /* The list's own answer, under 2^64 - 1 instead of the request's id. */
+                auto result = nlohmann::json::parse(output.at(0)).at("result");
+                output.at(0) =
+                    nlohmann::json{{"jsonrpc", "2.0"}, {"id", 18446744073709551615ULL}, {"result", std::move(result)}}
+                        .dump() +
+                    "\n";
+            }
+            return output;
+        });
+    });
+
+    const auto listed = rig.list();
+    REQUIRE_FALSE(listed);
+    REQUIRE(listed.error().code == core::ErrorCode::mcp_unavailable);
+    REQUIRE(listed.error().message == "the answer's id is not the request's");
+    REQUIRE_FALSE(logs.line_containing(spdlog::level::warn,
+                                       "mcp: server=local code=mcp_unavailable: the answer's id is not the request's")
+                      .empty());
+    /* The child is still there: the answer was refused, and nothing ended. */
+    REQUIRE(rig.factory.spawns() == 1);
+    REQUIRE(rig.factory.child(0)->terminate_calls() == 0);
 }
 
 /* Ids rise from the client's one counter and a transport serves one request at a time, so a response id below the

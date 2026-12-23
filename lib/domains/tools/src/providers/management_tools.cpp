@@ -6,6 +6,8 @@
 #include "providers/management_specs.hpp"
 #include "providers/tool_json.hpp"
 
+#include "core/json/read.hpp"
+
 #include <aw/tpl/threading/tasks/task.hpp>
 #include <nlohmann/json.hpp>
 
@@ -39,11 +41,14 @@ std::optional<core::ToolResult> only(const json& arguments, std::initializer_lis
 }
 
 std::expected<std::int64_t, core::ToolResult> read_int(const json& arguments, std::string_view key) {
-    const auto entry = arguments.find(key);
-    if (entry == arguments.end() || !entry->is_number_integer())
+    /* One refusal for an absent key and for a value that is not a whole number fitting int64: read through
+       is_number_integer(), which is true of an unsigned too, an id past the maximum would wrap to a negative nobody
+       wrote. */
+    const auto value = arguments.contains(key) ? core::read_int64(arguments.at(key)) : std::nullopt;
+    if (!value)
         return std::unexpected(refusal("argument '" + std::string{key} + "' must be an integer",
                                        code_name(core::ErrorCode::tool_arguments_invalid)));
-    return entry->get<std::int64_t>();
+    return *value;
 }
 
 std::expected<std::int64_t, core::ToolResult> read_int_or(const json& arguments, std::string_view key,
@@ -82,10 +87,11 @@ std::expected<std::vector<std::int64_t>, core::ToolResult> read_int_array(const 
     std::vector<std::int64_t> values;
     values.reserve(entry->size());
     for (const auto& value : *entry) {
-        if (!value.is_number_integer())
+        const auto number = core::read_int64(value);
+        if (!number)
             return std::unexpected(refusal("argument '" + std::string{key} + "' must hold integers",
                                            code_name(core::ErrorCode::tool_arguments_invalid)));
-        values.push_back(value.get<std::int64_t>());
+        values.push_back(*number);
     }
     return values;
 }
