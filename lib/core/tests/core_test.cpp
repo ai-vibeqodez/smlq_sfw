@@ -1,16 +1,19 @@
-/** @file core_test.cpp error-code names, enum discriminators, the HasTraceFirst concept */
+/** @file core_test.cpp error-code names, enum discriminators, the HasTraceFirst concept and the int64 JSON reader */
 
 #include "core/channel/message.hpp"
 #include "core/channel/queries.hpp"
 #include "core/error.hpp"
 #include "core/events/envelope.hpp"
+#include "core/json/read.hpp"
 #include "core/types.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <nlohmann/json.hpp>
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -158,6 +161,32 @@ TEST_CASE("core: HasTraceFirst rejects a message without a usable leading trace_
     STATIC_REQUIRE_FALSE(events::HasTraceFirst<WrongType>);
     STATIC_REQUIRE_FALSE(events::HasTraceFirst<Accessor>);
     STATIC_REQUIRE(events::HasTraceFirst<Shifted> == !std::is_standard_layout_v<Shifted>);
+}
+
+/* Pins docs/CODING_CONVENTIONS.md § JSON integers: the one reader an integer that must fit int64 goes through.
+   nlohmann's is_number_integer() is true of an unsigned too, so the unsigned test comes first, and an unsigned past
+   the maximum is empty, never wrapped to a negative; a digit run too long for either integer type is a double. */
+TEST_CASE("core: a JSON number is an int64 only when it fits", "[core][json]") {
+    const auto read = [](std::string_view text) {
+        return read_int64(nlohmann::json::parse(text, nullptr, /*allow_exceptions=*/false));
+    };
+    using Value = std::optional<std::int64_t>;
+
+    CHECK(read("-1") == Value{-1});
+    CHECK(read("9223372036854775807") == Value{9223372036854775807});
+    /* The first signed integer there is: taken as it is, with its sign. */
+    CHECK(read("-9223372036854775808") == Value{std::numeric_limits<std::int64_t>::min()});
+    /* Past the maximum: the first unsigned that does not fit, the last one there is, and a digit run nlohmann keeps
+       as a double. */
+    CHECK(read("9223372036854775808") == std::nullopt);
+    CHECK(read("18446744073709551615") == std::nullopt);
+    CHECK(read("18446744073709551616") == std::nullopt);
+    /* Not a whole number, or not a number. */
+    CHECK(read("1.5") == std::nullopt);
+    CHECK(read(R"("7")") == std::nullopt);
+    CHECK(read("null") == std::nullopt);
+    CHECK(read("true") == std::nullopt);
+    CHECK(read("[]") == std::nullopt);
 }
 
 } // namespace aw::smlq_sfw::core

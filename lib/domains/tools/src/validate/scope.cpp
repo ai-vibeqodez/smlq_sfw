@@ -2,7 +2,7 @@
 
 #include "validate/scope.hpp"
 
-#include <cstdint>
+#include "core/json/read.hpp"
 
 namespace aw::smlq_sfw::tools {
 
@@ -11,7 +11,10 @@ std::string_view scope_violation(const core::ToolInvocation& invocation, const n
         const auto entry = arguments.find(key);
         if (entry == arguments.end()) continue;
         const auto allowed = key == "chat_id" ? invocation.chat_id : invocation.sender_user_id;
-        if (!entry->is_number_integer() || entry->get<std::int64_t>() != allowed) return key;
+        /* The id is read through the one reader, so an unsigned past int64 is empty and not a wrapped negative: read
+           as one, 2^64 minus a negative chat would name a TDLib group's own chat and the tool would run. */
+        const auto value = core::read_int64(*entry);
+        if (!value || *value != allowed) return key;
     }
     return {};
 }

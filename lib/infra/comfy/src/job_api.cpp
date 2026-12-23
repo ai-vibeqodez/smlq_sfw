@@ -4,6 +4,7 @@
 #include "job_api.hpp"
 
 #include "comfy/comfy_client.hpp"
+#include "core/json/read.hpp"
 
 #include <fmt/format.h>
 #include <nlohmann/json.hpp>
@@ -131,8 +132,13 @@ std::expected<Submission, WireRefusal> parse_submission(std::string_view body) {
         return std::unexpected(job_fail("the submission named no prompt id this client can follow"));
     }
     Submission submission{.prompt_id = id->get<std::string>(), .number = 0};
-    if (const auto number = doc.find("number"); number != doc.end() && number->is_number()) {
-        submission.number = number->get<std::int64_t>();
+    if (const auto number = doc.find("number"); number != doc.end()) {
+        const auto value = core::read_int64(*number);
+        if (!value) {
+            return std::unexpected(
+                job_fail("the submission's queue number is not a whole number this client can read"));
+        }
+        submission.number = *value;
     }
     return submission;
 }

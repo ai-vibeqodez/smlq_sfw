@@ -1,5 +1,6 @@
 /** @file test_management_tools.cpp The twenty management tools: the catalog, every operation's typed command reach,
-    the confirmation state with no nonce, and the scope guard's owner-command exemption */
+    the confirmation state with no nonce, the scope guard's owner-command exemption, and an id past int64 refused as an
+    invalid argument */
 
 #include "core/channel/management.hpp"
 #include "core/tools/executor.hpp"
@@ -214,6 +215,24 @@ TEST_CASE("tools: management targets are the owner's command, not the read scope
     REQUIRE_FALSE(left->is_error);
     REQUIRE(h.management->calls ==
             std::vector<core::ManagementOp>{core::ManagementOp::block, core::ManagementOp::leave_chat});
+}
+
+/* An id past int64 is no id this build can act on: read behind is_number_integer(), which is true of an unsigned too,
+   it would wrap to a negative nobody wrote and reach the channel's management half as one. */
+TEST_CASE("tools: a management id past int64 is an invalid argument", "[tools][management]") {
+    Harness h;
+    const std::array cases{
+        std::pair{"delete_messages", R"({"chat_id":900,"message_ids":[5,18446744073709551615]})"},
+        std::pair{"add_contact", R"({"user_id":18446744073709551615,"phone_number":"+15550101","first_name":"Ann"})"}};
+    for (const auto& [name, arguments] : cases) {
+        INFO(name);
+        const auto answered = h.call(name, arguments);
+        REQUIRE(answered);
+        REQUIRE(answered->is_error);
+        REQUIRE(nlohmann::json::parse(answered->content).at("code") == "tool_arguments_invalid");
+    }
+    /* No command reached the channel's management half. */
+    REQUIRE(h.management->calls.empty());
 }
 
 TEST_CASE("tools: a build with no management half registers no management tool", "[tools][management]") {

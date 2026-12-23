@@ -290,6 +290,18 @@ TEST_CASE("comfy: a request that cannot run is a job failure before, at or after
                  rig.transport->answer_post(http::HttpResponse{200, "{}", {}});
                  return request();
              }},
+        /* The fuzz finding, as the seed huge_number.json holds it: a queue number of 114 sevens is a double to
+           nlohmann, and out of int64's range. */
+        Case{"a submission whose queue number is not a whole number that fits",
+             "the submission's queue number is not a whole number this client can read",
+             [](Rig& rig) {
+                 rig.transport->answer_post(
+                     http::HttpResponse{200,
+                                        fmt::format(R"({{"prompt_id":"{}","number":{},"node_errors":{{}}}})", kPromptId,
+                                                    std::string(114, '7')),
+                                        {}});
+                 return request();
+             }},
         /* After the job: the file. */
         Case{"an output directory that is a file", "the picture could not be written under image.output_dir: ",
              [](Rig& rig) {

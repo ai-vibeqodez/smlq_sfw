@@ -36,6 +36,10 @@ struct McpServerSettings {
     std::uint32_t connect_timeout_sec = 2;
     /* One tool call's whole time, 1..600 seconds. */
     std::uint32_t call_timeout_sec = 10;
+
+    /* The reload's diff compares the two servers lists as one key, `mcp.servers`, so an entry is compared field by
+       field: a changed header value is a change of the array, named without the value. */
+    [[nodiscard]] friend bool operator==(const McpServerSettings&, const McpServerSettings&) = default;
 };
 
 struct McpConfig {

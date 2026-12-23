@@ -145,6 +145,27 @@ TEST_CASE("mcp: a failed call reports its own code and never the server's words"
     }
 }
 
+/* The code of an error object is the one thing of it that is said, and only as a whole number that fits: read as a
+   signed number, one past int64 would be said as a negative the server never wrote. */
+TEST_CASE("mcp: an error code past int64 is not said", "[mcp]") {
+    Rig rig;
+    LogCapture logs;
+    rig.transport->answer(json_answer(1, initialize_result()));
+    rig.transport->answer(accepted());
+    rig.transport->answer(http::HttpResponse{
+        200,
+        R"({"jsonrpc":"2.0","id":2,"error":{"code":18446744073709551615,"message":"secret-echo-marker"}})",
+        {},
+        "application/json"});
+    const auto result = rig.call("alpha", "run", R"({"key":"arg-marker"})");
+    REQUIRE(!result);
+    CHECK(result.error().code == ErrorCode::mcp_protocol_error);
+    CHECK(result.error().message == "the server answered a JSON-RPC error");
+    REQUIRE(rig.telemetry->call_statuses == std::vector{McpCallStatus::error});
+    CHECK(rig.transport->calls().size() == 3);
+    expect_no_leak(logs);
+}
+
 /* A tool the server's last list did not name is mcp_tool_unknown before any request; an unknown server and a
    disabled client are mcp_unavailable with nothing sent; a tool name carrying a control byte is never logged; and
    arguments that are not a JSON object are refused before the call is sent. */

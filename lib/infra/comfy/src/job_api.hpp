@@ -53,7 +53,8 @@ struct ImageSize {
 };
 
 /* The body of a 2xx POST /prompt: one JSON object whose `prompt_id` is shaped like an id this client can put in a
-   path. Anything else is `comfy_job_fail`: a job it cannot name is a job it cannot follow. */
+   path, and whose `number`, when present, is a whole number that fits in int64. Anything else is `comfy_job_fail`: a
+   job it cannot name is a job it cannot follow, and a submission it cannot read whole is not one to go on by. */
 [[nodiscard]] std::expected<Submission, WireRefusal> parse_submission(std::string_view body);
 
 /* The body of a 2xx GET /history/<prompt_id> for the job `prompt_id`, reading the output of its `saver` node. An

@@ -106,6 +106,10 @@ Never start an external program through a shell (`std::system`, `popen`): build 
 
 Available to any domain: `ctre::ctre` (compile-time regex, `#include <ctre.hpp>`). A malformed regex fails the build; note that ctre, unlike PCRE, rejects a bare `-` before `]` — write `\-` — and reads a `]` right after `[^` as an empty class, not as a literal — write `[^\]]`.
 
+## JSON integers
+
+A JSON integer that must fit int64 is read through `core::read_int64` (`core/json/read.hpp`), never `get<std::int64_t>()` behind `is_number_integer()`: nlohmann's predicate is true of an unsigned too, and the read wraps an unsigned above `INT64_MAX` to a negative. The reader answers an unsigned up to the maximum and a signed integer as their values, and empty for anything else, so the caller refuses where it would have acted on a number nobody wrote.
+
 ## Compiler-specific behaviour
 
 - **`std::is_standard_layout_v` is false on MSVC Debug for any struct holding a standard container**, `std::string` included: the Debug STL keeps iterator-debug bookkeeping in a base class. `offsetof` on such a type is ill-formed. `core::events::HasTraceFirst<T>` therefore checks the `trace_id` member everywhere but its position only for a standard-layout type — on MSVC Debug a misplaced `trace_id` compiles, and the clang/gcc gates catch it. Do not write `offsetof` on a message type outside that concept.

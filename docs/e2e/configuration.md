@@ -145,14 +145,14 @@ every other key at these values, so the named key is the only difference.
 - **Setup:** `cfg/ok.json` with the first `llm.providers` entry's `model="m1"` and `brain.live_reply=false` (one
   message per reply); the double on the no-marker mapping
 - **Action:** the husband sends one plain text message; the runner rewrites `cfg/ok.json` changing only that entry's
-  `model` to `"m2"` and sends a second message; then it rewrites the file with content nothing in it changes and waits
-  out the quiet window again
+  `model` to `"m2"` and sends a second message; then it rewrites the file changing only `mcp.enabled` to `true`, and
+  last rewrites it with content nothing in it changes, waiting out the quiet window after each
 - **Assert:**
   - action: the second turn's completion still names `m1` as its `model` — the running value stayed
-  - log: exactly one `Info` record naming `llm.providers`, and no `Error`
-  - metrics: `config_reload_total{result="restart_only"} += 1`
+  - log: exactly one `Info` record naming `llm.providers`, exactly one naming `mcp.enabled`, and no `Error`
+  - metrics: `config_reload_total{result="restart_only"} += 1` for each of the first two rewrites
   - metrics: `config_reload_total{result="unchanged"} += 1` for the rewrite that changed nothing
-  - metrics: `config_reload_total{result="applied"}` unchanged across both rewrites
+  - metrics: `config_reload_total{result="applied"}` unchanged across all three rewrites
 
 ### E2E-CONFIG-11 — A replacement that fails any rule changes nothing and is one `Error` with `config_reload_failed`
 - **Tag:** [auto-e2e] · drive=process · source: [CONFIGURATION § What a reload applies](../CONFIGURATION.md#what-a-reload-applies),

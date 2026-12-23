@@ -5,6 +5,8 @@
 
 #include "http/sse_reader.hpp"
 
+#include "core/json/read.hpp"
+
 #include <fmt/core.h>
 
 #include <algorithm>
@@ -46,8 +48,13 @@ namespace {
     }
     if (const auto error = doc.find("error"); error != doc.end()) {
         if (error->is_object()) {
-            if (const auto code = error->find("code"); code != error->end() && code->is_number_integer()) {
-                return protocol(fmt::format("the server answered JSON-RPC error {}", code->get<std::int64_t>()));
+            /* The code is said only as a whole number that fits: one past int64 would be said as a negative the
+               server never wrote. */
+            const auto code = error->find("code");
+            if (code != error->end()) {
+                if (const auto value = core::read_int64(*code)) {
+                    return protocol(fmt::format("the server answered JSON-RPC error {}", *value));
+                }
             }
         }
         return protocol("the server answered a JSON-RPC error");

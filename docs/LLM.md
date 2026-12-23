@@ -479,13 +479,15 @@ model file name are plain names. The graph must hold exactly one `SaveImage`: it
 read from.
 
 **The job.** `POST /prompt` with `{"prompt": <graph>, "client_id": "smlq_sfw"}` answers a prompt id, taken only when it
-is shaped like one because it goes into a path, and the job is followed by `GET /history/<prompt_id>` about once a
-second. An empty history is a job still queued or running; a `status_str` of `error` is `comfy_job_fail` (905); one of
-`success` must name, for the saver node, exactly one image of type `output` whose file name is a plain PNG name and
-whose subfolder is a plain path, or the answer is `comfy_output_invalid` (906). The file is fetched with
-`GET /view?filename=…&subfolder=…&type=output` — both values percent-encoded, the type fixed, under a 20 MiB cap — and
-taken only as a PNG whose own header declares neither side over 1024 pixels. A poll ComfyUI does not answer is asked
-again: a server that is rendering is slow to answer its own API, and one failed ask is not a failed job.
+is shaped like one because it goes into a path, and its `number`, the job's place in the queue, is taken, when present,
+only as a whole number that fits and, absent, as 0 — anything else is refused as `comfy_job_fail` (905). The job is
+then followed by `GET /history/<prompt_id>` about once a second. An empty history is a job still queued or running; a
+`status_str` of `error` is `comfy_job_fail` (905); one of `success` must name, for the saver node, exactly one image of
+type `output` whose file name is a plain PNG name and whose subfolder is a plain path, or the answer is
+`comfy_output_invalid` (906). The file is fetched with `GET /view?filename=…&subfolder=…&type=output` — both values
+percent-encoded, the type fixed, under a 20 MiB cap — and taken only as a PNG whose own header declares neither side
+over 1024 pixels. A poll ComfyUI does not answer is asked again: a server that is rendering is slow to answer its own
+API, and one failed ask is not a failed job.
 
 **The caps.** At most one job runs at a time for the whole process — one per chat, and stricter — and at most four are
 started inside any hour. A request past either waits for its turn, counted in `image_job_queue_depth`; only the job's

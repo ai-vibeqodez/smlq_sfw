@@ -241,9 +241,9 @@ TEST_CASE("tools: a provider that throws is an unavailable tool, never a failed 
     REQUIRE(answered.error().code == core::ErrorCode::tool_unavailable);
 }
 
-/* The turn's scope, refused before any tool runs: the four spells below are the ways an argument leaves it — another
-   chat, another user, and an id the wrong type — and each is one `invalid_operation` result the model reads, one Warn
-   naming the key, and one series under the registry's label. */
+/* The turn's scope, refused before any tool runs: the five spells below are the ways an argument leaves it — another
+   chat, another user, an id the wrong type, and an id past int64 — and each is one `invalid_operation` result the model
+   reads, one Warn naming the key, and one series under the registry's label. */
 TEST_CASE("tools: a call naming another chat or user is refused before the tool runs", "[tools][RULE-ACCESS-09]") {
     auto telemetry = std::make_shared<tools_test::RecordingTelemetry>();
     auto executor = std::make_shared<tools::ToolExecutor>(telemetry, steady_now);
@@ -252,10 +252,24 @@ TEST_CASE("tools: a call naming another chat or user is refused before the tool 
     executor->add_provider(std::move(act));
     tools_test::LogCapture capture;
 
-    const auto refusals = std::vector<std::string>{R"({"chat_id":555001})", R"({"user_id":555002})",
-                                                   R"({"chat_id":"424242"})", R"({"user_id":77.5})"};
-    for (const auto& arguments : refusals) {
-        const auto answered = executor->execute(call("block_peer", arguments), threading::CancellationToken{}).result();
+    struct Refusal {
+        std::string arguments;
+        /* The chat the call is made in: the turn's own, but for the wrapped id, which names a group's. */
+        core::ChatId chat = 424242;
+    };
+    const auto refusals = std::vector<Refusal>{
+        {R"({"chat_id":555001})"},
+        {R"({"user_id":555002})"},
+        {R"({"chat_id":"424242"})"},
+        {R"({"user_id":77.5})"},
+        /* An id past int64, read as a signed number, wraps to 2^64 minus a negative chat — a TDLib group's id — so
+           this is the one wrap that names the turn's own chat: 2^64 - 1001234567890. */
+        {R"({"chat_id":18446743072474983726})", -1001234567890},
+    };
+    for (const auto& refusal : refusals) {
+        auto mine = call("block_peer", refusal.arguments);
+        mine.chat_id = refusal.chat;
+        const auto answered = executor->execute(std::move(mine), threading::CancellationToken{}).result();
         REQUIRE(answered);
         REQUIRE(answered->call_id == "call_1");
         REQUIRE(answered->is_error);
@@ -280,6 +294,7 @@ TEST_CASE("tools: a call naming another chat or user is refused before the tool 
         REQUIRE_FALSE(line.contains("555002"));
         REQUIRE_FALSE(line.contains("424242"));
         REQUIRE_FALSE(line.contains("77.5"));
+        REQUIRE_FALSE(line.contains("18446743072474983726"));
     }
     const auto warn = capture.line_containing(spdlog::level::warn, "argument=chat_id");
     REQUIRE_FALSE(warn.empty());

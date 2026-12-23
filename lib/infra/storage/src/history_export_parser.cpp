@@ -4,6 +4,8 @@
 
 #include "history_export_parser.hpp"
 
+#include "core/json/read.hpp"
+
 #include "telemetry/logger.hpp"
 
 #include <fmt/core.h>
@@ -13,7 +15,6 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -42,13 +43,7 @@ core::Error invalid(std::string message, const core::TraceId& trace_id) {
 std::optional<std::int64_t> read_i64(const json& object, std::string_view field) {
     const auto it = object.find(std::string{field});
     if (it == object.end()) return std::nullopt;
-    if (it->is_number_unsigned()) {
-        const auto value = it->get<std::uint64_t>();
-        if (value > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) return std::nullopt;
-        return static_cast<std::int64_t>(value);
-    }
-    if (it->is_number_integer()) return it->get<std::int64_t>();
-    if (!it->is_string()) return std::nullopt;
+    if (!it->is_string()) return core::read_int64(*it);
     const auto& text = it->get_ref<const std::string&>();
     std::int64_t value = 0;
     const auto parsed = std::from_chars(text.data(), text.data() + text.size(), value);
