@@ -5,6 +5,10 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <string>
+#include <utility>
+#include <vector>
+
 namespace aw::smlq_sfw::core {
 
 namespace {
@@ -105,6 +109,41 @@ TEST_CASE("config: the media caps, the transcriber's address and seeing's switch
     auto typo = parse(R"({"transcription": {"endpiont": "http://speech:8000"}})");
     REQUIRE_FALSE(typo);
     REQUIRE(typo.error().message == "unknown key 'media.transcription.endpiont'");
+}
+
+/* The description's bound is a whole number in 1..4294967295, the uint32 it decodes into (docs/CONFIGURATION.md §
+   Keys, `media.description_max_chars`). It is checked while it is still JSON: left to the decoder, 4294967297 would
+   load as 1, -1 as 4294967295 and 1.9 as 1, each a cap nobody wrote. A zero was refused before as well, in
+   validate_config's words; the table's answer is pinned to the letter. */
+TEST_CASE("config: the description's bound is a whole number inside its type", "[core][config]") {
+    const std::string creds = R"("api_id": 1, "api_hash": "abcdef0123456789abcdef0123456789", "husband_user_id": 1)";
+    const auto parse = [&creds](const std::string& media) {
+        return parse_config(R"({"telegram": {)" + creds + R"(}, "media": )" + media + "}");
+    };
+
+    const std::vector<std::pair<std::string, std::string>> refused{
+        {"0", "media.description_max_chars must be between 1 and 4294967295"},
+        {"4294967297", "media.description_max_chars must be between 1 and 4294967295"},
+        {"-1", "media.description_max_chars must be between 1 and 4294967295"},
+        {"1.9", "media.description_max_chars must be an integer (no fraction or exponent)"}};
+    /* Every value is reported, so a config that takes one, or refuses it in other words, is one failure each rather
+       than the first one the case stops at. */
+    for (const auto& [value, why] : refused) {
+        INFO("description_max_chars: " << value);
+        auto parsed = parse(R"({"description_max_chars": )" + value + "}");
+        CHECK_FALSE(parsed);
+        if (parsed) continue;
+        CHECK(parsed.error().code == ErrorCode::config_invalid);
+        CHECK(parsed.error().message == why);
+    }
+
+    /* Both ends of the range load as written. */
+    auto lowest = parse(R"({"description_max_chars": 1})");
+    REQUIRE(lowest);
+    REQUIRE(lowest->media.description_max_chars == 1);
+    auto highest = parse(R"({"description_max_chars": 4294967295})");
+    REQUIRE(highest);
+    REQUIRE(highest->media.description_max_chars == 4294967295U);
 }
 
 } // namespace aw::smlq_sfw::core

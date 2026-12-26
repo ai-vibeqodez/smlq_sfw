@@ -163,6 +163,34 @@ TEST_CASE("eval: --eval-turn refuses a malformed seed", "[app][eval]") {
     CHECK(result.error().message.contains("seed.chat_id"));
 }
 
+/* A seed's id is read through core::read_int64, so every value that is not a positive whole number inside int64 is
+   one refusal with one text, before the graph is built: an unsigned past INT64_MAX included, which is not wrapped
+   to a negative that the sign check happens to refuse, and an absent id, the reader's other empty answer. */
+TEST_CASE("eval: --eval-turn refuses a seed chat id that is not a positive integer", "[app][eval]") {
+    ScratchCase scratch;
+    const nlohmann::json facts = nlohmann::json::object({{"код", "x"}});
+    const auto refused = [&scratch](const nlohmann::json& seed, const char* message) {
+        auto llm = std::make_shared<brain_test::ScriptedLlm>();
+        const auto case_path = scratch.write({{"message", "x"}, {"seed", seed}}, "bad-seed.json");
+        const auto result = app::run_eval_turn(config(), case_path, deps(llm));
+        REQUIRE_FALSE(result);
+        CHECK(result.error().code == core::ErrorCode::invalid_operation);
+        CHECK(result.error().message == message);
+        CHECK(llm->reply_calls.load() == 0);
+    };
+    const std::vector<nlohmann::json> ids{0, -1, 1.5, true, nullptr, "7", nlohmann::json(18446744073709551615ULL)};
+    for (const auto& id : ids) {
+        INFO("chat_id: " << id.dump());
+        refused({{"chat_id", id}, {"facts", facts}}, "eval: 'seed.chat_id' must be a positive integer");
+    }
+
+    /* The absent shape, which a list of values cannot hold: a seed with no chat id of its own, and an `as` with no
+       user id. */
+    refused({{"facts", facts}}, "eval: 'seed.chat_id' must be a positive integer");
+    refused({{"chat_id", 900000001}, {"facts", facts}, {"as", {{"chat_id", 900000002}}}},
+            "eval: 'seed.as.user_id' must be a positive integer");
+}
+
 TEST_CASE("eval: --eval-turn refuses a case that names a tool this build does not have", "[app][eval]") {
     ScratchCase scratch;
     auto llm = std::make_shared<brain_test::ScriptedLlm>();

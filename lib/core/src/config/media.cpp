@@ -36,7 +36,9 @@ constexpr auto kMediaIntegers = std::to_array<config_detail::IntegralField>(
      /* A note of 0 s is a typo rather than a configuration: the feature's off switch is the empty endpoint. */
      {.path = "/voice_max_seconds", .min = 1, .max = std::numeric_limits<std::int32_t>::max()},
      /* An image cap of 0 is the same kind of typo: seeing's off switch is `vision_enabled`. */
-     {.path = "/max_image_bytes", .min = 1, .max = std::numeric_limits<std::int64_t>::max()}});
+     {.path = "/max_image_bytes", .min = 1, .max = std::numeric_limits<std::int64_t>::max()},
+     /* The range is the uint32 it decodes into: left to the decoder alone, 4294967297 would load as the cap 1. */
+     {.path = "/description_max_chars", .min = 1, .max = std::numeric_limits<std::uint32_t>::max()}});
 
 } // namespace
 
