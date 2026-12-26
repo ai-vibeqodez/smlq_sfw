@@ -108,7 +108,9 @@ std::expected<std::vector<web::ContentDocument>, core::Error> WebContentSource::
     const std::string source_url = address->str();
 
     /* The requests: one, plus the redirects it answers with, each hop held to the same rule. The host is the one
-       asked for: every Warn names it, and never a path or a query. */
+       asked for: every Warn names it, and never a path or a query. The transport refuses a non-public address at
+       connect, so a name that passes the rule and resolves into the host's own network is refused there too — on the
+       address, which no parse of the name can know. */
     web::WebUrl current = std::move(*address);
     const std::string host{current.host()};
     std::string body;
@@ -121,12 +123,19 @@ std::expected<std::vector<web::ContentDocument>, core::Error> WebContentSource::
             .connect_timeout = options_.connect_timeout,
             .total_timeout = options_.timeout,
             .trace_id = trace,
-            .max_body_bytes = options_.max_body_bytes};
+            .max_body_bytes = options_.max_body_bytes,
+            .refuse_non_public_addresses = true};
         auto answer = transport_->get(std::move(request));
         if (!answer) {
             const auto code = answer.error().code;
             if (code == core::ErrorCode::http_body_too_large) {
                 return std::unexpected(reject(trace, host, "the body is over web.max_body_bytes", true, started));
+            }
+            /* The transport's own refusal of a non-public address, by its one fixed message: a page refused whole, as
+               the rule refuses an address, never a fetch that merely failed — and a public address that was down stays
+               the failure below, whatever else the transport said. */
+            if (code == core::ErrorCode::http_unavailable && answer.error().message == http::kNonPublicAddress) {
+                return std::unexpected(reject(trace, host, "a non-public address", true, started));
             }
             const auto status =
                 code == core::ErrorCode::http_timeout ? core::WebFetchStatus::timeout : core::WebFetchStatus::error;

@@ -1,5 +1,5 @@
 /** @file transport_contract_test.cpp The request's defaults and the second verb's contract: the body ceiling a request
-    starts with, and a transport that cannot GET refusing rather than sending a POST */
+    starts with, the address refusal it does not, and a transport that cannot GET refusing rather than sending a POST */
 
 #include "http/http_transport.hpp"
 
@@ -28,11 +28,15 @@ public:
 
 /* Pins docs/LLM.md § The transport, "the response body is capped at 1 MiB after transparent decompression": the
    ceiling is a field of the request, so it is the default every caller keeps, and only a request that expects a
-   document names a larger one. */
-TEST_CASE("http: a request starts at the transport's body ceiling", "[http]") {
+   document names a larger one. The same paragraph's "a request that asks for it refuses a non-public address at
+   connect": off is the default, because the operator-named hosts are private on purpose, and the refusal's message
+   is the one fixed string — the only way a caller tells it from libcurl's own "Couldn't connect". */
+TEST_CASE("http: a request starts at the transport's body ceiling and does not refuse addresses", "[http]") {
     const HttpRequest request;
     REQUIRE(kMaxResponseBodyBytes == std::size_t{1} << 20);
     REQUIRE(request.max_body_bytes == kMaxResponseBodyBytes);
+    REQUIRE_FALSE(request.refuse_non_public_addresses);
+    REQUIRE(kNonPublicAddress == "a non-public address");
 }
 
 TEST_CASE("http: a transport that cannot GET refuses the call and never sends a POST", "[http]") {

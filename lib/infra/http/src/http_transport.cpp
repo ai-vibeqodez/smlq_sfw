@@ -1,9 +1,11 @@
 /** @file http_transport.cpp libcurl easy handle per call, POST or GET; the caller's headers and the redirect's
-    Location; NOSIGNAL; deadline -> http_timeout, a body past its cap -> http_body_too_large; a stream's body read as
-    it arrives and cut by its two extra deadlines, measured on the injected clock */
+    Location; NOSIGNAL; deadline -> http_timeout, a body past its cap -> http_body_too_large, a non-public address
+    refused at connect -> http_unavailable with its one message; a stream's body read as it arrives and cut by its two
+    extra deadlines, measured on the injected clock */
 
 #include "http/http_transport.hpp"
 
+#include "public_address.hpp"
 #include "response_body_cap.hpp"
 #include "response_headers.hpp"
 #include "stream_deadline.hpp"
@@ -51,6 +53,20 @@ size_t append_body(char* data, size_t size, size_t count, void* context) {
 size_t read_header(char* data, size_t size, size_t count, void* context) {
     read_response_header(std::string_view{data, size * count}, *static_cast<ResponseHeaders*>(context));
     return size * count;
+}
+
+/* libcurl's open-socket callback, for a request that refuses non-public addresses: every address the name resolved
+   to is judged before a socket is opened for it, and a non-public one gets CURL_SOCKET_BAD — the callback's one way to
+   say "not this address", which libcurl reports as a connection that could not be made. A public address gets the
+   socket libcurl would have opened itself, with the type it handed over (CLOEXEC among its flags). The flag is what
+   tells this refusal from a connection that failed on its own afterwards. */
+curl_socket_t open_public_socket(void* context, curlsocktype, struct curl_sockaddr* address) {
+    auto& refused = *static_cast<bool*>(context);
+    if (!is_public_address(*address)) {
+        refused = true;
+        return CURL_SOCKET_BAD;
+    }
+    return socket(address->family, address->socktype, address->protocol);
 }
 
 /* The request's headers as libcurl takes them, every line checked: a control byte would end the line early and
@@ -198,6 +214,9 @@ private:
                        core::Error{code, what}.code_name(), what);
             return std::unexpected(core::Error(code, std::move(what), request.trace_id));
         };
+        /* Declared before the handle, so it outlives `curl_easy_cleanup`: the open-socket callback's data points at
+           it, and no option may outlive what it points at. */
+        bool address_refused = false;
         std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> curl{curl_easy_init(), curl_easy_cleanup};
         if (!curl) return fail(core::ErrorCode::http_unavailable, "curl_easy_init failed");
         /* The caller's media type, verbatim — a multipart body names the boundary its parts were built with, and
@@ -244,6 +263,13 @@ private:
            is libcurl's documented force-direct pair. */
         set(CURLOPT_PROXY, "");
         set(CURLOPT_NOPROXY, "*");
+        /* A request for a public document refuses the host's own network at connect: the callback judges every
+           address the name resolved to, and `address_refused` is what tells its refusal from a connection that failed
+           on its own afterwards. */
+        if (request.refuse_non_public_addresses) {
+            set(CURLOPT_OPENSOCKETFUNCTION, open_public_socket);
+            set(CURLOPT_OPENSOCKETDATA, &address_refused);
+        }
         if (stream) {
             /* Off by default: without this the progress callback is never called. */
             set(CURLOPT_NOPROGRESS, 0L);
@@ -261,6 +287,17 @@ private:
         /* A reader that ended the body leaves a short write behind, which is its decision and not libcurl's
            failure. */
         if (result != CURLE_OK && !(stream && stream->stopped)) {
+            /* The callback refused an address and libcurl reports no connection made — its own code for a socket the
+               callback would not open: one Warn and the code, as the ceiling's refusal below — the caller's fact to
+               know is that the address was not public, not that libcurl failed. Any other outcome keeps its own branch
+               below: a name with a private AAAA refused and a public A that then crossed the cap or ran out of its
+               time is the cap's refusal or the deadline's. */
+            if (address_refused && result == CURLE_COULDNT_CONNECT) {
+                tel::Warn("http: connection refused trace_id={} code={}: {}", request.trace_id,
+                          core::Error{core::ErrorCode::http_unavailable, ""}.code_name(), kNonPublicAddress);
+                return std::unexpected(
+                    core::Error(core::ErrorCode::http_unavailable, std::string{kNonPublicAddress}, request.trace_id));
+            }
             /* The ceiling refused a piece and libcurl reported its short write: the body is over the request's cap,
                which is the caller's fact to know, not a transport that failed — so one Warn, and the code. */
             if (body_refused != nullptr && *body_refused) {

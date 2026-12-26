@@ -4,6 +4,7 @@ aw_smlq_sfw__add_domain(http
         src/response_headers.cpp
         src/sse_reader.cpp
     TEST_SOURCES
+        tests/public_address_test.cpp
         tests/response_body_cap_test.cpp
         tests/response_headers_test.cpp
         tests/sse_reader_test.cpp
@@ -17,3 +18,10 @@ aw_smlq_sfw__add_domain(http
         smlq_sfw::telemetry
         CURL::libcurl
 )
+
+if(BUILD_TESTING AND NOT WIN32)
+    # The refusal at connect is proven against a real loopback listener over a POSIX socket; no Winsock twin exists
+    # (one could not be verified without a Windows test run that types into it), so the Windows build pins the
+    # decision itself in public_address_test.cpp and runs the transport without this wiring case.
+    target_sources(http_tests PRIVATE tests/opensocket_test.cpp)
+endif()

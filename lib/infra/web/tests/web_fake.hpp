@@ -43,6 +43,7 @@ public:
         std::vector<std::string> headers;
         std::size_t max_body_bytes = 0;
         std::chrono::milliseconds total_timeout{0};
+        bool refuse_non_public_addresses = false;
     };
 
     std::expected<http::HttpResponse, core::Error> post(http::HttpRequest request) override {
@@ -53,7 +54,8 @@ public:
 
     std::expected<http::HttpResponse, core::Error> get(http::HttpRequest request) override {
         std::scoped_lock lock(mutex_);
-        calls_.push_back(Call{request.url, request.headers, request.max_body_bytes, request.total_timeout});
+        calls_.push_back(Call{request.url, request.headers, request.max_body_bytes, request.total_timeout,
+                              request.refuse_non_public_addresses});
         if (script_.empty()) {
             return std::unexpected(
                 core::Error{core::ErrorCode::http_unavailable, "no scripted answer", std::move(request.trace_id)});

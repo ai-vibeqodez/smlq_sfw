@@ -195,7 +195,17 @@ as well:
   callback, which a blocking perform calls about once a second — the resolution of the two;
 - `get` is the second verb, for a server that answers a request for a document rather than a reply to a POST — a job's
   status, the file a job produced: no body and no media type, the answer read whole under the same ceiling unless the
-  request names its own, which the image download does at 20 MiB.
+  request names its own, which the image download does at 20 MiB;
+- a request that asks for it refuses a non-public address at connect — the IPv4 ranges the address rule refuses as
+  literals, and the IPv6 ranges that are the connect gate's own, the address rule refusing every IPv6 literal by its
+  bracket: `refuse_non_public_addresses` installs libcurl's open-socket callback, which judges every address the
+  name resolved to — the loopback, private, link-local and unspecified space, the IPv4-mapped spellings inside IPv6
+  included — and answers `CURL_SOCKET_BAD` for one, so the host's own network is never dialled, whatever the name was;
+  when the callback refused an address and the call failed as a connection that could not be made, the call ends as
+  `http_unavailable` with the fixed message `a non-public address` — any other outcome keeps libcurl's own reason —
+  which is how a caller tells it from a public address that was down. The address is read by family and by the length
+  libcurl vouches for, and the decision fails closed; the operator-named hosts leave the flag unset, because they are
+  private on purpose.
 
 `infra::http::SseReader` turns those bytes into server-sent events: a line is ended by LF (a CR before it is CRLF), a
 line that starts with a colon is a comment, a blank line dispatches the event's `data:` lines joined with newlines, and

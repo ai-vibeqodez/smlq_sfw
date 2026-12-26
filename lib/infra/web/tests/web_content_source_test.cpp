@@ -1,7 +1,7 @@
 /** @file web_content_source_test.cpp The source over a scripted transport: a page to one document and the request that
-    fetched it, the address rule before any request, the body cap by the transport's code, redirects on and off HTTPS,
-    a feed only when configured, the three ways a fetch fails, and page text as data — each one code, one Warn, one
-    counter, never a retry */
+    fetched it, the address rule before any request, the body cap by the transport's code, redirects on and off HTTPS, a
+    feed only when configured, the three ways a fetch fails, the host's own network refused by the rule and at connect,
+    and page text as data — each one code, one Warn, one counter, never a retry */
 
 #include "web_fake.hpp"
 
@@ -65,7 +65,8 @@ TEST_CASE("web: a page becomes one bounded document, fetched once and counted", 
     CHECK(page.fetched_at <= std::chrono::system_clock::now());
 
     /* The request: one GET, the build's agent and the accepted media types, the body cap and the deadline of the
-       options, the trace. Nothing else was asked. */
+       options, the trace, and the refusal of a non-public address at connect — the transport holds the address a name
+       resolved to the same rule the parse held the text. Nothing else was asked. */
     const auto calls = rig.transport->calls();
     REQUIRE(calls.size() == 1);
     CHECK(calls.at(0).url == "https://example.com/posts/1");
@@ -74,6 +75,7 @@ TEST_CASE("web: a page becomes one bounded document, fetched once and counted", 
     CHECK(calls.at(0).headers.at(1).starts_with("Accept: text/html"));
     CHECK(calls.at(0).max_body_bytes == rig.options.max_body_bytes);
     CHECK(calls.at(0).total_timeout == rig.options.timeout);
+    CHECK(calls.at(0).refuse_non_public_addresses);
     CHECK(rig.transport->posts_made() == 0);
 
     /* One fetch, one outcome, its time, and the bytes of the one body taken. */
@@ -94,8 +96,13 @@ TEST_CASE("web: a page becomes one bounded document, fetched once and counted", 
 }
 
 /* Pins docs/EVENT_FLOW.md § A web document: the address is held to the rule before any request — nothing is sent, one
-   Warn names the host-less refusal, one `rejected`, and no time is observed for a request never made. */
-TEST_CASE("web: an address that is not public HTTPS is refused before any request", "[web][e2e][E2E-WEB-10]") {
+   Warn names the host-less refusal, one `rejected`, and no time is observed for a request never made. A private or
+   loopback literal under the public scheme is refused the same way; and a public name that resolved to such an address
+   is refused by the transport at connect — one request, one Warn, one `rejected` with its own reason, and the
+   transport's other failures stay E2E-WEB-08's. */
+TEST_CASE(
+    "web: an address that is not public HTTPS, or resolves to a private one, is refused by the rule or at connect",
+    "[web][e2e][E2E-WEB-10]") {
     Rig rig;
     LogCapture logs;
     const auto refused = rig.run("http://example.com/posts/1");
@@ -111,6 +118,48 @@ TEST_CASE("web: an address that is not public HTTPS is refused before any reques
     REQUIRE(!warn.empty());
     CHECK(warn.contains("reason=must be an https:// URL"));
     CHECK(!warn.contains("http://example.com"));
+
+    /* The host's own network under `https://`: refused by the rule before any request, whatever would answer there. */
+    Rig local;
+    local.transport->page("<p>The admin panel</p>");
+    LogCapture local_logs;
+    const auto loopback = local.run("https://127.0.0.1/posts/1");
+    REQUIRE(!loopback);
+    CHECK(loopback.error().code == ErrorCode::web_content_rejected);
+    CHECK(loopback.error().message.starts_with("must be an https:// URL"));
+    CHECK(local.transport->calls().empty());
+    CHECK(local.telemetry->statuses == std::vector{WebFetchStatus::rejected});
+    CHECK(local.telemetry->seconds.empty());
+    CHECK(local.telemetry->bytes.empty());
+    const auto line = local_logs.line_containing(spdlog::level::warn, "WEB_CONTENT_REJECTED");
+    REQUIRE(!line.empty());
+    CHECK(line.contains("reason=must be an https:// URL"));
+    for (const auto& recorded : local_logs.lines()) {
+        CHECK(!recorded.contains("127.0.0.1"));
+        CHECK(!recorded.contains("admin panel"));
+    }
+
+    /* A public name that resolved to a private address: the request was made, and the transport's own refusal is one
+       rejected page — its fixed reason, one request, one observed time — never a fetch that failed. A transport that
+       failed any other way stays E2E-WEB-08's. */
+    Rig resolved;
+    resolved.transport->answer(
+        std::unexpected(core::Error{ErrorCode::http_unavailable, std::string{http::kNonPublicAddress}}));
+    LogCapture resolved_logs;
+    const auto inward = resolved.run("https://example.com/posts/1");
+    REQUIRE(!inward);
+    CHECK(inward.error().code == ErrorCode::web_content_rejected);
+    CHECK(inward.error().message == "a non-public address");
+    CHECK(inward.error().trace_id == "0000000000000001");
+    CHECK(resolved.transport->urls() == std::vector<std::string>{"https://example.com/posts/1"});
+    CHECK(resolved.telemetry->statuses == std::vector{WebFetchStatus::rejected});
+    REQUIRE(resolved.telemetry->seconds.size() == 1);
+    CHECK(resolved.telemetry->bytes.empty());
+    CHECK(!resolved_logs
+               .line_containing(spdlog::level::warn,
+                                "WEB_CONTENT_REJECTED trace_id=0000000000000001 host=example.com reason=a non-public "
+                                "address")
+               .empty());
 }
 
 /* Pins docs/CONFIGURATION.md § Keys, the `web.max_body_bytes` row: a body over the cap is refused whole by the
@@ -142,8 +191,9 @@ TEST_CASE("web: a body over the cap is one rejected page, by the transport's own
 }
 
 /* Pins docs/EVENT_FLOW.md § A web document: a redirect is followed at most three times and only where the address
-   rule lets it — the final address is the document's when the page names no canonical one; a redirect off HTTPS is
-   refused before the target is fetched; a chain that will not end is a fetch that failed. */
+   rule lets it — the final address is the document's when the page names no canonical one; a redirect off HTTPS, or to
+   a private or loopback literal, is refused before the target is fetched; a chain that will not end is a fetch that
+   failed. */
 TEST_CASE("web: a redirect is followed on HTTPS and refused off it", "[web][e2e][E2E-WEB-06]") {
     Rig rig;
     rig.transport->redirect(301, "https://www.example.com/posts/1/");
@@ -177,6 +227,24 @@ TEST_CASE("web: a redirect is followed on HTTPS and refused off it", "[web][e2e]
     CHECK(!logs.line_containing(spdlog::level::warn, "WEB_CONTENT_REJECTED").empty());
     for (const auto& line : logs.lines())
         CHECK(!line.contains("http://example.com"));
+
+    /* On HTTPS but into the host's own network: the same refusal, and one request — the hop past the refused one is
+       never asked for, whatever the page there would say. */
+    Rig inward;
+    inward.transport->redirect(302, "https://127.0.0.1/posts/1");
+    inward.transport->page("<p>The admin panel</p>");
+    LogCapture inward_logs;
+    const auto to_local = inward.run("https://example.com/posts/1");
+    REQUIRE(!to_local);
+    CHECK(to_local.error().code == ErrorCode::web_content_rejected);
+    CHECK(to_local.error().message == "a redirect off the public HTTPS address rule");
+    CHECK(inward.transport->urls() == std::vector<std::string>{"https://example.com/posts/1"});
+    CHECK(inward.telemetry->statuses == std::vector{WebFetchStatus::rejected});
+    CHECK(!inward_logs.line_containing(spdlog::level::warn, "WEB_CONTENT_REJECTED").empty());
+    for (const auto& line : inward_logs.lines()) {
+        CHECK(!line.contains("127.0.0.1"));
+        CHECK(!line.contains("admin panel"));
+    }
 
     /* Four redirects are one too many: a fetch that failed, five requests in all, nothing parsed. */
     Rig loop;

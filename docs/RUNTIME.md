@@ -341,21 +341,23 @@ take its part is one `Warn` under `tts_cache_error` (910) and a note synthesized
 never a retry.
 
 `web_fetch_total{status}` counts every fetch the web source answered, by what became of it: `ok` is at least one
-document, `rejected` a page the address rule, a redirect off HTTPS or one of the two caps refused whole
-(`WEB_CONTENT_REJECTED`, `web_content_rejected`), `error` a fetch with no usable answer — no response, a status outside
-2xx, a redirect chain that would not end (`WEB_FETCH_FAIL`) — and `timeout` one the `web.fetch_timeout_sec` deadline
-ended. An address refused before any request is counted too, and moves no latency. `web_fetch_latency_seconds` is a
-fetch's whole time, redirects included, for every call that reached the transport, and `web_bytes` the body bytes the
-process read from the web, by the size of each 2xx answer it took. `web_items_total{status}` counts every document the
-feed poll offered the store: `stored` is a new row and a published `WebContentEvent`, `duplicate` a repeat the dedup
-window (`web.dedup_minutes`) or an unchanged excerpt refused — nothing written, nothing published — and `error` a store
-refusal, after which the poll goes on at its next interval (`WEB_DOCUMENT_UNSTORED`). Nothing is retried, and no series
-carries an address, a title or a line of a page ([EVENT_FLOW § A web document](EVENT_FLOW.md#a-web-document)). The
-turn's chunk search has its own pair: `web_search_latency_seconds` is the store search alone over the newest 2,000
-embedded chunks — the query embedding is Recall's, so the search reports none of its own — and `web_search_hits` a
-histogram of the chunks one successful search returned, zero being the turn that is shown the newest documents instead
-([Memory § Prompt](MEMORY.md#prompt)). The poll's chunk embeddings are `embedding_requests_total` calls like any
-other; a failed one is one `WEB_CHUNK_UNEMBEDDED` `Warn` naming the chunk's place and the code.
+document, `rejected` a page the address rule, a redirect off HTTPS, a non-public address at connect or one of the two
+caps refused whole (`WEB_CONTENT_REJECTED`, `web_content_rejected`; the refusal at connect names the host and the reason
+`a non-public address`), `error` a fetch with no usable answer — no response, a status outside 2xx, a redirect chain
+that would not end (`WEB_FETCH_FAIL`) — and `timeout` one the `web.fetch_timeout_sec` deadline ended. An address refused
+before any request is counted too, and moves no latency; the refusal at connect comes after a request, and observes one.
+`web_fetch_latency_seconds` is a fetch's whole time, redirects included, for every call that reached the transport, and
+`web_bytes` the body bytes the process read from the web, by the size of each 2xx answer it took.
+`web_items_total{status}` counts every document the feed poll offered the store: `stored` is a new row and a published
+`WebContentEvent`, `duplicate` a repeat the dedup window (`web.dedup_minutes`) or an unchanged excerpt refused — nothing
+written, nothing published — and `error` a store refusal, after which the poll goes on at its next interval
+(`WEB_DOCUMENT_UNSTORED`). Nothing is retried, and no series carries an address, a title or a line of a page
+([EVENT_FLOW § A web document](EVENT_FLOW.md#a-web-document)). The turn's chunk search has its own pair:
+`web_search_latency_seconds` is the store search alone over the newest 2,000 embedded chunks — the query embedding is
+Recall's, so the search reports none of its own — and `web_search_hits` a histogram of the chunks one successful search
+returned, zero being the turn that is shown the newest documents instead ([Memory § Prompt](MEMORY.md#prompt)). The
+poll's chunk embeddings are `embedding_requests_total` calls like any other; a failed one is one `WEB_CHUNK_UNEMBEDDED`
+`Warn` naming the chunk's place and the code.
 
 `image_generation_total{status}` counts every picture request the image generator answered, by what became of it:
 `ok` is a picture, `job_fail` a job that yielded none — a template refused or unreadable, a submission refused or

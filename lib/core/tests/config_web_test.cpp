@@ -51,11 +51,13 @@ TEST_CASE("config: the web section is a switch, a feed list and three bounds", "
     REQUIRE(off.error().message == fmt::format("web.feeds[0] {}", kRule));
 
     /* Every feed is held to the address rule while the document is still JSON, and the one that breaks it is named
-       by its index; the reason never echoes the text, which may carry a credential. */
+       by its index; the reason never echoes the text, which may carry a credential. A private or loopback literal is
+       refused the same way — the operator's own network is no feed source, whatever the scheme says. */
     for (const char* address :
          {"http://example.com/feed", "ftp://example.com/feed", "example.com/feed", "https://",
           "https://u:secret@example.com/", "https://example.com:0/", "https://example.com:70000/",
-          "https://example.com:x/", "https://[::1]/", "https://exa mple.com/", "https://example.com/\n"}) {
+          "https://example.com:x/", "https://[::1]/", "https://exa mple.com/", "https://example.com/\n",
+          "https://192.168.1.1/feed", "https://169.254.169.254/latest", "https://localhost/feed"}) {
         INFO(address);
         const auto document =
             config_json(R"({"feeds":["https://example.com/feed",)" + fmt::format("{:?}", address) + "]}");

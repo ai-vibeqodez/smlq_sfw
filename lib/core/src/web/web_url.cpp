@@ -1,9 +1,11 @@
 /** @file web_url.cpp WebUrl::parse — the address rule of the Web phase: the scheme, the authority and its port, the
-    path and the query kept as written, and the fragment dropped */
+    path and the query kept as written, the fragment dropped, and no loopback host or IPv4 literal outside the
+    globally routable space */
 
 #include "core/web/web_url.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <charconv>
 #include <ranges>
@@ -42,6 +44,61 @@ bool is_named_host(std::string_view host) {
            std::ranges::all_of(host, [&](char c) { return alnum(c) || c == '.' || c == '-'; });
 }
 
+/* The loopback host, in any case and under any of its subdomains: `localhost` and everything below it are reserved
+   for the loopback (RFC 6761), so a name of this shape is this host whatever a resolver would answer. */
+bool is_localhost(std::string_view host) {
+    constexpr std::string_view suffix = ".localhost";
+    return iequals(host, "localhost") ||
+           (host.size() > suffix.size() && iequals(host.substr(host.size() - suffix.size()), suffix));
+}
+
+/* The IPv4 space a request may be made to: everything outside the ranges that are not globally routable — the "this"
+   network, the private and the carrier-grade private, the loopback, the link-local a metadata proxy lives in, the
+   IETF's protocol assignments, the benchmarking range, and the multicast and reserved space from 224 up. The fourth
+   octet is no part of it: the widest range here is /8 and the narrowest /24. */
+bool is_globally_routable_ipv4(int a, int b, int c) {
+    const bool not_routable = a == 0 || a == 10 || a == 127 || a >= 224 || (a == 100 && b >= 64 && b <= 127) ||
+                              (a == 169 && b == 254) || (a == 172 && b >= 16 && b <= 31) ||
+                              (a == 192 && (b == 168 || (b == 0 && c == 0))) || (a == 198 && b >= 18 && b <= 19);
+    return !not_routable;
+}
+
+bool is_digits(std::string_view text) {
+    return !text.empty() && std::ranges::all_of(text, [](char c) { return c >= '0' && c <= '9'; });
+}
+
+/* A host whose every label is a decimal number: a resolver reads it as an address in some spelling, so the rule reads
+   it as one too. */
+bool is_numeric_host(std::string_view host) {
+    return std::ranges::all_of(host | std::views::split('.'),
+                               [](const auto& label) { return is_digits({label.begin(), label.end()}); });
+}
+
+/* One label as the octet of a dotted quad: the whole label, 0 to 255, and no leading zero — `01` is octal to a
+   resolver, and `0177.0.0.1` is the loopback. */
+bool read_octet(std::string_view label, int& value) {
+    if (label.size() > 1 && label.front() == '0') return false;
+    const auto [end, ec] = std::from_chars(label.data(), label.data() + label.size(), value);
+    return ec == std::errc{} && end == label.data() + label.size() && value >= 0 && value <= 255;
+}
+
+/* A numeric host is kept only as the four-octet spelling, inside the routable space. Every other spelling — `127.1`,
+   `2130706433`, `1.2.3`, a fifth octet, an octet past 255 — is refused: a resolver would still reach an address by
+   it, and which one is the resolver's decision, not this rule's. */
+bool is_public_ipv4_literal(std::string_view host) {
+    std::array<int, 4> octets{};
+    /* A cursor over the octets, in pointers to the array's data: an std::array iterator is a pointer on some standard
+       libraries and a class on others (MSVC's), so it is never named or converted to a pointer here. */
+    int* next = octets.data();
+    const int* const end = next + octets.size();
+    for (const auto& label : host | std::views::split('.')) {
+        if (next == end || !read_octet({label.begin(), label.end()}, *next)) return false;
+        ++next;
+    }
+    if (next != end) return false;
+    return is_globally_routable_ipv4(std::get<0>(octets), std::get<1>(octets), std::get<2>(octets));
+}
+
 /* The port half of an authority: decimal digits only, the whole text, in 1-65535. */
 bool is_port(std::string_view text) {
     int port = 0;
@@ -76,7 +133,12 @@ std::expected<WebUrl, std::string> WebUrl::parse(std::string_view text) {
         port = authority.substr(colon + 1);
         has_port = true;
     }
-    if (authority.contains('@') || !is_named_host(host) || (has_port && !is_port(port))) {
+    /* The one refusal: a userinfo, a host that is not a name or a port that is not a port; the loopback host; and a
+       numeric host that is not a public IPv4 literal — the host's own network, reachable under a public scheme. The
+       text is never in the message. A name that is no literal but resolves to a private address passes here and is
+       refused by the transport at connect, on the address it resolved to. */
+    if (authority.contains('@') || !is_named_host(host) || (has_port && !is_port(port)) || is_localhost(host) ||
+        (is_numeric_host(host) && !is_public_ipv4_literal(host))) {
         return std::unexpected(std::string{kWebUrlRule});
     }
     const std::string origin = "https://" + std::string{authority};

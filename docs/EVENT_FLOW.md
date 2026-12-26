@@ -591,14 +591,22 @@ Public content the operator allows becomes bounded documents she can talk about,
 has no crawler, follows no link inside a page, and reads RSS only for the feeds the operator configured
 ([CONFIGURATION § Keys](CONFIGURATION.md#keys), the `web` rows).
 
-1. **The address, before any request.** `core::web::WebUrl` is the one rule: `https://` with a host, no userinfo, no
-   whitespace or control byte, a fragment dropped. A configured feed, an address the model or the operator names, and
-   every hop of a redirect are held to it before a request is made; an address that breaks it is refused
-   (`web_content_rejected`) with nothing sent.
+1. **The address, before any request.** `core::web::WebUrl` is the one rule: `https://` with a public host, no userinfo,
+   no whitespace or control byte, a fragment dropped. The host is public by its text: `localhost` in any case and under
+   any subdomain, and an IPv4 literal outside the globally routable space — the "this" network, the private and the
+   carrier-grade private, the loopback, the link-local, the IETF's protocol assignments, the benchmarking range, and the
+   multicast and reserved space from 224 up — are refused, as is any other all-numeric spelling of an address, since a
+   resolver would read it as one. A configured feed, an address the model or the operator names, and every hop of a
+   redirect are held to it before a request is made; an address that breaks it is refused (`web_content_rejected`) with
+   nothing sent.
 2. **The fetch.** `IWebContentSource::fetch` — `infra::web`'s `WebContentSource` over the shared HTTP transport, on its
    one worker thread — makes one GET under the build's `User-Agent`, follows at most three redirects (a hop off HTTPS is
    refused before the target is fetched), and holds the body to `web.max_body_bytes` and the request to
-   `web.fetch_timeout_sec`. Nothing is retried.
+   `web.fetch_timeout_sec`. A name that is no literal can still resolve into the host's own network, so the GET asks the
+   transport to refuse a non-public address at connect (`refuse_non_public_addresses`,
+   [LLM § The transport](LLM.md#the-transport)): the address about to be dialled is held to the same IPv4 ranges, and
+   to the IPv6 ones of its own, and a non-public one is one `web_content_rejected` with the reason
+   `a non-public address` — nothing is dialled. Nothing is retried.
 3. **The extraction.** The body becomes plain text: scripts, styles, comments, navigation, forms and the page's other
    chrome stripped, the content region (`<main>` or `<article>`) kept when it holds a page's worth, entities decoded,
    one line per block; the `<title>` and `rel=canonical` are read out of the head. A page whose text runs past 12,000

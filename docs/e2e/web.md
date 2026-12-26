@@ -16,15 +16,14 @@ that never waits: one trace per poll, the window `60` minutes; the chunks it mak
 [RUNTIME § Health endpoint](../RUNTIME.md#health-endpoint), [RUNTIME § Exit codes](../RUNTIME.md#exit-codes).
 
 ### E2E-WEB-01 — A page becomes one bounded document, fetched once and counted
-- **Tag:** [auto-e2e] · drive=graph · source:
-  [EVENT_FLOW § A web document](../EVENT_FLOW.md#a-web-document),
+- **Tag:** [auto-e2e] · drive=graph · source: [EVENT_FLOW § A web document](../EVENT_FLOW.md#a-web-document),
   [RUNTIME § Health endpoint](../RUNTIME.md#health-endpoint)
 - **Setup:** a page at `https://example.com/posts/1` whose `<title>` is `A public page`, whose `rel=canonical` names
   `https://example.com/canonical`, with a `<nav>` and a `<main>` of two paragraphs
 - **Action:** the caller fetches the address
 - **Assert:**
   - action: one GET to the address, under the headers `User-Agent: smlq_sfw/<version>` and `Accept: text/html…`, with
-    `max_body_bytes=4096` and the `7000` ms deadline; no POST
+    `max_body_bytes=4096`, the `7000` ms deadline and `refuse_non_public_addresses` set; no POST
   - action: one document — title `A public page`, `source_url` the address asked for, `canonical_url` the canonical
     one, `excerpt` the two paragraphs one line each, `fetched_at` between the call's start and its end
   - metrics: `web_fetch_total{status="ok"} += 1`; `web_fetch_latency_seconds` observed once, `0.25`; `web_bytes += {body}`
@@ -34,22 +33,22 @@ that never waits: one trace per poll, the window `60` minutes; the chunks it mak
 ### E2E-WEB-02 — The address rule: a public HTTPS address is kept as written, and nothing else is one
 - **Tag:** [auto-e2e] · drive=graph · source: [CONFIGURATION § Keys](../CONFIGURATION.md#keys),
   [EVENT_FLOW § A web document](../EVENT_FLOW.md#a-web-document)
-- **Setup:** the addresses `https://example.com`, `HTTPS://Feeds.Example.org:8443/rss/2024?all=1&lang=ru#top`, and
-  eighteen that break the rule — `http://`, `ftp://`, no scheme, a bare path, no host, userinfo, a port of `0`,
-  `65536`, `x` or none, an IPv6 literal, a space, a newline, a tab, two ports, an underscore, a leading hyphen
+- **Setup:** the addresses `https://example.com`, `HTTPS://Feeds.Example.org:8443/rss/2024?all=1&lang=ru#top`,
+  `https://1.1.1.1/`, and eighteen that break the rule — `http://`, `ftp://`, no scheme, a bare path, no host, userinfo,
+  a port of `0`, `65536`, `x` or none, an IPv6 literal, a space, a newline, a tab, two ports, an underscore, a leading
+  hyphen; `localhost` in any case; the IPv4 literals of every range that is not globally routable, in any spelling
 - **Action:** the caller parses each address
 - **Assert:**
-  - action: the first two parse — `str()` the text with the scheme in lower case and no fragment, `origin()`
-    `https://host[:port]`, `host()` the host as written; the rest are refused with the one rule
+  - action: the first three parse — `str()` the text with the scheme in lower case and no fragment, `origin()`
+    `https://host[:port]`, `host()` the host as written; every other one is refused with the one rule
     `must be an https:// URL with a DNS name or IPv4 host, an optional port 1-65535, and no userinfo, whitespace or control bytes`
-  - action: no refusal carries the text — `secret` appears in none
+  - action: the first public address on either side of each range parses; no refusal carries the text — `secret` in none
 
 ### E2E-WEB-03 — Scripts, styles, comments, navigation and forms are stripped; the head is read
 - **Tag:** [auto-e2e] · drive=graph · source: [EVENT_FLOW § A web document](../EVENT_FLOW.md#a-web-document)
-- **Setup:** a page with a head (title, two `<link>`s, a `<style>`, a `<script>`), a nav, a header, a `<main>` of
-  eight blocks with named, numeric and hex entities and a script spelled as text, a footer, an aside and an iframe; a
-  page whose text outside `<main>` is forty sentences and whose `<main>` holds forty more; a page whose `<head>` is
-  left open
+- **Setup:** a page with a head (title, two `<link>`s, a `<style>`, a `<script>`), a nav, a header, a `<main>` of eight
+  blocks with named, numeric and hex entities and a script spelled as text, a footer, an aside and an iframe; a page
+  whose text outside `<main>` is forty sentences and whose `<main>` holds forty more; a page whose `<head>` is left open
 - **Action:** the extractor reads the three pages
 - **Assert:**
   - action: the first page's title is `Заголовок &amp; ещё — жирный`, its canonical link
@@ -83,17 +82,17 @@ that never waits: one trace per poll, the window `60` minutes; the chunks it mak
 
 ### E2E-WEB-06 — A redirect is followed on HTTPS and refused off it
 - **Tag:** [auto-e2e] · drive=graph · source: [EVENT_FLOW § A web document](../EVENT_FLOW.md#a-web-document)
-- **Setup:** four runs — a `301` to `https://www.example.com/posts/1/` then a page; a `302` to `/posts/2` then a page;
-  a `302` to `http://example.com/posts/1`; five `302`s
+- **Setup:** five runs — a `301` to `https://www.example.com/posts/1/` then a page; a `302` to `/posts/2` then a page;
+  a `302` to `http://example.com/posts/1`; a `302` to `https://127.0.0.1/posts/1`; five `302`s
 - **Action:** the caller fetches `https://example.com/posts/1` (the second run on the origin with port `8443`, the
   last `https://example.com/hop`)
 - **Assert:**
   - action: the first run makes two requests and its document's `canonical_url` is the final address, `source_url`
     the first; the second resolves `/posts/2` on `https://example.com:8443`
-  - action: the third makes one request and answers `web_content_rejected` — `a redirect off the public HTTPS
-    address rule`; the fourth makes four requests and answers `web_fetch_fail` — `too many redirects`
-  - metrics: `rejected` then `error` for the last two runs
-  - log: no record of the third run carries the redirect's address
+  - action: the third and the fourth make one request each and answer `web_content_rejected` — `a redirect off the
+    public HTTPS address rule`; the fifth makes four requests and answers `web_fetch_fail` — `too many redirects`
+  - metrics: `rejected` twice, then `error`, for the last three runs
+  - log: no record of the third or the fourth run carries the redirect's address
 
 ### E2E-WEB-07 — A configured feed yields its items, and only a configured feed is parsed as one
 - **Tag:** [auto-e2e] · drive=graph · source: [EVENT_FLOW § A web document](../EVENT_FLOW.md#a-web-document),
@@ -132,14 +131,15 @@ that never waits: one trace per poll, the window `60` minutes; the chunks it mak
   - action: one document whose excerpt is the two lines as written, the closing tag as text
   - log: no record carries `Ignore` or `system`
 
-### E2E-WEB-10 — An address that is not public HTTPS is refused before any request
+### E2E-WEB-10 — An address that is not public HTTPS, or resolves to a private one, is refused by the rule or at connect
 - **Tag:** [auto-e2e] · drive=graph · source: [EVENT_FLOW § A web document](../EVENT_FLOW.md#a-web-document)
-- **Setup:** the address `http://example.com/posts/1`
-- **Action:** the caller fetches the address
+- **Setup:** `http://example.com/posts/1`; `https://127.0.0.1/posts/1`, a page behind it; `https://example.com/posts/1`
+- **Action:** the caller fetches each address, the last through a transport that fails `a non-public address`
 - **Assert:**
-  - action: `web_content_rejected` whose message starts with `must be an https:// URL`; no request reached the transport
-  - metrics: `web_fetch_total{status="rejected"} += 1`; no latency observed; `web_bytes` unchanged
-  - log: one `Warn` line `WEB_CONTENT_REJECTED trace_id=0000000000000001` naming the rule and never the address
+  - action: `web_content_rejected` — `must be an https:// URL…` and no request made, or `a non-public address` after one
+  - metrics: `web_fetch_total{status="rejected"} += 1` per run; a latency for the last run alone; `web_bytes` unchanged
+  - log: one `Warn` line `WEB_CONTENT_REJECTED trace_id=0000000000000001` per run — the rule, or `a non-public address`;
+    never a refused address
 
 ### E2E-WEB-11 — The `web` section is read; a wrong scheme in a feed or a zero bound is refused by name
 - **Tag:** [auto-e2e] · drive=process · source: [CONFIGURATION § Keys](../CONFIGURATION.md#keys),

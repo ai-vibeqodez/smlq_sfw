@@ -83,7 +83,16 @@ struct HttpRequest {
     /* The ceiling on the response body, after decompression. The default is the transport's own; an image download
        raises it to the bound its caller holds one file to. */
     std::size_t max_body_bytes = kMaxResponseBodyBytes;
+    /* Refuse a loopback, private, link-local or unspecified address at connect: the transport then opens no socket to
+       one, whatever the name resolved from, and the call fails `http_unavailable` with `kNonPublicAddress`. Off by
+       default, because the operator-named hosts — the model servers, the speech and image services, the MCP endpoints —
+       are private on purpose; a request for a public document turns it on. */
+    bool refuse_non_public_addresses = false;
 };
+
+/* The message of the failure `refuse_non_public_addresses` causes: fixed, so a caller tells the refusal from any other
+    way a connection failed — a public address that was down answers libcurl's own message instead. */
+inline constexpr std::string_view kNonPublicAddress = "a non-public address";
 
 /* Receives a 2xx body as it arrives, on the transport's thread; returns false when the reader has what it came for,
    which ends the call at once. It must not throw: it runs inside libcurl's C write callback. */
@@ -95,8 +104,10 @@ public:
     /* Fails only when no HTTP response arrived (DNS, connect, reset, deadline); an HTTP error status is a
        successful response with that status, for the caller to classify. A failure carries `http_timeout` when a
        deadline was what ended it, `http_body_too_large` when the body crossed the request's cap, and
-       `http_unavailable` otherwise; turning either into its own vocabulary is the caller's, because the transport
-       belongs to no one client. */
+       `http_unavailable` otherwise — with the fixed message `kNonPublicAddress` when the request asked to refuse
+       non-public addresses, the transport refused an address the name resolved to, and the call failed as a connection
+       that could not be made; turning either into its own vocabulary is the caller's, because the transport belongs to
+       no one client. */
     [[nodiscard]] virtual std::expected<HttpResponse, core::Error> post(HttpRequest request) = 0;
 
     /* `post`, with a 2xx body handed to `read` piece by piece instead of returned whole; any other status is a
