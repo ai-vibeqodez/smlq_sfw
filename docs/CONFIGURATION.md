@@ -41,7 +41,7 @@ choices; a model replacement changes the provider entry, the server files and th
 | `telegram.phone` | Account number in international form (`+15551234567`) for code login instead of QR. Default empty, which selects QR login. Never logged. |
 | `telegram.husband_user_id` | Owner user ID with full access; required and positive. |
 | `telegram.tdlib_db_path` | TDLib session directory. It is created owner-only (mode `0700` on POSIX, a protected owner-only DACL on Windows); an existing directory open to others is restricted with a warning. Its `outbox` subdirectory holds a voice note the channel wrote for TDLib to upload, owner-only too, for the seconds the upload takes. |
-| `telegram.tdlib_db_key` | Hex-encoded TDLib database key. Generate one with `openssl rand -hex 32`. Default empty uses TDLib's published default key and produces a warning. The value must be even-length hex and at least 16 bytes; it is never logged. |
+| `telegram.tdlib_db_key` | Hex-encoded TDLib database key. Generate one with `openssl rand -hex 32`. Default empty uses TDLib's published default key and produces a warning. The value must be even-length hex and at least 16 bytes; it is never logged. The production template `app/config.prod.json.example` carries the placeholder `GENERATE_WITH_openssl_rand_hex_32`, which this rule refuses by name: a production start requires a real key; the local templates leave it empty. |
 | `telegram.auth_max_attempts` | Rejected login code or 2FA password attempts before the channel fails (default `3`). |
 | `telegram.connect_timeout_sec` | Seconds in one connection window before another attempt opens (default `60`). |
 | `telegram.connect_attempts` | Connection windows tolerated before terminal failure (default `5`). Reaching `ready` resets the count. |
@@ -190,8 +190,9 @@ before the file sink is trusted.
 
 The defaults are pinned by tests, not by convention: `config_test.cpp` asserts every default against the literals
 [§ Keys](#keys) documents, and asserts that `config.base.json` carries those defaults key for key; the mode templates
-are checked instead for resolving their base and failing only on their credential placeholders. `app/config.base.json`
-and the `app/*.json.example` templates are the files the table describes.
+are checked instead for resolving their base and failing only on their credential placeholders, the production
+template's `telegram.tdlib_db_key` placeholder among them. `app/config.base.json` and the `app/*.json.example`
+templates are the files the table describes.
 
 ## What a reload applies
 

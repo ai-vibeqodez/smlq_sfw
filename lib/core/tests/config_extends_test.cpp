@@ -2,16 +2,14 @@
     the failure modes (a missing base, a base that extends, a wrong root, the size cap). */
 
 #include "core/config.hpp"
+#include "scratch_dir.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
 #include <cstddef>
-#include <filesystem>
-#include <fstream>
 #include <string>
 #include <string_view>
-#include <system_error>
 
 namespace aw::smlq_sfw::core {
 
@@ -31,35 +29,6 @@ std::string with_telegram(std::string document) {
     document.insert(close, entry);
     return document;
 }
-
-/* A scratch directory per case, removed with it, so a case's base and overrides never meet another's. */
-class TempDir {
-public:
-    explicit TempDir(const char* name)
-        : path_(std::filesystem::temp_directory_path() / name) {
-        std::filesystem::remove_all(path_);
-        std::filesystem::create_directories(path_);
-    }
-    ~TempDir() {
-        std::error_code error;
-        std::filesystem::remove_all(path_, error);
-    }
-    TempDir(const TempDir&) = delete;
-    TempDir& operator=(const TempDir&) = delete;
-    TempDir(TempDir&&) = delete;
-    TempDir& operator=(TempDir&&) = delete;
-
-    [[nodiscard]] std::filesystem::path file(const std::filesystem::path& name) const { return path_ / name; }
-
-    void write(const std::filesystem::path& name, const std::string& body) const {
-        const auto target = file(name);
-        std::filesystem::create_directories(target.parent_path());
-        std::ofstream(target) << body;
-    }
-
-private:
-    std::filesystem::path path_;
-};
 
 } // namespace
 

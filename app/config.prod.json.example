@@ -8,7 +8,7 @@
         "api_id": 0,
         "api_hash": "YOUR_API_HASH",
         "phone": "",
-        "tdlib_db_key": "",
+        "tdlib_db_key": "GENERATE_WITH_openssl_rand_hex_32",
         "husband_user_id": 0,
         "proxy": ""
     }

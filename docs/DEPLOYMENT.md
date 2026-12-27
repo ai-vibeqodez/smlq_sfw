@@ -54,7 +54,8 @@ the Compose render check the workflow runs.
 The production target is the whole graph — the bot, the three servers it names and, by default, the dashboards:
 
 ```bash
-cp app/config.prod.json.example app/config.prod.json  # telegram credentials; the file names the device's servers
+cp app/config.prod.json.example app/config.prod.json  # then fill the Telegram credentials and the session key
+openssl rand -hex 32  # telegram.tdlib_db_key — set it before the first login; the template's placeholder is refused by name
 make prod                                         # gpu reply + cpu embedding + cpu reranker
 make prod COMPOSE_LLM_EMBED=gpu                   # the embedding and reranker on CUDA too
 make prod COMPOSE_LLM_BRAIN=cpu                   # the CPU reply profile (needs the model in host RAM)
@@ -157,9 +158,9 @@ The setting is authoritative: a start without a link disables a proxy remembered
 The session directory contains `td.binlog` and the Telegram authorization key. Anyone who can read it can use the account without a code or 2FA.
 
 - **Permissions:** both halves make the leaf owner-only: POSIX sets mode `0700` (and re-modes an existing directory open to group or others), Windows replaces its DACL with a protected one that grants the owner full access and nobody else anything. A start that cannot write that protection fails instead of continuing.
-- **Encryption:** `telegram.tdlib_db_key` is hex-decoded and sent to TDLib as `database_encryption_key`. Use `openssl rand -hex 32` for a random key. Without one, TDLib uses its published fixed default and startup warns that file permissions are the remaining protection.
+- **Encryption:** `telegram.tdlib_db_key` is hex-decoded and sent to TDLib as `database_encryption_key`. Use `openssl rand -hex 32` for a random key, and set it before the first login. Without one, TDLib uses its published fixed default and startup warns that file permissions are the remaining protection. The production template `app/config.prod.json.example` ships a placeholder the start refuses by name until a real key replaces it; the five local templates keep the empty default.
 
-TDLib never re-keys a session. Starting a directory with another key, or switching between a key and the default, fails with exit `2`. To migrate, move the directory aside, start again, authenticate, and remove the old directory only after verifying the new session.
+An existing session directory keeps the key it was created with — or the default, when it had none: TDLib never re-keys a session. Starting it with another key, or switching between a key and the default, fails with exit `2` (TDLib answers `401`, and the log names the remedy). To migrate, move the directory aside, start again, authenticate, and remove the old directory only after verifying the new session.
 
 ## Backups and restore
 
