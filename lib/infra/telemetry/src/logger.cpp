@@ -3,15 +3,20 @@
 #include "telemetry/logger.hpp"
 
 #include "platform/console_utf8.hpp"
+#include "platform/file_mode.hpp"
+#include "platform/private_dir.hpp"
 
 #include <spdlog/sinks/rotating_file_sink.h>
 #include <spdlog/sinks/stdout_color_sinks.h>
 #include <spdlog/spdlog.h>
 
 #include <chrono>
+#include <cstdio>
 #include <iostream>
 #include <memory>
 #include <string>
+#include <system_error>
+#include <tuple>
 #include <utility>
 
 namespace aw::smlq_sfw::telemetry {
@@ -51,6 +56,18 @@ std::shared_ptr<spdlog::logger> make_logger(std::string name) {
     logger->flush_on(spdlog::level::warn);
     return logger;
 }
+/* Every open the sink makes goes through the same restriction, silently: before_open has the file at 0600 before
+   fopen() creates it — a file born on rotation never exists with a wider mode — and after_open covers a file fopen()
+   created anyway (through a symlink). The handlers run under the sink's mutex, on a logging thread's path: a log
+   call here would deadlock and a throw would be spdlog's to report, so the answer is dropped and nothing is said. */
+spdlog::file_event_handlers owner_only_handlers() {
+    spdlog::file_event_handlers handlers;
+    handlers.before_open = [](const spdlog::filename_t& name) { std::ignore = platform::restrict_to_owner(name); };
+    handlers.after_open = [](const spdlog::filename_t& name, std::FILE*) {
+        std::ignore = platform::restrict_to_owner(name);
+    };
+    return handlers;
+}
 } // namespace
 
 void Logger::Init(std::string_view appName) {
@@ -64,8 +81,42 @@ void Logger::OpenFile(const std::filesystem::path& file, std::size_t max_size_mb
     /* After Shutdown() there is no logger to attach to and none to warn on either. */
     if (!current || file.empty()) return;
     try {
-        auto fileSink =
-            std::make_shared<spdlog::sinks::rotating_file_sink_mt>(file.string(), max_size_mb << 20, max_files);
+        /* A missing parent is made owner-only, like every directory that holds the operator's data; one that exists
+           keeps its mode, because a host run's logging.file sits in the working directory, which is not the log's to
+           tighten. */
+        const auto parent = file.parent_path();
+        if (!parent.empty()) {
+            std::error_code probe;
+            const bool present = std::filesystem::exists(parent, probe);
+            /* One that cannot be looked at is refused like one that cannot be made: no sink, console only. */
+            if (probe) {
+                Warn("logger: no file sink ({}); logging to the console only", probe.message());
+                return;
+            }
+            if (!present) {
+                const auto made = platform::ensure_private_directory(parent);
+                if (!made) {
+                    Warn("logger: no file sink ({}); logging to the console only", made.error().message());
+                    return;
+                }
+            }
+        }
+        /* The file carries chat and user ids, so it is the operator's alone to read, and it is made so before the
+           sink opens it — a previous build leaves it at 0644, and that file gets its one Warn here, where there is a
+           console to say it. One that cannot be made owner-only (a directory in its place, a dangling symlink,
+           another account's file) gets no sink at all: fail closed, console only. Windows answers "not supported"
+           and the sink opens as before — the owner-only parent is the protection there. */
+        const auto restricted = platform::restrict_to_owner(file);
+        if (!restricted && restricted.error() != std::errc::not_supported) {
+            Warn("logger: no file sink ('{}' cannot be made owner-only: {}); logging to the console only",
+                 file.string(), restricted.error().message());
+            return;
+        }
+        if (restricted && restricted->tightened) {
+            Warn("logger: log file '{}' was readable by other accounts; restricted to the owner", file.string());
+        }
+        auto fileSink = std::make_shared<spdlog::sinks::rotating_file_sink_mt>(file.string(), max_size_mb << 20,
+                                                                               max_files, false, owner_only_handlers());
         fileSink->set_pattern(kFilePattern);
         /* The file sink joins a new logger rather than the live one's list: the periodic flusher and the logging
            threads iterate a logger's sinks without a lock, so the list must be complete before anyone can reach

@@ -23,10 +23,13 @@ public:
        returns, the rest once a second. Called before the config is loaded — a config error needs a console to be
        reported on — so the file sink is attached afterwards, from the config, by OpenFile(). */
     static void Init(std::string_view appName = "smlq_sfw");
-    /* Attaches the file sink: `file` is appended to (a missing parent directory is created) and, whenever it
-       reaches `max_size_mb`, renamed to `<name>.1<ext>`, then `.2<ext>`, …, keeping `max_files` rotated files. An
-       empty path leaves the logger console-only; so does a file that cannot be opened (read-only rootfs, unwritable
-       directory) — a Warn, never a failed start. The level in effect is kept. */
+    /* Attaches the file sink: `file` is appended to (a missing parent directory is created, owner-only — one that
+        exists keeps its mode) and, whenever it reaches `max_size_mb`, renamed to `<name>.1<ext>`, then `.2<ext>`, …,
+        keeping `max_files` rotated files. The file is the operator's alone to read: it is made owner-only (0600 on
+        POSIX) before the sink opens it and again on every open, a rotation included; a file that had to be tightened
+        gets one `Warn`. An empty path leaves the logger console-only; so does a file that cannot be made owner-only
+        or opened (read-only rootfs, unwritable directory) — a `Warn`, never a failed start. The level in effect is
+        kept. */
     static void OpenFile(const std::filesystem::path& file, std::size_t max_size_mb, std::size_t max_files);
     /* Flushes every sink, then tears the registry down. Safe to call again; late callers are dropped. */
     static void Shutdown();

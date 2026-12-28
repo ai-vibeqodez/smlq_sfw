@@ -154,6 +154,15 @@ attaches the rotating file sink — appended to on every start, rotated into `sm
 `Warn`, never a failed start); `telemetry::Logger::Shutdown()` flushes all sinks before exit. A host that calls
 `run_configured()` directly makes both calls itself.
 
+The file is the operator's alone to read: it carries chat and user ids, so `OpenFile` makes it owner-only — mode `0600`
+on POSIX — before the sink opens it and again on every open the sink makes, a rotation included, so no record is ever
+written to a file that is not owner-only. A file an earlier build left readable by others is restricted at start with one
+`Warn`. A missing parent directory is created owner-only (`0700`), while one that exists keeps its mode — a host run's
+`smlq_sfw.log` sits in the working directory, which is not the log's to tighten. A file that cannot be made owner-only
+(a directory in its place, a dangling symlink, another account's file) gets no file sink: one `Warn`, console only. A
+log another account reads — a `logrotate` run as a different user — can no longer open it. On Windows the file keeps
+the ACL it inherits from its directory, and an owner-only parent is the protection there.
+
 Every record carries the thread id: lines from the receive thread and the pool threads interleave, and a record that
 cannot be attributed to a thread cannot be put back in order.
 
