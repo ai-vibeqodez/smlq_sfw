@@ -122,7 +122,8 @@ primitive returns what happened and its caller logs it.
 `unset_env` or `platform::CaptureStream`, and `app/tests/test_env.hpp` is a thin Catch2 adapter over them with no
 `#ifdef`; a new OS need in a test is a new trio, never a preprocessor branch in the test, and a test that can only exist
 on one OS is added to its target under `if(NOT WIN32)` (`platform/tests/posix_test.cpp`,
-`platform/tests/child_process_test.cpp`, `telemetry/tests/metrics_http_test.cpp`) rather than skipped by `#ifndef _WIN32` or given an unverifiable twin.
+`platform/tests/child_process_test.cpp`, `platform/tests/file_mode_test.cpp`, `telemetry/tests/metrics_http_test.cpp`,
+`telemetry/tests/logger_file_test.cpp`) rather than skipped by `#ifndef _WIN32` or given an unverifiable twin.
 
 **The QR login is in-process.** It is drawn by the `qr` domain (`lib/shared/qr`, byte mode, level M, versions 1-10,
 rendered as Unicode half blocks), and `channel_tg` prints it to stderr with its own `[AUTH]` wording, so it needs no

@@ -38,7 +38,9 @@ aw_smlq_sfw__add_domain(telemetry
 target_include_directories(telemetry SYSTEM PRIVATE "${CIVETWEB_INCLUDE_DIR}")
 
 if(BUILD_TESTING AND NOT WIN32)
-    # The HTTP server is driven over a POSIX socket client; no Winsock twin exists (one could not be verified
-    # without a Windows test run that types into it), so the Windows build runs the portable cases only.
-    target_sources(telemetry_tests PRIVATE tests/metrics_http_test.cpp)
+    # Two files are compiled only where the POSIX half of lib/platform is built. The HTTP server is driven over a
+    # POSIX socket client; no Winsock twin exists (one could not be verified without a Windows test run that types
+    # into it). The log file's mode bits are read through file_is_owner_only(), which the Win32 half answers "not
+    # supported". The Windows build runs the portable cases only.
+    target_sources(telemetry_tests PRIVATE tests/metrics_http_test.cpp tests/logger_file_test.cpp)
 endif()

@@ -5,7 +5,7 @@ and the better version is written down instead of half-built. `scripts/gen_debt.
 every marker under `app/` and `lib/`, and `make debt-check` fails the gate when the two disagree. Paying a debt means
 deleting the marker and regenerating this page in the same commit, so the row goes with it.
 
-41 markers
+42 markers
 
 | Marker | File:line | Ceiling | Upgrade path |
 |---|---|---|---|
@@ -46,6 +46,7 @@ deleting the marker and regenerating this page in the same commit, so the row go
 | `tcp_stream.hpp` | `lib/shared/platform/include/platform/tcp_stream.hpp:39` | a write waits for a peer that stops reading | a slice-bounded write its caller retries |
 | `child_process.cpp` | `lib/shared/platform/src/win32/child_process.cpp:13` | no stdio server starts on Windows | CreateProcessW with pipes once a console is exercised. |
 | `console_line.cpp` | `lib/shared/platform/src/win32/console_line.cpp:14` | never exercised on a real Windows console, so input never arrives | implement with ReadConsoleW. |
+| `file_mode.cpp` | `lib/shared/platform/src/win32/file_mode.cpp:12` | no per-file protection | a protected per-file DACL, as private_dir.cpp sets on a directory |
 | `file_watch.cpp` | `lib/shared/platform/src/win32/file_watch.cpp:26` | polling sees a change up to one slice late and misses a rewrite that leaves the size and the write time unchanged | ReadDirectoryChangesW with an overlapped read is the event-exact form. |
 | `process.cpp` | `lib/shared/platform/src/win32/process.cpp:88` | no timeout, so a hung child blocks the caller | add one if run_command ever launches a daemon. |
 | `terminal_echo.cpp` | `lib/shared/platform/src/win32/terminal_echo.cpp:14` | no echo-off, so a Windows login echoes the password | SetConsoleMode once a console is exercised. |
