@@ -228,7 +228,7 @@ jobs:
         ```bash
         cp app/config.prod.json.example app/config.prod.json
         ```
-        Edit `app/config.prod.json` — fill `telegram.api_id` / `telegram.api_hash` in Telegram API credentials from https://my.telegram.org/apps
+        Edit `app/config.prod.json` — fill `telegram.api_id` / `telegram.api_hash` from https://my.telegram.org/apps and set `telegram.tdlib_db_key` to an `openssl rand -hex 32` value (the template's placeholder is refused at start)
 
         **3. Telegram Auth (QR Code)**
         Run the binary. Open Telegram → **Settings → Devices → Link Device** and scan the QR code printed to terminal.

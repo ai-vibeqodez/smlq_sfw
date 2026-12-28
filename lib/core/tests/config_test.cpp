@@ -1,6 +1,7 @@
 /** @file config_test.cpp parse_config, the documented defaults, config.base.json and the mode templates */
 
 #include "core/config.hpp"
+#include "scratch_dir.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -392,7 +393,10 @@ TEST_CASE("config: is_tdlib_db_key_hex agrees with the decoder, and the validato
 
 /* Every mode template resolves its own base and reaches the parser: the only failure is the placeholder credential,
    reported by name and never echoed. A broken `extends`, a syntax slip or a typo'd key left in a template fails
-   here, by the test that reads the real files. */
+   here, by the test that reads the real files. The production template carries a second placeholder, the session
+   key (DEPLOYMENT § Session at rest): with its three credentials filled it must fail on `telegram.tdlib_db_key`
+   alone, so a first production start cannot run on TDLib's published default key. The local templates keep the
+   empty key — a development session keeps the default and its Warn. */
 TEST_CASE("config: every mode example is rejected by name without echoing the placeholder", "[core][config]") {
     const auto root = std::filesystem::path(SMLQ_SFW_ROOT);
     constexpr auto examples =
@@ -407,6 +411,33 @@ TEST_CASE("config: every mode example is rejected by name without echoing the pl
         CHECK(cfg.error().message.contains("telegram.api_id must be > 0"));
         CHECK(!cfg.error().message.contains("YOUR_API_HASH"));
     }
+
+    /* A scratch `app/`: `extends` is resolved beside the file that names it, so the base is copied next to the
+       filled copy of the production template, read as JSON like the base above. */
+    TempDir scratch("smlq_cfg_prod_placeholder");
+    std::filesystem::copy_file(root / "app" / "config.base.json", scratch.file("config.base.json"));
+    std::ifstream in(root / "app" / "config.prod.json.example");
+    REQUIRE(in.is_open());
+    nlohmann::json prod =
+        nlohmann::json::parse(std::string{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()});
+    prod.at("telegram").at("api_id") = 12345;
+    prod.at("telegram").at("api_hash") = kValidHash;
+    prod.at("telegram").at("husband_user_id") = 1;
+    /* Closed before it is checked: the last bytes leave the stream at the close, so a write that fails is named
+       here and not as the read failure it would become below. */
+    std::ofstream out(scratch.file("config.prod.json"), std::ios::binary);
+    out << prod.dump();
+    out.close();
+    REQUIRE(out.good());
+    auto filled = load_config_file(scratch.file("config.prod.json"));
+    REQUIRE(!filled);
+    REQUIRE(filled.error().code == ErrorCode::config_invalid);
+    /* The key rule alone: the credentials pass, and the message names the setting without the placeholder. The help
+       text it carries is not asserted on. */
+    CHECK(filled.error().message.contains("telegram.tdlib_db_key"));
+    CHECK(!filled.error().message.contains("GENERATE_WITH"));
+    CHECK(!filled.error().message.contains("telegram.api_"));
+    CHECK(!filled.error().message.contains("husband_user_id"));
 }
 
 /* CONFIGURATION § Validation: "The file is capped at 1 MiB". The literal, not the constant, so the document cannot
