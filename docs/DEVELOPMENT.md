@@ -131,11 +131,12 @@ tests, lints, and runs `rules-check` (the domain rule catalog must match the row
 cases that exist), `debt-check` (every `ponytail:` marker under `app/` and `lib/` is in [DEBT.md](DEBT.md), which is
 generated from them) and `docs-check` (every `docs/*.md` page is linked from `README.md`, every `docs/e2e/*.md`
 scenario page is linked from `docs/E2E_SCENARIOS.md`, stays under its 200-line ceiling and states each case with its
-tag class, setup, action and at least one machine-checkable assertion surface, every
-`local-*`/`prod-*`/`ci-*` target is named in a page, every relative link and `#anchor` resolves, and a human page that
-names or points into the instruction tree fails). CI runs `docs-check` and `lines-check` as their own jobs in
+tag class, setup, action and at least one machine-checkable assertion surface, every `local-*`/`prod-*`/`ci-*` target is
+named in a page, every relative link and `#anchor` resolves, and a human page that names or points into the instruction
+tree fails). CI runs `docs-check`, `lines-check`, `rules-check` and `debt-check` as their own jobs in
 `on_pr_push__main_docs` on every pull request and every push to `main`: text only, so a documentation-only pull request
-costs a checkout and a script. Lint runs on the clang-22 toolchain; CI lints on Linux and builds/tests on Windows. On
+costs a checkout and a script, and a stale `DOMAIN_RULES.md` or `DEBT.md` fails the pull request that made it instead of
+the next contributor's gate. Lint runs on the clang-22 toolchain; CI lints on Linux and builds/tests on Windows. On
 Windows, `LINT_SKIP=1` is an explicit local opt-out, and CI performs the first lint there.
 
 ## Conan and lockfiles
