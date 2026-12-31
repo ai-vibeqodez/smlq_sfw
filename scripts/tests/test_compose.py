@@ -740,11 +740,15 @@ class MakefileTests(unittest.TestCase):
     def test_the_file_lists_reach_their_tools_nul_separated(self) -> None:
         """A path in a branch is data, not shell code: `find -print0` writes each list, and `xargs -0` or a
         NUL-separated list file reads it back, so a name with a space or a `;` arrives as one word."""
-        for target in ("format", "docs"):
-            with self.subTest(target=target):
-                output = self.dry_run(target)
-                self.assertIn("-print0", output)
-                self.assertIn("xargs -0", output)
+        output = self.dry_run("format")
+        self.assertIn("-print0", output)
+        self.assertIn("xargs -0", output)
+        # `make docs` carries no file list: its @file guard is scripts/file_blocks_check.py, which walks app/ and lib/
+        # itself and is the target's first prerequisite, so no name passes through the shell at all.
+        docs = self.dry_run("docs")
+        self.assertTrue(docs.splitlines()[0].endswith(" scripts/file_blocks_check.py"), docs)
+        self.assertNotIn("-print0", docs)
+        self.assertNotIn("xargs", docs)
         lint = self.dry_run("lint")
         self.assertIn("--format-files-from=build/lint/format-files.list", lint)
         self.assertIn("--sources-from=build/lint/sources.list", lint)

@@ -61,7 +61,9 @@ the non-Markdown files the docs link to (`cmake/`, `LICENSE`, `app/config.base.j
 templates), which carry no brief by design. `on_push__main_coverage_n_pages` publishes it on every push to `main`: the
 reference at https://ai-warevo.github.io/smlq_sfw/docs/, the coverage report at
 https://ai-warevo.github.io/smlq_sfw/coverage/, and a two-link index at the site root, each folder wiped before its
-copy. The `gh-pages` branch is deploy-owned, never edited by hand.
+copy. The `gh-pages` branch is deploy-owned, never edited by hand. The guard itself is `make file-blocks-check`, a
+prerequisite of `make docs`: CI runs it on every pull request in `on_pr_push__main_docs`, while Doxygen itself runs
+only on `main`, so a file without its block fails the pull request that adds it.
 
 `make smoke` starts the installed binary with `--version` and needs no credentials; that is the whole of the automated
 smoke path. A run against a real TDLib, ComfyUI or LLM service is a separately labelled, secret-bearing job, never part
@@ -73,10 +75,10 @@ every preset; `make smoke` (CI's `test_cmd` after `make test`) runs the *install
 library missing from the installed tree or the runtime image fails CI instead of the production container.
 
 The multi-step targets (`deps`, `lint`, `local-lock`, `ci-lock-check`, `tdlib-pin`, `rules-check`, `debt-check`,
-`docs-check`, `lines-check`, `coverage`, `smoke`, and the Compose targets `local`, `local-docker`, `local-mock`,
-`local-docker-mock`, `prod` and `ci-docker-check`) use Python 3 standard-library helpers under `scripts/`. They use
-`python3` on Linux and `python` on Windows; set `PYTHON=<executable>` to override it. Every helper's exit paths are
-pinned by a test under `scripts/tests/`, which `make lint` runs.
+`docs-check`, `lines-check`, `file-blocks-check`, `coverage`, `smoke`, and the Compose targets `local`, `local-docker`,
+`local-mock`, `local-docker-mock`, `prod` and `ci-docker-check`) use Python 3 standard-library helpers under `scripts/`.
+They use `python3` on Linux and `python` on Windows; set `PYTHON=<executable>` to override it. Every helper's exit
+paths are pinned by a test under `scripts/tests/`, which `make lint` runs.
 
 Targets are grouped by ownership: build/test and dependency targets — `format` included — are shared by CI and local
 use; `ci-*` checks are pipeline-only and read-only; the `local`/`local-docker`/`local-mock`/`local-docker-mock` targets
@@ -133,11 +135,11 @@ generated from them) and `docs-check` (every `docs/*.md` page is linked from `RE
 scenario page is linked from `docs/E2E_SCENARIOS.md`, stays under its 200-line ceiling and states each case with its
 tag class, setup, action and at least one machine-checkable assertion surface, every `local-*`/`prod-*`/`ci-*` target is
 named in a page, every relative link and `#anchor` resolves, and a human page that names or points into the instruction
-tree fails). CI runs `docs-check`, `lines-check`, `rules-check` and `debt-check` as their own jobs in
-`on_pr_push__main_docs` on every pull request and every push to `main`: text only, so a documentation-only pull request
-costs a checkout and a script, and a stale `DOMAIN_RULES.md` or `DEBT.md` fails the pull request that made it instead of
-the next contributor's gate. Lint runs on the clang-22 toolchain; CI lints on Linux and builds/tests on Windows. On
-Windows, `LINT_SKIP=1` is an explicit local opt-out, and CI performs the first lint there.
+tree fails). CI runs `docs-check`, `lines-check`, `rules-check`, `debt-check` and `file-blocks-check` as their own
+jobs in `on_pr_push__main_docs` on every pull request and every push to `main`: text only, so a documentation-only pull
+request costs a checkout and a script, and a stale `DOMAIN_RULES.md` or `DEBT.md` fails the pull request that made it
+instead of the next contributor's gate. Lint runs on the clang-22 toolchain; CI lints on Linux and builds/tests on
+Windows. On Windows, `LINT_SKIP=1` is an explicit local opt-out, and CI performs the first lint there.
 
 ## Conan and lockfiles
 

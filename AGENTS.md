@@ -64,6 +64,8 @@ enforces the split.
 6. Commit once, with a Conventional Commit message, deleting the task file.
 7. Before a push: the GCC test preset and both sanitizers on Linux, and `make test` on Windows for a build change.
 
+A new `.hpp` or `.cpp` under `app/` or `lib/` carries its `/** @file */` block in the same commit: `make file-blocks-check` fails the pull request without it — [CODING_CONVENTIONS § Comments](docs/CODING_CONVENTIONS.md#comments)
+
 The full text, including the extra-checks table, is [TASK_LOOP](docs/skills/TASK_LOOP.md); the commands are
 [BUILD_AND_TEST](docs/skills/BUILD_AND_TEST.md).
 
