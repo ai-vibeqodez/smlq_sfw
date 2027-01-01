@@ -45,9 +45,6 @@ CPP_DIRS         := app lib
 CPP_EXTS         := cpp cxx c hpp hxx h
 CPP_FIND_ARGS    := $(patsubst %,-o -name '*.%',$(CPP_EXTS))
 CPP_FIND         := find $(CPP_DIRS) -type f \( -false $(CPP_FIND_ARGS) \) -print0
-# The @file guard's inputs: the same set as Doxyfile's source patterns, so the check and the generator agree.
-DOCS_FIND        := find $(CPP_DIRS) -type f \( -name '*.hpp' -o -name '*.cpp' \) -print0
-DOCS_MISSING     := build/docs-missing.list
 # The other OS's platform sources are in no CMake target on this host, so clang-tidy cannot see them; scripts/lint.py
 # syntax-checks the ones that need no OS headers.
 OTHER_OS_SRC     := $(if $(filter Windows_NT,$(OS)),posix,win32)
@@ -62,7 +59,7 @@ LINT_SOURCE_FIND := find $(CPP_DIRS) -type f \( -name '*.cpp' -o -name '*.cxx' -
 # The fuzz targets are compiled only under SMLQ_FUZZ, so they have no compile command in the lint tree; `make fuzz`
 # builds them in their own sanitizer tree, and CPP_FIND above still puts them through clang-format here.
 
-.PHONY: format docs lint asan tsan coverage
+.PHONY: format file-blocks-check docs lint asan tsan coverage
 
 # make format
 format:
@@ -85,15 +82,17 @@ lint:
 		--format-files-from=$(LINT_FORMAT_LIST) --sources-from=$(LINT_SOURCE_LIST) --twins $(OTHER_OS_TWIN_SOURCES)
 
 # Doxygen cannot report a file without a block while EXTRACT_ALL is set, so the guard is here: a source file the
-# docs would list without a brief fails the target instead of the reviewer noticing the silent gap. The loop asks
-# `grep -q` file by file, so an unreadable file counts as a missing block, and no `grep -L` exit status (1 when every
-# file matched, 123 once it goes through xargs) decides anything.
+# docs would list without a brief fails the target instead of the reviewer noticing the silent gap. The script asks
+# for the `@file` text anywhere in the file — the `grep -q` the `docs` recipe once ran file by file — so an unreadable
+# file counts as a missing block and `make docs` fails on the tree it always did; CI runs the same target on every
+# pull request (on_pr_push__main_docs), before `make docs` fails the pages job after a merge.
+# make file-blocks-check
+file-blocks-check:
+	@$(PYTHON) scripts/file_blocks_check.py
+
 # make docs
-docs:
+docs: file-blocks-check
 	@command -v doxygen >/dev/null 2>&1 || { echo "ERROR: doxygen not found on PATH -- install it, see docs/DEVELOPMENT.md" >&2; exit 1; }
-	@cmake -E make_directory build
-	@$(DOCS_FIND) | xargs -0 -r sh -c 'for f do grep -q "@file" "$$f" || printf "%s\n" "$$f"; done' sh > $(DOCS_MISSING)
-	@if [ -s $(DOCS_MISSING) ]; then echo "ERROR: no @file block in:" >&2; cat $(DOCS_MISSING) >&2; exit 1; fi
 	@cmake -E make_directory build/doxygen
 	doxygen Doxyfile
 	@echo "Doxygen HTML: build/doxygen/html/index.html"
