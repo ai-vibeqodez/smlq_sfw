@@ -69,6 +69,7 @@ help:
 	@echo "  make docs-check              Fail when a page is unindexed or outside the human/agent split, an e2e case breaks its grammar, a target undocumented or a link broken"
 	@echo "  make lines-check             Fail when a C++ file under app/ or lib/ is over 500 lines (headers included)"
 	@echo "  make file-blocks-check       Fail when a .hpp or .cpp under app/ or lib/ has no @file block (make docs runs it first)"
+	@echo "  make e2e-coverage-check      Fail when an [auto-e2e] case under docs/e2e/ has no implementation (text only: source tags + the process registry; no PRESET)"
 	@echo "  make smoke                   Start the installed dist/<preset>/bin/smlq_sfw with --version and --help (no credentials)"
 	@echo "  make asan / tsan             Build and run the tests under ASan+UBSan ($(ASAN_PRESET)) / TSan ($(TSAN_PRESET))"
 	@echo "  make coverage                Build, test, and write the coverage report ($(COVERAGE_PRESET))"

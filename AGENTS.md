@@ -65,6 +65,7 @@ enforces the split.
 7. Before a push: the GCC test preset and both sanitizers on Linux, and `make test` on Windows for a build change.
 
 A new `.hpp` or `.cpp` under `app/` or `lib/` carries its `/** @file */` block in the same commit: `make file-blocks-check` fails the pull request without it — [CODING_CONVENTIONS § Comments](docs/CODING_CONVENTIONS.md#comments)
+An `[auto-e2e]` case lands with its implementation in the same commit: `make e2e-coverage-check` fails the pull request without one — [E2E scenarios](docs/E2E_SCENARIOS.md)
 
 The full text, including the extra-checks table, is [TASK_LOOP](docs/skills/TASK_LOOP.md); the commands are
 [BUILD_AND_TEST](docs/skills/BUILD_AND_TEST.md).

@@ -7,7 +7,12 @@
 # make e2e E2E_ARGS='--graph-only --verbose'
 E2E_ARGS ?=
 E2E_TARGETS = smlq_sfw_e2e_tests smlq_sfw_e2e_app
-.PHONY: e2e
+.PHONY: e2e e2e-coverage-check
 e2e:
 	cmake --build --preset $(PRESET) --config $(BUILD_TYPE) --target $(E2E_TARGETS) --parallel
 	$(PYTHON) scripts/e2e.py --preset $(PRESET) $(E2E_ARGS)
+
+# Text only, no PRESET: CI's floor under make e2e. An [auto-e2e] case has its tag in a .cpp or its process case.
+# make e2e-coverage-check
+e2e-coverage-check:
+	@$(PYTHON) scripts/e2e.py --coverage --sources

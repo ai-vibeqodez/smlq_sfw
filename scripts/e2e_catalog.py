@@ -11,6 +11,7 @@ from __future__ import annotations
 import dataclasses
 import pathlib
 import re
+import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 E2E_INDEX = "docs/E2E_SCENARIOS.md"
@@ -25,10 +26,22 @@ ASSERT_RE = re.compile(r"^\s+- ([a-z_]+):", re.MULTILINE)
 ASSERT_SURFACES = ("action", "db", "exit", "health", "log", "metrics", "reply", "trace")
 TAGS = ("[auto-e2e]", "[manual-live]")
 FENCE_RE = re.compile(r"(?ms)^\s*```.*?^\s*```")
+# A test's tag as `TEST_CASE("…", "[e2e][E2E-<KIND>-<NN>]")` spells it in a .cpp: what the text-only coverage read
+# counts as an implementation, for a tree that has no build to list.
+SOURCE_TAG_RE = re.compile(r"\[(E2E-[A-Z]+-\d{2})\]")
 
 
 class CatalogError(Exception):
     """The catalog cannot be read as a case list: a real error, never a silent skip."""
+
+
+class SourceReadError(Exception):
+    """The text-only read cannot say what is implemented: a `.cpp` it cannot read, or a registry that does not import.
+    `findings` holds one line per cause, for the runner to print instead of a coverage summary."""
+
+    def __init__(self, findings: list[str]):
+        super().__init__("; ".join(findings))
+        self.findings = findings
 
 
 def blank(match: re.Match[str]) -> str:
@@ -115,3 +128,36 @@ def coverage(cases: list[Case], implemented: set[str]) -> tuple[list[Case], list
     return ([case for case in auto if case.id in implemented],
             [case for case in auto if case.id not in implemented],
             [case for case in cases if not case.auto])
+
+
+def source_implemented(root: pathlib.Path = ROOT) -> set[str]:
+    """The implemented IDs a text-only read finds: every `[E2E-<KIND>-<NN>]` tag in a `.cpp` under `app/` or `lib/`,
+    with the registered process cases. The floor under the built binary's listing, which needs a build.
+
+    Raises SourceReadError when a file cannot be read or the registry does not import: a set guessed past either
+    reports cases as missing that are not.
+    """
+    implemented: set[str] = set()
+    findings: list[str] = []
+    for name in ("app", "lib"):
+        folder = root / name
+        if not folder.is_dir():
+            continue  # a tree without the directory holds no tag
+        for path in sorted(folder.rglob("*.cpp")):
+            try:
+                text = path.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError) as error:
+                findings.append(f"{path.relative_to(root)}: cannot be read ({error})")
+                continue
+            implemented.update(SOURCE_TAG_RE.findall(text))
+    scripts = str(pathlib.Path(__file__).resolve().parent)
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)  # the tests load this module by file path, so the package is not importable yet
+    try:
+        from e2e_harness.registry import PROCESS_CASES  # noqa: PLC0415 — only a coverage read needs the harness
+    except ImportError as error:
+        findings.append(f"scripts/e2e_harness/registry.py does not import ({error})")
+    if findings:
+        raise SourceReadError(findings)
+    implemented.update(PROCESS_CASES)
+    return implemented

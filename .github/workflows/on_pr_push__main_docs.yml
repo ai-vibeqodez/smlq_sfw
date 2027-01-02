@@ -2,13 +2,14 @@
 # docs/skills and docs/ai-agents page linked from AGENTS.md, no human page naming or linking the agent tree, every
 # local-*/prod-*/ci-* Makefile target named in a page, every relative link and #anchor resolving; and the 500-line
 # ceiling: no C++ file under app/ or lib/ is over it, headers included; and the @file guard: every .hpp and .cpp under
-# app/ or lib/ carries its block. All four are text only: no image, no PRESET, no build. The workflow carries no paths
+# app/ or lib/ carries its block. All five are text only: no image, no PRESET, no build. The workflow carries no paths
 # filter on purpose — the checks read the Makefile, mk/, scripts/, docs/, todo/, README, AGENTS, app/ and lib/, and a
 # hand-kept list of those inputs would go stale the way the links do. on_pr__main keeps docs/** off its own paths (a
 # documentation-only pull request needs no fifteen-minute build), so these are the only checks such a pull request
 # runs. catalog-check keeps the two generated catalogs, docs/DOMAIN_RULES.md and docs/DEBT.md, equal to what their
 # sources generate; file-blocks-check fails a source file without its @file block on the pull request, before
-# `make docs` on main fails the pages job after the merge.
+# `make docs` on main fails the pages job after the merge. e2e-coverage-check fails a pull request whose `[auto-e2e]`
+# case has no implementation — the text-only floor under `make e2e`.
 name: on_pr_push__main_docs
 
 on:
@@ -44,7 +45,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: make lines-check
 
-  # Its own job for the same reason: a stale catalog fails under its own name, in parallel with the other three.
+  # Its own job for the same reason: a stale catalog fails under its own name, in parallel with the other four.
   catalog-check:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -54,10 +55,19 @@ jobs:
       - run: make debt-check
 
   # Its own job for the same reason: a source file without its @file block fails under its own name, in parallel
-  # with the other three, before `make docs` on main fails the pages job after the merge.
+  # with the other four, before `make docs` on main fails the pages job after the merge.
   file-blocks-check:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: make file-blocks-check
+
+  # Its own job for the same reason: an [auto-e2e] case with no implementation fails under its own name, in parallel
+  # with the other four.
+  e2e-coverage-check:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: make e2e-coverage-check
