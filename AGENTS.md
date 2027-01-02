@@ -66,6 +66,7 @@ enforces the split.
 
 A new `.hpp` or `.cpp` under `app/` or `lib/` carries its `/** @file */` block in the same commit: `make file-blocks-check` fails the pull request without it — [CODING_CONVENTIONS § Comments](docs/CODING_CONVENTIONS.md#comments)
 An `[auto-e2e]` case lands with its implementation in the same commit: `make e2e-coverage-check` fails the pull request without one — [E2E scenarios](docs/E2E_SCENARIOS.md)
+An `[auto-e2e]` case must pass, not only exist: the pull request's `e2e` job runs `make e2e` and fails on a red or unimplemented case — [E2E scenarios](docs/E2E_SCENARIOS.md)
 
 The full text, including the extra-checks table, is [TASK_LOOP](docs/skills/TASK_LOOP.md); the commands are
 [BUILD_AND_TEST](docs/skills/BUILD_AND_TEST.md).

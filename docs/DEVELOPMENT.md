@@ -119,9 +119,10 @@ The debug journal and the AI suite are on-demand commands, never part of the gat
 and `make eval` runs the AI regression suite through the headless turn pipeline against the live local server
 (`--mode model` keeps the direct prompt regression; [AI evals](EVALS.md)). `make e2e`
 runs the end-to-end scenario catalog ([E2E scenarios](E2E_SCENARIOS.md)); it builds the e2e targets, is strict about an
-unimplemented `[auto-e2e]` case and is never part of the gate; `make e2e-coverage-check` is its text-only floor, which
-CI runs on every pull request. `make fuzz` builds the gated libFuzzer tree and runs every target against its seed
-corpus for a bounded number of runs and seconds ([Fuzzing](FUZZING.md)); it is Linux-only and never part of the gate.
+unimplemented `[auto-e2e]` case and is never part of the gate; CI runs it on every pull request and every push to `main`
+as its own job. `make e2e-coverage-check` is its text-only floor, which CI runs on every pull request too. `make fuzz`
+builds the gated libFuzzer tree and runs every target against its seed corpus for a bounded number of runs and seconds
+([Fuzzing](FUZZING.md)); it is Linux-only and never part of the gate.
 
 Test cases of one binary share fixed temp directories, so each test executable gets its own `RESOURCE_LOCK` and runs
 serially while different binaries run side by side (`ctest --parallel`). `make lint` builds its own tree,

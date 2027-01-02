@@ -102,6 +102,18 @@ jobs:
       - name: Bounded libFuzzer run
         run: make fuzz FUZZ_RUNS=2000 FUZZ_TIME=10
 
+  # The executable form of what only a real process shows — exit codes, validation refusals, served metric families:
+  # `make e2e` runs every [auto-e2e] case, the drive=process ones against the double scripts/e2e_harness/support.py
+  # serves (a local HTTP server; no Docker, no model). Strict: a red or unimplemented case fails it by name.
+  e2e:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    container: ghcr.io/ai-warevo/smlq_sfw/ci-cpp23:clang-22-libcxx
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build, install and run the E2E catalog
+        run: make build PRESET=clang-22-libcxx-debug && make e2e PRESET=clang-22-libcxx-debug
+
   # The called workflow's report job declares `contents: write`, and GitHub validates that envelope when the run
   # starts — a call job granting less fails the whole run as `startup_failure`, with no jobs and no logs — so the
   # calling job declares what the callee asks for. `deploy_pages` and `deploy_badge` are false, so nothing is

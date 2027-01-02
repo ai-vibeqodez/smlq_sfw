@@ -1,6 +1,7 @@
 # The on-demand end-to-end suite: the scenario catalog under docs/e2e/, run through the test-mode binaries and the
-# WireMock double. It needs a built preset and Docker for the process cases, so it is never part of local-gate; its own
-# unit tests live in scripts/tests and run with make lint. `E2E_ARGS` passes through to the runner.
+# WireMock double — scripts/e2e_harness/support.py's local HTTP server over the checked-in mappings, no Docker. The
+# process cases need a built preset and the installed dist/<preset>/bin/smlq_sfw, so it is never part of local-gate;
+# its own unit tests live in scripts/tests and run with make lint. `E2E_ARGS` passes through to the runner.
 #
 # make e2e
 # make e2e E2E_ARGS='--only E2E-ACCESS-'

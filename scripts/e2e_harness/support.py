@@ -25,7 +25,7 @@ MOCK_NAME = "smlq-e2e-http-mock"
 
 
 class HarnessError(Exception):
-    """The process harness cannot run: no Docker, a busy port, a missing binary."""
+    """The process harness cannot run: a busy port, a binary that is not built or installed."""
 
 
 def executable_suffix() -> str:

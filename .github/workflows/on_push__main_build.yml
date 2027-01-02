@@ -75,3 +75,13 @@ jobs:
         run: apt-get update && apt-get install -y --no-install-recommends libclang-rt-22-dev
       - name: Bounded libFuzzer run
         run: make fuzz FUZZ_RUNS=2000 FUZZ_TIME=10
+
+  # The same `e2e` job the pull request ran, on the merged result: the merged commit is the one that has to be clean.
+  e2e:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    container: ghcr.io/ai-warevo/smlq_sfw/ci-cpp23:clang-22-libcxx
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build, install and run the E2E catalog
+        run: make build PRESET=clang-22-libcxx-debug && make e2e PRESET=clang-22-libcxx-debug
