@@ -2,16 +2,17 @@
 """The on-demand end-to-end suite: every `[auto-e2e]` case in `docs/e2e/*.md`, one test each.
 
 `drive=graph` cases live in `build/<preset>/app/smlq_sfw_e2e_tests` (Catch2, tagged `[e2e][E2E-…]`); `drive=process`
-cases are Python functions registered in `scripts/e2e/registry.py`. The runner selects, executes and reports them, and
-checks the catalog's coverage. It is never part of `make local-gate`, exactly like `make eval`.
+cases are Python functions registered in `scripts/e2e_harness/registry.py`. The runner selects, executes and reports
+them, and checks the catalog's coverage. It is never part of `make local-gate`, exactly like `make eval`.
 
     python3 scripts/e2e.py --list
     python3 scripts/e2e.py --coverage
     python3 scripts/e2e.py --only E2E-CHAT-
     python3 scripts/e2e.py --graph-only
 
-Exit codes: 0 all selected and implemented cases passed, 1 a case failed or (under `--strict`) an auto case is missing,
-2 the harness could not run (catalog, binary, Docker or usage). `[manual-live]` cases are listed and never executed.
+Exit codes: 0 all selected and implemented cases passed, 1 a case failed, an auto case is missing (under `--strict`),
+or under `--sources` a `.cpp` cannot be read or the registry does not import, 2 the harness could not run (catalog,
+binary, Docker or usage). `[manual-live]` cases are listed and never executed.
 """
 from __future__ import annotations
 
@@ -74,9 +75,10 @@ def _listing(binary: pathlib.Path) -> dict[str, str]:
 
 
 def process_tests() -> dict[str, object]:
-    """The registered process cases, or an empty mapping while the process harness is not in this revision."""
+    """The registered process cases, or an empty mapping when the harness package does not import."""
+    # Inside the try, so a harness that does not import reads as no case.
     try:
-        from e2e_harness.registry import PROCESS_CASES  # noqa: PLC0415 — optional until task 096d lands
+        from e2e_harness.registry import PROCESS_CASES  # noqa: PLC0415
     except ImportError:
         return {}
     return dict(PROCESS_CASES)
@@ -133,6 +135,9 @@ def parse_arguments(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--process-only", action="store_true", help="run only drive=process cases")
     parser.add_argument("--list", action="store_true", help="print every case and its implementation status")
     parser.add_argument("--coverage", action="store_true", help="print the implementation coverage and exit")
+    parser.add_argument("--sources", action="store_true",
+                        help="with --coverage or --list, read the implemented set from the sources alone: the "
+                             "[E2E-…] tags in *.cpp under app/ and lib/ plus the process registry; no binary is listed")
     parser.add_argument("--timeout", type=int, default=900, help="the graph invocation timeout, seconds")
     parser.add_argument("--verbose", action="store_true", help="print every result, not only failures")
     parser.add_argument("--keep", action="store_true", help="keep the process sandboxes (the process harness uses it)")
@@ -141,16 +146,29 @@ def parse_arguments(argv: list[str]) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_arguments(sys.argv[1:] if argv is None else argv)
+    if args.sources and not (args.coverage or args.list):
+        print("e2e: --sources needs --coverage or --list", file=sys.stderr)
+        return 2
     try:
         cases = e2e_catalog.parse_cases(ROOT)
-        names = _listing(graph_binary(args.preset))
-        process = process_tests()
-        implemented = set(names.values()) | set(process)
+        if args.sources:
+            implemented = e2e_catalog.source_implemented(ROOT)
+            names = {}  # the run path alone reads it, and --sources never reaches that path
+        else:
+            names = _listing(graph_binary(args.preset))
+            process = process_tests()
+            implemented = set(names.values()) | set(process)
         complete, missing, manual = e2e_catalog.coverage(cases, implemented)
+    except e2e_catalog.SourceReadError as error:
+        for finding in error.findings:
+            print(f"e2e: {finding}", file=sys.stderr)
+        return 1
     except (e2e_catalog.CatalogError, HarnessError) as error:
         print(f"e2e: {error}", file=sys.stderr)
         return 2
 
+    if args.sources:
+        print("e2e: implemented set read from the sources (*.cpp tags + the process registry)")
     if args.list:
         for case in cases:
             status = "MANUAL" if not case.auto else ("TEST" if case.id in implemented else "MISSING")

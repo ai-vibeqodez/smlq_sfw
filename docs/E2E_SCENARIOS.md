@@ -1,10 +1,11 @@
 # E2E scenarios
 
 The catalog of end-to-end verification: one file per domain under `docs/e2e/`, one case per observable behaviour of
-the running bot. It is an **executable specification, not prose** — a future task turns each case into a test of
-`make e2e` with no design decisions left, so every case states its inputs as data and its expectations as assertions
-on surfaces a runner can read. It covers **implemented behaviour only**: a `planned` rule gets its case with the
-phase that first ships a caller.
+the running bot. It is an **executable specification, not prose** — each `[auto-e2e]` case is a test of `make e2e`,
+with no design decisions left, so every case states its inputs as data and its expectations as assertions on surfaces
+a runner can read. It covers **implemented behaviour only**: a `planned` rule gets its case with the phase that first
+ships a caller. Every `[auto-e2e]` case is implemented: `make e2e-coverage-check` fails the pull request whose case
+has neither a test tag nor a process case.
 
 ## How to read a case
 
@@ -65,7 +66,11 @@ real process shows — an exit code, an HTTP endpoint, a file sink, a stub mappi
 - `[auto-e2e]` cases run; `[manual-live]` cases are an operator checklist and are never run by the gate;
 - `make e2e` is on demand and **not** part of `make local-gate`, exactly as `make eval` is not
   ([EVALS](EVALS.md)): a gate stays fast, offline and deterministic. It is strict: an `[auto-e2e]` case with no
-  implementation fails the run (`--allow-missing` reports it without failing, for an in-flight task);
+  implementation fails the run (`--allow-missing` reports it without failing, for an in-flight task; the pull
+  request's `e2e-coverage-check` honours no such switch, since a case lands together with its implementation);
+- the pull request runs the text-only floor of that strictness, `make e2e-coverage-check`: an `[auto-e2e]` case with
+  no `[E2E-<KIND>-<NN>]` tag in a `.cpp` under `app/` or `lib/` and no process case fails it by name; the built
+  binary's listing stays the authority of `make e2e`;
 - a case that no longer describes the bot is a defect: a commit that changes observable behaviour updates its
   `Assert` lines, adds the case a new behaviour needs, or deletes the case of a behaviour that is gone.
 

@@ -75,10 +75,10 @@ every preset; `make smoke` (CI's `test_cmd` after `make test`) runs the *install
 library missing from the installed tree or the runtime image fails CI instead of the production container.
 
 The multi-step targets (`deps`, `lint`, `local-lock`, `ci-lock-check`, `tdlib-pin`, `rules-check`, `debt-check`,
-`docs-check`, `lines-check`, `file-blocks-check`, `coverage`, `smoke`, and the Compose targets `local`, `local-docker`,
-`local-mock`, `local-docker-mock`, `prod` and `ci-docker-check`) use Python 3 standard-library helpers under `scripts/`.
-They use `python3` on Linux and `python` on Windows; set `PYTHON=<executable>` to override it. Every helper's exit
-paths are pinned by a test under `scripts/tests/`, which `make lint` runs.
+`docs-check`, `lines-check`, `file-blocks-check`, `e2e-coverage-check`, `coverage`, `smoke`, and the Compose targets
+`local`, `local-docker`, `local-mock`, `local-docker-mock`, `prod` and `ci-docker-check`) use Python 3 standard-library
+helpers under `scripts/`. They use `python3` on Linux and `python` on Windows; set `PYTHON=<executable>` to override
+it. Every helper's exit paths are pinned by a test under `scripts/tests/`, which `make lint` runs.
 
 Targets are grouped by ownership: build/test and dependency targets — `format` included — are shared by CI and local
 use; `ci-*` checks are pipeline-only and read-only; the `local`/`local-docker`/`local-mock`/`local-docker-mock` targets
@@ -118,10 +118,10 @@ The debug journal and the AI suite are on-demand commands, never part of the gat
 ([Runtime § Turn traces](RUNTIME.md#turn-traces)),
 and `make eval` runs the AI regression suite through the headless turn pipeline against the live local server
 (`--mode model` keeps the direct prompt regression; [AI evals](EVALS.md)). `make e2e`
-runs the end-to-end scenario catalog ([E2E scenarios](E2E_SCENARIOS.md)); it builds the e2e targets, is strict about
-an unimplemented `[auto-e2e]` case and is never part of the gate. `make fuzz`
-builds the gated libFuzzer tree and runs every target against its seed corpus for a bounded number of runs and
-seconds ([Fuzzing](FUZZING.md)); it is Linux-only and never part of the gate.
+runs the end-to-end scenario catalog ([E2E scenarios](E2E_SCENARIOS.md)); it builds the e2e targets, is strict about an
+unimplemented `[auto-e2e]` case and is never part of the gate; `make e2e-coverage-check` is its text-only floor, which
+CI runs on every pull request. `make fuzz` builds the gated libFuzzer tree and runs every target against its seed
+corpus for a bounded number of runs and seconds ([Fuzzing](FUZZING.md)); it is Linux-only and never part of the gate.
 
 Test cases of one binary share fixed temp directories, so each test executable gets its own `RESOURCE_LOCK` and runs
 serially while different binaries run side by side (`ctest --parallel`). `make lint` builds its own tree,
@@ -135,11 +135,12 @@ generated from them) and `docs-check` (every `docs/*.md` page is linked from `RE
 scenario page is linked from `docs/E2E_SCENARIOS.md`, stays under its 200-line ceiling and states each case with its
 tag class, setup, action and at least one machine-checkable assertion surface, every `local-*`/`prod-*`/`ci-*` target is
 named in a page, every relative link and `#anchor` resolves, and a human page that names or points into the instruction
-tree fails). CI runs `docs-check`, `lines-check`, `rules-check`, `debt-check` and `file-blocks-check` as their own
-jobs in `on_pr_push__main_docs` on every pull request and every push to `main`: text only, so a documentation-only pull
-request costs a checkout and a script, and a stale `DOMAIN_RULES.md` or `DEBT.md` fails the pull request that made it
-instead of the next contributor's gate. Lint runs on the clang-22 toolchain; CI lints on Linux and builds/tests on
-Windows. On Windows, `LINT_SKIP=1` is an explicit local opt-out, and CI performs the first lint there.
+tree fails). CI runs `docs-check`, `lines-check`, `rules-check`, `debt-check`, `file-blocks-check` and
+`e2e-coverage-check` as their own jobs in `on_pr_push__main_docs` on every pull request and every push to `main`: text
+only, so a documentation-only pull request costs a checkout and a script, and a stale `DOMAIN_RULES.md` or `DEBT.md`
+fails the pull request that made it instead of the next contributor's gate. Lint runs on the clang-22 toolchain; CI
+lints on Linux and builds/tests on Windows. On Windows, `LINT_SKIP=1` is an explicit local opt-out, and CI performs
+the first lint there.
 
 ## Conan and lockfiles
 
