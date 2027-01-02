@@ -124,7 +124,7 @@ The design behind this picture: [Architecture](docs/ARCHITECTURE.md).
 - [Coding conventions](docs/CODING_CONVENTIONS.md) — logging, formatting, errors, types, processes, comments and test rules
 - [E2E scenarios](docs/E2E_SCENARIOS.md) — the executable scenario catalog under `docs/e2e/`
 - [AI evals](docs/EVALS.md) — the on-demand model regression suite and the recorded model comparisons
-- [Fuzzing](docs/FUZZING.md) — the libFuzzer targets over the config, model-answer and text-splitting parsers
+- [Fuzzing](docs/FUZZING.md) — the libFuzzer targets over the config, model-answer, text-splitting, web-page, feed and MCP-server-answer parsers
 - [Dependencies](docs/DEPENDENCIES.md) — dependency versions, what is pinned and what floats, and licence obligations
 - [Debt](docs/DEBT.md) — every deliberate shortcut, its ceiling and upgrade path
 - [API reference](https://ai-warevo.github.io/smlq_sfw/docs/) — every file's role, rendered from the source's `@file` blocks by `make docs`, and published with the [coverage report](https://ai-warevo.github.io/smlq_sfw/coverage/) on every push to `main`

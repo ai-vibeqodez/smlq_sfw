@@ -162,6 +162,25 @@ TEST_CASE("mcp: an SSE call joins text content and replaces a non-text item with
     }
 }
 
+/* The media type is what stands before the parameter: a server that names the stream's charset in its Content-Type is
+   answered as an event stream all the same, and the content is joined as above. */
+TEST_CASE("mcp: an event-stream answer with a charset parameter is read as a stream", "[mcp]") {
+    Rig rig;
+    const std::string stream = "data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\"}\n\n"
+                               "event: message\n"
+                               "data: {\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[\n"
+                               "data: {\"type\":\"text\",\"text\":\"hel\"},{\"type\":\"text\",\"text\":\"lo\"},"
+                               "{\"type\":\"image\",\"data\":\"AAAA\"}]}}\n\n";
+    rig.transport->answer(json_answer(1, initialize_result()));
+    rig.transport->answer(accepted());
+    rig.transport->answer(http::HttpResponse{200, stream, {}, "text/event-stream; charset=utf-8"});
+
+    const auto answer = rig.call();
+    REQUIRE(answer);
+    CHECK(answer->content == "hel\nlo\n[non-text content]");
+    CHECK_FALSE(answer->is_error);
+}
+
 /* The server's own isError flag is an answer, not a failure: the call answered, so the metric says ok and the result
    carries the flag. */
 TEST_CASE("mcp: a tools/call result marked isError is still an answered call", "[mcp]") {

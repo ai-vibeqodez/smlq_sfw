@@ -15,12 +15,15 @@ under `lib/`.
 | Target | Entry point | What it treats as untrusted |
 |---|---|---|
 | `core_config_fuzz` | `core::parse_config` | the config JSON, including every section and its bounds |
-| `core_telegram_text_fuzz` | `Endpoint::parse`, `MetricsBind::parse`, `parse_proxy_link`, `parse_tdlib_db_key`, `is_tdlib_db_key_hex`, `parse_log_level` | the text decoders a hand-edited config feeds |
+| `core_telegram_text_fuzz` | `Endpoint::parse`, `MetricsBind::parse`, `TcpEndpoint::parse`, `parse_proxy_link`, `parse_tdlib_db_key`, `is_tdlib_db_key_hex`, `parse_log_level` | the text decoders a hand-edited config feeds |
 | `llm_completion_fuzz` | `validate_completion`, `validate_schema_completion` | the server's envelope and schema answer |
 | `llm_completion_stream_fuzz` | `CompletionStream::feed`, `::finish` | the event framing and each chunk's JSON of a streamed reply, delivered whole and in two halves |
 | `comfy_workflow_fuzz` | `check_template_name`, `count_code_points`, `build_workflow` | a workflow template from a volume another process writes, and the prompt filled into it |
 | `comfy_job_fuzz` | `parse_submission`, `parse_history`, `check_picture`, `percent_encode` | the three answers of an image job: the submission, the history entry and the file |
 | `storage_export_fuzz` | `parse_export` | a Telegram export file, read whole |
+| `web_html_fuzz` | `extract_html`, `html_to_text`, `cut_code_points` | a public page's HTML and a feed item's markup, a text past the content cap included |
+| `web_feed_fuzz` | `parse_feed` | an RSS 2.0 or Atom feed's XML, read whole |
+| `mcp_codec_fuzz` | `parse_json_result`, `parse_sse_result`, `media_type`, `parse_tool_list`, `parse_tool_result` | a configured MCP server's answer: a JSON body, an event-stream body and its Content-Type |
 | `brain_token_budget_fuzz` | `estimate_tokens`, `truncate_head`, `truncate_tail` | a prompt and the token budget that cuts it |
 | `channel_tg_outbound_text_fuzz` | `split_message_text` | a reply longer than Telegram's 4096-unit limit |
 

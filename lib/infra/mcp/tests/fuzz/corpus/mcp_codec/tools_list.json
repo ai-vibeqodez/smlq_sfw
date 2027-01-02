@@ -1,0 +1,1 @@
+{"id":7,"jsonrpc":"2.0","result":{"tools":[{"description":"A tool","inputSchema":{"properties":{"x":{"type":"string"}},"type":"object"},"name":"alpha"},{"inputSchema":{},"name":"beta"}]}}

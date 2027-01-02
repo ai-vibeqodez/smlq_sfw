@@ -1,0 +1,6 @@
+data: {"jsonrpc":"2.0","method":"notifications/progress"}
+
+event: message
+data: {"jsonrpc":"2.0","id":7,"result":{"content":[
+data: {"type":"text","text":"hel"},{"type":"text","text":"lo"},{"type":"image","data":"AAAA"}]}}
+
