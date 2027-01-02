@@ -99,6 +99,17 @@ TEST_CASE("web: an Atom feed yields its entries with the alternate link and the 
     CHECK(items->at(1).html == "Just this.");
 }
 
+/* A body that ends inside an item — a fetch cut short — yields the items closed before it and no half one: an item is
+   made at its close tag or not at all. */
+TEST_CASE("web: an item cut before its close is no item", "[web]") {
+    constexpr std::string_view marker = "<item><title>Four";
+    const auto cut = kRss.substr(0, kRss.find(marker) + marker.size());
+    const auto items = parse_feed(cut);
+    REQUIRE(items);
+    REQUIRE(items->size() == 3);
+    CHECK(items->at(2).title == "Third, CDATA title");
+}
+
 /* A feed with more items than a poll reads yields the first kMaxFeedItems and no more; a body that is not a feed —
    an HTML page, a JSON document, an empty one — is refused by name. */
 TEST_CASE("web: a feed yields at most the contract's items, and a body that is no feed is refused", "[web]") {

@@ -1,0 +1,4 @@
+<?xml version="1.0"?><rss><channel><title>Channel</title>
+<item><title>One</title><link>https://example.com/1</link><description>&lt;p&gt;First item.&lt;/p&gt;</description></item>
+<item><title>Two</title><link>https://example.com/2</link><description>Second item.</description></item>
+</channel></rss>

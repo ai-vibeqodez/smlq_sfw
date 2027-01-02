@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+<channel>
+<title>Channel title</title>
+<link>https://example.com/</link>
+<description>Channel description</description>
+<item>
+  <title>First &amp; foremost</title>
+  <link>https://example.com/posts/1</link>
+  <guid isPermaLink="false">urn:example:1</guid>
+  <pubDate>Mon, 01 Dec 2025 10:00:00 GMT</pubDate>
+  <description>&lt;p&gt;A short summary.&lt;/p&gt;</description>
+  <content:encoded><![CDATA[<p>The <b>full</b> content & more.</p>]]></content:encoded>
+</item>
+<item>
+  <title>Second: only a summary</title>
+  <link>https://example.com/posts/2?a=1&amp;b=2</link>
+  <description>Plain summary with an entity &mdash; and a stray &lt;tag&gt;.</description>
+</item>
+<item>
+  <title><![CDATA[Third, CDATA title]]></title>
+  <link>https://example.com/posts/3</link>
+</item>
+<!-- a comment between items -->
+<item><title>Four

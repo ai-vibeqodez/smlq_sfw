@@ -24,3 +24,11 @@ aw_smlq_sfw__add_domain(mcp
         smlq_sfw::http
         smlq_sfw::build_info
 )
+
+# A configured server's answer is untrusted: a malformed JSON or event-stream body must be a protocol error, never an
+# exception or a bad read. The target exists only under SMLQ_FUZZ (the clang-22-libstdcxx-fuzz preset); see
+# docs/FUZZING.md.
+aw_smlq_sfw__add_fuzz_target(mcp codec
+    SOURCE tests/fuzz/mcp_codec_fuzz.cpp
+    CORPUS tests/fuzz/corpus/mcp_codec
+)
